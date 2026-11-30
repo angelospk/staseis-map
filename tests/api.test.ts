@@ -95,6 +95,10 @@ describe("stop board refreshing", () => {
     expect(stopTtl(null)).toBe(15_000);
     expect(stopTtl(undefined)).toBe(15_000);
   });
+  it("a board still warming after a restart is not kept either (staseis-rt rev 22)", () => {
+    expect(stopTtl({ warming: true })).toBe(0);
+    expect(stopTtl({ warming: false })).toBe(15_000);
+  });
   it("asks again soon at most 3 times in a row", () => {
     let n = 0;
     const delays = [true, true, true, true, false, true].map(r => { const d = stopDelay(r, n); n = d.quick; return d.ms; });
