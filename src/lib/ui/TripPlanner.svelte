@@ -468,7 +468,8 @@
     {#if locating}<p class="note">Εντοπισμός…</p>{/if}
 
     {#if err}<p class="warn" role="status">{err}</p>{/if}
-    {#if byMetro}<p class="metro"><Icon name="metro" /> Με {byMetro.line}: {byMetro.from} → {byMetro.to}{#if byMetro.walk >= 50} · περπάτημα {metres(byMetro.walk)}{/if}. Συνήθως πιο γρήγορα από το λεωφορείο.</p>{/if}
+    <!-- The timed trips already hold the metro (the backend plans it): the estimate shows without them only. As the app. -->
+    {#if byMetro && !planRows.length}<p class="metro"><Icon name="metro" /> Με {byMetro.line}: {byMetro.from} → {byMetro.to}{#if byMetro.walk >= 50} · περπάτημα {metres(byMetro.walk)}{/if}. Συνήθως πιο γρήγορα από το λεωφορείο.</p>{/if}
     {#if planRows.length}
       <h4 class="sub">Επόμενες διαδρομές</h4>
       <ol class="results">
