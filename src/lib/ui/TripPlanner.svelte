@@ -387,6 +387,11 @@
     }
   }
 
+  // The metro is in the hint only where the planner knows it (Athens).
+  const hint = $derived(app.cityInfo.rail
+    ? { from: "Από: η θέση μου, στάση, μετρό, διεύθυνση", to: "Προς: στάση, μετρό, διεύθυνση, μαγαζί" }
+    : { from: "Από: η θέση μου, στάση, διεύθυνση", to: "Προς: στάση, διεύθυνση, μαγαζί" });
+
   function focusIn(node: HTMLElement) {
     if (!phone() || !ends.from.place) node.querySelector("input")?.focus();   // a phone keeps the map until a tap
   }
@@ -437,7 +442,7 @@
         <div class="field">
           <i class="dot {f}" aria-hidden="true">{f === "from" ? "A" : "B"}</i>
           <input id="trip-{f}" bind:this={inputs[f]} type="search" autocomplete="off" spellcheck="false" enterkeyhint="search"
-            aria-label={f === "from" ? "Από" : "Προς"} placeholder={f === "from" ? "Από: η θέση μου, στάση, μετρό, διεύθυνση" : "Προς: στάση, μετρό, διεύθυνση, μαγαζί"}
+            aria-label={f === "from" ? "Από" : "Προς"} placeholder={hint[f]}
             value={e.text} class:set={!!e.place}
             role="combobox" aria-expanded={openField === f} aria-controls="trip-{f}-list" aria-autocomplete="list"
             aria-activedescendant={openField === f && opts[active] ? `trip-${f}-${active}` : undefined}
