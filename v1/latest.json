@@ -1,28 +1,28 @@
 {
  "v": 1,
- "from": "2026-11-16",
- "to": "2026-11-22",
+ "from": "2026-11-23",
+ "to": "2026-11-29",
  "stops": 5,
- "preds": 515916,
+ "preds": 491366,
  "buckets": [
   {
    "label": "0-5′",
-   "n": 79077,
-   "median_s": 37,
+   "n": 75181,
+   "median_s": 36,
    "within_120": 0.87
   },
   {
    "label": "5-10′",
-   "n": 62495,
-   "median_s": 67,
-   "within_120": 0.72
+   "n": 59565,
+   "median_s": 65,
+   "within_120": 0.74
   },
   {
    "label": "10-20′",
-   "n": 117212,
-   "median_s": 104,
-   "within_120": 0.56
+   "n": 111483,
+   "median_s": 100,
+   "within_120": 0.57
   }
  ],
- "phantom_share": 0.11
+ "phantom_share": 0.1
 }
