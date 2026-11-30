@@ -10,7 +10,7 @@
   import { tick, untrack } from "svelte";
   import { fetchLines, getJSON } from "../api";
   import { API_BASE } from "../config";
-  import { PLAN_RETRY_MS, parsePlan, planFC, planRetry, planStops, planSummary, planUrl, type Itinerary, type PlanResponse } from "../plan";
+  import { PLAN_RETRY_MS, hasRail, parsePlan, planFC, planRetry, planStops, planSummary, planUrl, type Itinerary, type PlanResponse } from "../plan";
   import { MAX_LINES } from "../selection";
   import type { AppState } from "../state.svelte";
   import AlertForm from "./AlertForm.svelte";
@@ -468,8 +468,8 @@
     {#if locating}<p class="note">Εντοπισμός…</p>{/if}
 
     {#if err}<p class="warn" role="status">{err}</p>{/if}
-    <!-- The timed trips already hold the metro (the backend plans it): the estimate shows without them only. As the app. -->
-    {#if byMetro && !planRows.length}<p class="metro"><Icon name="metro" /> Με {byMetro.line}: {byMetro.from} → {byMetro.to}{#if byMetro.walk >= 50} · περπάτημα {metres(byMetro.walk)}{/if}. Συνήθως πιο γρήγορα από το λεωφορείο.</p>{/if}
+    <!-- A timed trip by metro or tram already holds it (the backend plans it): the estimate shows until one does. -->
+    {#if byMetro && !hasRail(planRows)}<p class="metro"><Icon name="metro" /> Με {byMetro.line}: {byMetro.from} → {byMetro.to}{#if byMetro.walk >= 50} · περπάτημα {metres(byMetro.walk)}{/if}. Συνήθως πιο γρήγορα από το λεωφορείο.</p>{/if}
     {#if planRows.length}
       <h4 class="sub">Επόμενες διαδρομές</h4>
       <ol class="results">

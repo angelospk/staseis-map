@@ -135,6 +135,10 @@ export function planSummary(it: Itinerary, r: PlanResponse, nowS: number): PlanS
   };
 }
 
+// Does a visible timed trip ride the metro or tram? Then it stands for the static «Με μετρό…» estimate.
+export const hasRail = (rows: { rides: { mode: string }[] }[]) =>
+  rows.some(p => p.rides.some(r => r.mode === "metro" || r.mode === "tram"));
+
 export function planFC(it: Itinerary, r: PlanResponse): FeatureCollection<LineString> {
   return {
     type: "FeatureCollection",

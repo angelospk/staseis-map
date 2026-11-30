@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { parsePlan, planRetry, planFC, planStops, planSummary, planUrl, type Itinerary, type PlanResponse } from "../src/lib/plan";
+import { parsePlan, planRetry, planFC, planStops, planSummary, planUrl, hasRail, type Itinerary, type PlanResponse } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
 
@@ -135,5 +135,19 @@ describe("planRetry", () => {
     expect(planRetry(404, 0)).toBe(false);
     expect(planRetry(200, 0)).toBe(false);   // a 200 that did not parse: the same answer again
     expect(planRetry(503, 3)).toBe(false);
+  });
+});
+
+// A bus-only answer (the STASY feed may still be loading) must not hide the static metro/tram estimate.
+describe("hasRail", () => {
+  const rows = (r: PlanResponse) => r.itineraries.map(it => planSummary(it, r, 0));
+  const busOnly: PlanResponse = { ...twoRides, itineraries: [{ ...twoRides.itineraries[0], legs: twoRides.itineraries[0].legs.filter(l => l.kind === "walk" || l.mode === "bus") }] };
+  it("is true when a visible row rides the metro or tram", () => {
+    expect(hasRail(rows(twoRides))).toBe(true);
+  });
+  it("is false for bus-only rows and for none", () => {
+    expect(rows(busOnly)[0].rides.map(r => r.mode)).toEqual(["bus"]);
+    expect(hasRail(rows(busOnly))).toBe(false);
+    expect(hasRail([])).toBe(false);
   });
 });
