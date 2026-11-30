@@ -31,7 +31,7 @@
   import type { LineStatic, Variant } from "../types";
   import type { AppState } from "../state.svelte";
   import SpeedLegend from "../ui/SpeedLegend.svelte";
-  import { baseWatch, boldFont, lightenDark, styleUrl, type Provider } from "./basemap";
+  import { baseGuard, boldFont, lightenDark, styleUrl, type Provider } from "./basemap";
   import { Turners } from "../turn";
   import { metroGlyph, metroLogo, stopSign, tramGlyph, tramLogo } from "./mapIcons";
   import { Fleet, routeGeom, type FleetEntry, type RouteGeom } from "./fleet";
@@ -400,8 +400,10 @@
       const want = untrack(() => dark);
       if (want !== styleDark) restyle(m, want);   // the theme changed meanwhile, offline (restyle skipped it)
     });
+    guardReset();
     m.setStyle(styleUrl(provider, d), { diff: false });
   }
+  let guardReset = () => {};   // set in setup: the base-map watch starts anew with each style
 
   // Typical bus speed per stop-to-stop segment (speed.ts): thin and translucent, under every other layer of ours.
   // Its data loads the first time the switch is on (effect below).
@@ -908,13 +910,15 @@
     // The base map's tiles do not load (basemap.ts baseWatch: an outage, or a filter list that blocks the host): the
     // map moves to the fallback host, once. Our layers stay, on top of the new base map (restyle).
     // null: the first style has not loaded, so an error then is the style's own request.
-    let watch: ReturnType<typeof baseWatch> | null = null;
-    m.on("style.load", () => { watch = baseWatch(Object.keys(m.getStyle().sources)); });   // before our sources are added
-    m.on("sourcedata", e => watch?.loaded(e));
+    // Also after a theme change: restyle resets it, so the new style's own failed request counts too.
+    const watch = baseGuard();
+    guardReset = () => watch.reset();
+    m.on("style.load", () => watch.styleLoaded(Object.keys(m.getStyle().sources)));   // before our sources are added
+    m.on("sourcedata", e => watch.loaded(e));
     // Offline every tile fails: that is not the host's fault. A style swapped before the first `load` adds our layers
     // itself (restyle); the first `load` then skips them (started).
     m.on("error", e => {
-      if (provider !== "openfreemap" || !navigator.onLine || (watch && !watch.failed(e as { sourceId?: string }))) {
+      if (provider !== "openfreemap" || !navigator.onLine || !watch.failed(e as { sourceId?: string })) {
         console.error(e.error);   // a listener stops MapLibre's own log
         return;
       }
