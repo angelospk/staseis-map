@@ -76,13 +76,16 @@ interface PlanPin { at: [number, number]; name: string }
 const COLOR = "#3b5bdb";
 const TEXT = "#ffffff";
 
-const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
+// The ends go as the middle of their grid cell (~280 m north-south, ~220 m east-west in Athens), so «Η θέση
+// μου» is never sent exactly. The app does the same (approxPoint, lib/data/store.dart).
+const GRID = 0.0025;
+const snap = (x: number) => Number(((Math.floor(x / GRID) + 0.5) * GRID).toFixed(5));
 const flip = ([lat, lon]: [number, number]): [number, number] => [lon, lat];
 const isRec = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 export function planUrl(base: string, from: [number, number], to: [number, number], afterS?: number): string {
-  const point = ([lat, lon]: [number, number]) => `${String(r4(lat))},${String(r4(lon))}`;
+  const point = ([lat, lon]: [number, number]) => `${String(snap(lat))},${String(snap(lon))}`;
   const after = afterS == null ? "" : `&after=${Math.floor(afterS / 60) * 60}`;
   return `${base}/v2/plan?from=${point(from)}&to=${point(to)}&n=3${after}`;
 }
