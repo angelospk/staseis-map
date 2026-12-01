@@ -387,8 +387,12 @@
     }
   }
 
+  // Once, on open: an attachment re-runs when the state it reads changes, and reading `ends` here moved
+  // the focus back to «Από» on every keystroke in «Προς» (phone, empty start).
   function focusIn(node: HTMLElement) {
-    if (!phone() || !ends.from.place) node.querySelector("input")?.focus();   // a phone keeps the map until a tap
+    untrack(() => {
+      if (!phone() || !ends.from.place) node.querySelector("input")?.focus();   // a phone keeps the map until a tap
+    });
   }
 </script>
 
