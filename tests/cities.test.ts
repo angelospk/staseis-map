@@ -60,10 +60,10 @@ describe("cities", () => {
     expect(nearestCity([27.43, 37.03])).toBeNull(); // Kos
   });
 
-  it("a citybus.gr city: buses only, its code as id namespace, no planner, web push and Telegram alerts", () => {
+  it("a citybus.gr city: buses only, its code as id namespace, the planner (MOTIS, staseis-rt#207), web push and Telegram alerts", () => {
     const p = CITIES.patras;
     expect([p.id, p.name, p.ns, p.ready, p.rail, p.plan, p.stats, p.alerts, p.telegram])
-      .toEqual(["patras", "Πάτρα", "pat", true, false, false, true, true, true]);
+      .toEqual(["patras", "Πάτρα", "pat", true, false, true, true, true, true]);
     // Stats where buses send GPS (staseis-rt#151); a timetable-only city has none.
     expect(STATS_DIRS.patras).toBe("patras");
     expect([CITIES.drama.service, CITIES.drama.stats, "drama" in STATS_DIRS]).toEqual(["timetable", false, false]);
