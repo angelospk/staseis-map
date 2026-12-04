@@ -32,6 +32,7 @@ export interface StopBoard {
   usual?: Usual[];   // rev 18; missing: an older server
   updated_at: number;
   refreshing?: boolean;   // citybus: a stale board, a new one is on its way (staseis-rt#136)
+  warming?: boolean;   // rev 22: after a restart a line of the stop has no poll yet, so its buses may be missing
 }
 
 export function busStopsFC(ix: TripIndex): GeoJSON.FeatureCollection<GeoJSON.Point> {

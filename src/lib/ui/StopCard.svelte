@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { bottomSheet, type Place } from "../sheetDrag";
-  import { fetchLineStatic, fetchStop, peekStop, stopDelay } from "../api";
+  import { boardPending, fetchLineStatic, fetchStop, peekStop, stopDelay } from "../api";
   import { alertLinesAt, arrivalGroups, arrivalNote, boardLines, headTo, lineTowardAt, linesAt, linesToWarm, mineFirst, timeText, toward, twins, usualRows, scheduleRows, signCode, type ArrivalGroup, type ArrivalTime, type StopBoard } from "../stops";
   import Bell from "./Bell.svelte";
   import type { AppState } from "../state.svelte";
@@ -22,6 +22,7 @@
   import { firstEta, landedOn } from "../etaPing";
   import { hhmmss, stopPlace } from "../lineStop";
   import LineChip from "./LineChip.svelte";
+  import Loading from "./Loading.svelte";
   import Eta from "./Eta.svelte";
   // On a phone the card is a bottom sheet with three places (its header, half the screen, all of it): sheetDrag.ts.
   const narrowSheet = new MediaQuery("(max-width: 719px)");
@@ -164,7 +165,7 @@
         misses = b ? 0 : misses + 1;
         quick = !board && misses === 1 && r?.status === 0;   // a 429 or 5xx keeps the long wait
         failed = !b && !quick;
-        const d = stopDelay(!!b?.refreshing, soon);
+        const d = stopDelay(boardPending(b), soon);
         soon = d.quick;
         again = d.ms;
       }
@@ -249,6 +250,9 @@
               title="Ειδοποίηση για το {g.line}" aria-label="Ειδοποίηση άφιξης για το {g.line} στη στάση {name}" onclick={() => bell(g)}><Bell /></button>{/if}</li>
           {/each}
         </ul>
+      {:else if board.warming}
+        <!-- After a backend restart a line has no poll yet: its buses may still come (staseis-rt#130). -->
+        <Loading label="Φόρτωση αφίξεων" />
       {:else}
         <p class="empty">{showAll ? "Κανένα λεωφορείο καθ’ οδόν τώρα." : "Κανένα λεωφορείο των γραμμών σου καθ’ οδόν τώρα."}</p>
       {/if}
@@ -298,7 +302,7 @@
     {:else if failed}
       <p>{id ? "Δεν φόρτωσαν οι αφίξεις. Ξαναδοκιμάζω σε 20″." : "Οι αφίξεις δεν είναι διαθέσιμες. Ανανέωσε τη σελίδα."}</p>
     {:else}
-      <p>Φόρτωση αφίξεων…</p>
+      <Loading label="Φόρτωση αφίξεων" />
     {/if}
     {#if (id && at) || code}
       <div class="foot">
