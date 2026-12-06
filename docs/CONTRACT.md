@@ -14,12 +14,25 @@ Source of truth: `athens-transit-rt/docs/CONTRACT.md`. The frontend keeps a copy
   frontend repo by whoever made it (backend thread opens the copy as a commit or
   issue on the frontend repo).
 
-Revision: 20 (2026-11-07): vehicles of `/v1/lines/{line_id}`, `/v1/vehicles` and its `z` 13 tiles
+Revision: 25 (2026-11-30): the `trips` of the daily statistics files (and each of its `by_line[]`)
+get `short_turn` and `vanished`, bus runs cut short mid-route ([API.md](API.md#daily-statistics));
+days written before have neither;
+rev 24 (2026-11-14): `/v1/status` and the citybus `/{city}/v1/status` get `rev` and
+`contract_rev`, the build that answers ([below](#get-v1status));
+rev 23 (2026-11-13): `/v2` bus and trolley Vehicles get `quality`, their live level
+against the usual service, and `/v2/lines/{id}/vehicles` gets `segments`, the live level of each
+stretch between two stops ([Live quality](#live-quality-rev-23));
+rev 22 (2026-11-11): `/v1/stops/{stop_id}` gets `warming`, `true` while a line of the stop
+is polled now but has no poll yet (after a restart), so its buses are missing from `arrivals`
+([below](#get-v1stopsstop_id-rev-8));
+rev 21: an OASA Stop (and the `stop` of `/v1/stops/{stop_id}`) gets `code`, the code on the stop sign (GTFS
+`stop_code`, e.g. `040054` for `oasa:40054`); missing when the source has none
+(rev 20: vehicles of `/v1/lines/{line_id}`, `/v1/vehicles` and its `z` 13 tiles
 get `along_m`, their metres along the static shape of their `variant`, and each variant of
 `static/v1/lines/{line_id}.json` gets `length_m`, so a client can move a marker along the whole
 shape instead of stopping at the end of `path_beyond`
-([client rule](#along-the-static-shape-rev-20))
-(rev 19: `/v2/stops/{id}` and `/v1/stops/{stop_id}` get `usual`, the usual
+([client rule](#along-the-static-shape-rev-20));
+rev 19: `/v2/stops/{id}` and `/v1/stops/{stop_id}` get `usual`, the usual
 service of each OASA line and headsign at the stop, learnt from the past weeks;
 rev 18: `GET /v2/municipal`, the municipal bus routes and stops of OpenStreetMap;
 rev 17: the daily statistics files (`/v1/stats/days/{date}`, the `stats`
@@ -40,8 +53,8 @@ rev 11: `/v2/stops/{id}` bus Arrivals include OASA's own predictions; rev 10: li
 | Host | Served by | Content |
 |---|---|---|
 | `https://transit.haroldpoi.dev` | Home machine → Cloudflare Tunnel → Cloudflare cache | Live data (small, changes every ~30 s) |
-| `https://angelospk.github.io/athens-transit-rt/static/v1/` | GitHub Pages of the backend repo | Static map data (changes only when OASA publishes a new GTFS) |
-| `https://raw.githubusercontent.com/angelospk/athens-transit-rt/stats/v1/` | `stats` branch of the backend repo, copied daily from `/v1/stats` | Daily network statistics ([API.md](API.md#daily-statistics)) |
+| `https://angelospk.github.io/staseis-rt/static/v1/` | GitHub Pages of the backend repo | Static map data (changes only when OASA publishes a new GTFS) |
+| `https://raw.githubusercontent.com/angelospk/staseis-rt/stats/v1/` | `stats` branch of the backend repo, copied daily from `/v1/stats` | Daily network statistics ([API.md](API.md#daily-statistics)) |
 | `https://bus.haroldpoi.dev` | GitHub Pages of the frontend repo | The map app |
 
 All JSON is UTF-8. Line ids are the OASA telematics `LineID` in Greek uppercase
@@ -292,6 +305,8 @@ the others keep their usual rate. `stop_id` is the GTFS `stop_id`, as in
       "scheduled": 1793020500, "stops_away": null, "distance_m": null
     }
   ],
+  "usual": [],
+  "warming": false,
   "updated_at": 1793019974
 }
 ```
@@ -324,7 +339,11 @@ the others keep their usual rate. `stop_id` is the GTFS `stop_id`, as in
   [`/v2` Usual](#usual-rev-19-v2stopsid) but with `line` as in `arrivals` (`"608"`). The guard
   of `next_at` uses today's timetable (OASA's daily schedule while the GTFS is expired) even
   when `arrivals` has no `schedule` rows. `[]` while the server has no history.
-- Headers: `Cache-Control: public, max-age=15`. Refetch every 15-30 s while shown.
+- `warming` (rev 22): `true` while a line in `lines` is polled now but has no poll yet (after a
+  restart, or its route codes are not known yet): its buses are missing from `arrivals`, so an
+  empty board does not mean no bus is coming. Then `max-age=5`; refetch in about 5 s.
+  `false` otherwise (a line with no service now is not polled and does not count).
+- Headers: `Cache-Control: public, max-age=15` (`5` while `warming`). Refetch every 15-30 s while shown.
 - `404` `{"error":"unknown_stop"}` (`max-age=60`) for an id not in the current GTFS. `503`
   `{"error":"warming_up"}` before the static GTFS is loaded.
 
@@ -332,11 +351,16 @@ the others keep their usual rate. `stop_id` is the GTFS `stop_id`, as in
 
 ```json
 { "ok": true, "gtfs_version": "2026-10-06", "gtfs_expires": "2027-01-06",
-  "updated_at": 1791100000, "lines_active": 312, "budget_rps": 4 }
+  "updated_at": 1791100000, "lines_active": 312, "budget_rps": 4,
+  "rev": "<40-hex sha>", "contract_rev": 24 }
 ```
 
 `Cache-Control: public, max-age=10`. The frontend shows a banner if `ok` is false or
 `gtfs_expires` is in the past.
+
+`rev` and `contract_rev` (rev 24) name the build: the git commit it was made from (`dev` for a
+local build without VCS info) and the contract revision it implements. The citybus
+`/{city}/v1/status` has the same fields. Clients may ignore them.
 
 ### GTFS-Realtime feeds (whole network, for journey planners)
 
@@ -548,6 +572,9 @@ and compare them; they never parse them.
 - `modes`: the modes of `lines`, sorted; a bus stop can be `["bus","trolley"]`.
 - `lines`: Line ids that call here, sorted by mode then label/name.
 - `name_en`: `null` when unknown (OASA has it for most stops; STASY and railway.gov.gr do).
+- `code` (rev 21): the code on the stop sign, GTFS `stop_code` (`oasa:40054` is `040054`, and a
+  few terminals have short codes such as `18`). Only OASA Stops have it; the field is missing
+  otherwise.
 
 #### Vehicle
 
@@ -592,6 +619,9 @@ and compare them; they never parse them.
   placed on, else `null`. Suburban: the direction of its Run when it has one, else of where it
   is placed on its corridor, else `null`.
   Present in tiles at zoom 9 too. Older responses lack the key: treat a missing key as `null`.
+- `quality` (rev 23): the live level of a bus or trolley against the usual service
+  ([Live quality](#live-quality-rev-23)); `null` for metro, tram and suburban. Not in tiles at
+  zoom 9. Older responses lack the key: treat a missing key as `null`.
 - `motion`: how the client moves the marker between snapshots. `null` when there is nothing to
   move along (standing with no Run, no geometry).
   - `path`, `path_beyond`, `path_stops`, `speed`, `path_speeds`: the rev 3-7 meanings, unchanged
@@ -724,7 +754,7 @@ All: UTF-8 JSON, `Access-Control-Allow-Origin: *`, gzip, times in Unix seconds, 
 |---|---|---|---|
 | `GET /v2/lines` | `{lines: [Line], sources}` all modes | 3600 | none |
 | `GET /v2/lines/{id}` | `{line: Line, patterns: [Pattern], stops: {id: Stop}, sources}` | 3600 | none |
-| `GET /v2/lines/{id}/vehicles` | `{line, updated_at, next_update_at, vehicles: [Vehicle], sources}` | until `next_update_at`, 5-300 | `oasa`: marks the line watched (as `/v1/lines/{id}`); `proastiakos`: opens the stream |
+| `GET /v2/lines/{id}/vehicles` | `{line, updated_at, next_update_at, vehicles: [Vehicle], segments: [Segment] (rev 23), sources}` | until `next_update_at`, 5-300 | `oasa`: marks the line watched (as `/v1/lines/{id}`); `proastiakos`: opens the stream |
 | `GET /v2/stops` | `{stops: [StopIndexEntry], sources}` every Stop of every mode | 3600 | none |
 | `GET /v2/stops/{id}` | `{stop: Stop, lines: [Line], arrivals: [Arrival], usual: [Usual] (rev 19), updated_at, sources}` | 15 | `oasa`: raises its lines' priority; `proastiakos`: opens the stream |
 | `GET /v2/vehicles` | `{updated_at, next_update_at, vehicles: [Vehicle], sources}` bus + trolley | until `next_update_at`, 5-30 | none |
@@ -866,6 +896,58 @@ Rules:
   carries the `updated_at` of its build. Clients keep the index and send `If-None-Match`; a `304`
   costs no body.
 
+#### Live quality (rev 23)
+
+One scale for every live level, as the line card's «Χθες» pill
+([QUALITY.md](QUALITY.md#what-the-user-sees-web-athens-transit-map-app-athens-transit-app)):
+`normal` (green), `worse` (yellow), `much_worse` (red), `unknown` (grey). It always compares
+with the **usual** service for the same local hour and day type, learnt from the fix history
+(no extra OASA request). A client shows an unknown value of `level` as `unknown`.
+
+```json
+// Vehicle.quality, frequent direction
+{"level": "worse", "basis": "headway", "gap_s": 780, "usual_headway_s": 540,
+ "stop": "oasa:400123", "bunched": false, "early": false}
+// Vehicle.quality, sparse direction (delay_s of the Vehicle)
+{"level": "normal", "basis": "schedule", "gap_s": null, "usual_headway_s": null,
+ "stop": null, "bunched": false, "early": false}
+// Segment, in /v2/lines/{id}/vehicles `segments`
+{"pattern": "oasa:2045", "from": "oasa:400012", "to": "oasa:400013", "level": "worse",
+ "ratio": 0.62, "speed": 3.3, "usual_speed": 5.3, "n": 3}
+```
+
+- **Vehicle**, frequent direction: the usual headway of its line and headsign at its stop and
+  hour (`/v2/stops/{id}` `usual`) is 10 min or less. `basis: headway`; `gap_s` is the time
+  between the bus ahead (same line and headsign) and this one at `stop`, the last stop it passed
+  (from the third stop of its Pattern on). d = |`gap_s` − `usual_headway_s`| / `usual_headway_s`:
+  d ≤ 0.25 `normal`, ≤ 0.5 `worse`, more `much_worse`. `bunched`: `gap_s` under half the usual
+  headway. Before its first gap: `level: unknown`, `gap_s` and `stop` `null`. The gap changes
+  only when the bus passes a stop.
+- **Vehicle**, sparse direction (a longer usual headway, or none): `basis: schedule`, from the
+  Vehicle's `delay_s`. −60 to +300 s `normal`; +301 to +600 s, or more than 60 s early
+  (`early: true`), `worse`; over +600 s `much_worse`.
+- **Vehicle** `level: unknown`, `basis: null`: not matched to a Run, waiting at its first stop,
+  not placed on its Pattern's shape, sparse with no `delay_s`, or fewer than 3 past days of
+  today's day type are known (after a deploy on a new machine).
+- **Segment**: the road between two Stops of a Pattern, one after the other. `speed` is
+  the median speed (m/s) of the buses of **any line** that stopped at both, in that order, over
+  the same road (stop distance within 20 %), and passed the second in the last 15 min (`n` of
+  them); `usual_speed` is the usual speed of that
+  stretch of the Pattern's shape at this hour and day type (`path_speeds` data, its 200 m bins
+  weighted by their travel time; `null` when under 80 % of the stretch has one). `ratio` =
+  `speed` / `usual_speed`: ≥ 0.8 `normal`, 0.5 to 0.8 `worse`, under 0.5 `much_worse`;
+  `unknown` with `n` < 2 or no usual speed. `segments` lists only segments with `n` ≥ 1, by
+  Pattern and in Stop order; **a segment not listed is `unknown`**.
+- Examples: [`fixtures/v2/vehicle-quality.json`](fixtures/v2/vehicle-quality.json),
+  [`fixtures/v2/segment.json`](fixtures/v2/segment.json).
+- Wording for passengers (Harold, 2026-11-13): vehicle «Στην ώρα του / Λίγο πίσω / Πολύ πίσω»,
+  segment «Κίνηση κανονική / Πιο αργά από συνήθως / Πολύ αργά». The numbers are there so a
+  client can explain a level («12 km/h, συνήθως 19»: `speed` × 3.6).
+- Athens and Thessaloniki only. citybus.gr cities send neither `quality` nor `segments` (treat
+  them as `null` and empty): a row there carries the time the stop board was read, not the GPS
+  time, and the lag is not measured yet (#168). Gaps and stretch times built on those times
+  would not be honest.
+
 ### 6. Mode × field availability
 
 `✓` from the Source, `≈` estimate, `—` missing (`null`), `↻` only while the suburban stream is open.
@@ -883,6 +965,7 @@ Rules:
 | Vehicle `motion.speed` | ✓ | — | ✓ (`speed_kmh` / 3.6) |
 | Vehicle `motion.path_speeds` | ✓ | — | — |
 | Vehicle `motion.knots` | — | ≈ | — |
+| Vehicle `quality` (rev 23) | ✓ | — | — |
 | Arrival `source` | `live`; `timetable` before a bus starts its Run | `timetable` | `live` ↻ or board ≤ 10 min, else `timetable` |
 | Arrival `scheduled_at` | ✓ | ✓ | ✓ |
 | Arrival `delay_s` | ✓ | — | ✓ ↻ / board (≤ 10 min old) |
@@ -935,7 +1018,7 @@ GET /v2/plan?from=37.97527,23.73552&to=37.87390,23.75400&after=1793227800&last=t
 
 | Parameter | Required | Meaning |
 |---|---|---|
-| `from`, `to` | yes | `lat,lon`, decimal degrees. Outside Attica (lat 37.6-38.4, lon 23.2-24.2): `400 outside_area`. |
+| `from`, `to` | yes | `lat,lon`, decimal degrees. Outside the city's area: `400 outside_area`. Athens: lat 37.6-38.4, lon 23.2-24.2. Thessaloniki: lat 40.3-41.0, lon 22.6-23.4. |
 | `after` | no | Unix seconds; default now. No option leaves `from` before it. It must lie before the end of the current service day (below), and in that day or at most 1 h before now: else `400 bad_after`. |
 | `last` | no | `true`: the last `n` options of the service day that leave at or after `after`. Default `false`: the first `n` options that leave at or after `after`. |
 | `n` | no | 1-5, default 3. |

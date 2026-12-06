@@ -27,11 +27,11 @@ export interface City {
   hint: string;
 }
 
-// The citybus.gr cities: buses only, no trip planner yet, stop alerts by web push and Telegram (the bot
-// watches all 28, web#55 and web#56).
+// The citybus.gr cities: buses only, stop alerts by web push and Telegram (the bot watches all 28, web#55
+// and web#56). The backend plans their trips with MOTIS (staseis-rt#207).
 const citybus = Object.fromEntries(CITYBUS.map(c => [c.slug, {
   id: c.slug, name: c.name, center: c.center, zoom: c.zoom, radiusKm: c.radiusKm, ready: true, rail: false,
-  agency: "ΚΤΕΛ", agencyThe: "Το ΚΤΕΛ", gtfsPage: "https://citybus.gr/", gtfsHost: "citybus.gr", ns: c.code, plan: false,
+  agency: "ΚΤΕΛ", agencyThe: "Το ΚΤΕΛ", gtfsPage: "https://citybus.gr/", gtfsHost: "citybus.gr", ns: c.code, plan: true,
   inName: c.inName, box: { south: c.box[0], west: c.box[1], north: c.box[2], east: c.box[3] },
   stats: c.service !== "timetable", alerts: true, telegram: true, service: c.service, hint: "Αστικό ΚΤΕΛ",
 } satisfies City])) as Record<CitybusSlug, City>;

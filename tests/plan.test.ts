@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { parsePlan, planRetry, planFC, planStops, planSummary, planUrl, type Itinerary, type PlanResponse } from "../src/lib/plan";
+import { parsePlan, planRetry, planFC, planStops, planSummary, planUrl, hasRail, type Itinerary, type PlanResponse } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
 
@@ -40,17 +40,18 @@ const twoRides: PlanResponse = {
 };
 
 describe("planUrl", () => {
-  it("rounds the points to 4 decimals and asks for 3 options", () => {
+  // The ends go as the middle of their ~250 m grid cell (as the app's approxPoint), never the exact GPS fix.
+  it("sends each end as the middle of its grid cell and asks for 3 options", () => {
     expect(planUrl("https://x.dev", [37.975512, 23.734849], [38.07419, 23.81051]))
-      .toBe("https://x.dev/v2/plan?from=37.9755,23.7348&to=38.0742,23.8105&n=3");
+      .toBe("https://x.dev/v2/plan?from=37.97625,23.73375&to=38.07375,23.81125&n=3");
   });
-  it("drops trailing zeros", () => {
-    expect(planUrl("https://x.dev", [38.00001, 23.7], [37.9, 23.80004]))
-      .toBe("https://x.dev/v2/plan?from=38,23.7&to=37.9,23.8&n=3");
+  it("gives every point of one cell the same URL", () => {
+    expect(planUrl("https://x.dev", [37.97501, 23.73251], [38.0731, 23.8101]))
+      .toBe(planUrl("https://x.dev", [37.97749, 23.73499], [38.0749, 23.8124]));
   });
   it("rounds `after` down to the minute when given", () => {
-    expect(planUrl("https://x.dev", [38, 23.7], [37.9, 23.8], 1791185399))
-      .toBe("https://x.dev/v2/plan?from=38,23.7&to=37.9,23.8&n=3&after=1791185340");
+    expect(planUrl("https://x.dev", [37.97625, 23.73375], [38.07375, 23.81125], 1791185399))
+      .toBe("https://x.dev/v2/plan?from=37.97625,23.73375&to=38.07375,23.81125&n=3&after=1791185340");
   });
 });
 
@@ -134,5 +135,19 @@ describe("planRetry", () => {
     expect(planRetry(404, 0)).toBe(false);
     expect(planRetry(200, 0)).toBe(false);   // a 200 that did not parse: the same answer again
     expect(planRetry(503, 3)).toBe(false);
+  });
+});
+
+// A bus-only answer (the STASY feed may still be loading) must not hide the static metro/tram estimate.
+describe("hasRail", () => {
+  const rows = (r: PlanResponse) => r.itineraries.map(it => planSummary(it, r, 0));
+  const busOnly: PlanResponse = { ...twoRides, itineraries: [{ ...twoRides.itineraries[0], legs: twoRides.itineraries[0].legs.filter(l => l.kind === "walk" || l.mode === "bus") }] };
+  it("is true when a visible row rides the metro or tram", () => {
+    expect(hasRail(rows(twoRides))).toBe(true);
+  });
+  it("is false for bus-only rows and for none", () => {
+    expect(rows(busOnly)[0].rides.map(r => r.mode)).toEqual(["bus"]);
+    expect(hasRail(rows(busOnly))).toBe(false);
+    expect(hasRail([])).toBe(false);
   });
 });

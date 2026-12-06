@@ -68,5 +68,17 @@ export function baseWatch(sources: Iterable<string>) {
   };
 }
 
+// The watch across style loads. Before a style has loaded, an error is the style's own request (it has no sourceId):
+// a failure. reset() goes before each setStyle: the old style is gone, so the new one starts unwatched again.
+export function baseGuard() {
+  let watch: ReturnType<typeof baseWatch> | null = null;
+  return {
+    styleLoaded(sources: Iterable<string>) { watch = baseWatch(sources); },
+    reset() { watch = null; },
+    loaded(e: { sourceId?: string; tile?: unknown }) { watch?.loaded(e); },
+    failed: (e: { sourceId?: string }) => !watch || watch.failed(e),
+  };
+}
+
 // The bold font of our own labels, as the host's glyph server names it (the style's `glyphs`).
 export const boldFont = (p: Provider) => [p === "openfreemap" ? "Noto Sans Bold" : "noto_sans_bold"];

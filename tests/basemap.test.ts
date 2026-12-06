@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DARK_PAINT, baseWatch, boldFont, lightenDark, styleUrl } from "../src/lib/map/basemap";
+import { DARK_PAINT, baseGuard, baseWatch, boldFont, lightenDark, styleUrl } from "../src/lib/map/basemap";
 import darkLayers from "../src/fixtures/openfreemap-dark-layers.json";
 
 // A stand-in for the MapLibre map: the style's layer ids, and the paint calls it receives.
@@ -73,6 +73,34 @@ describe("baseWatch", () => {
     expect(w.failed({ sourceId: "openmaptiles" })).toBe(true);
     w.loaded({ sourceId: "openmaptiles", tile: {} });
     expect(w.failed({ sourceId: "openmaptiles" })).toBe(false);
+  });
+});
+
+// A theme change after the first style loaded: setStyle drops the old style, the new style's own request fails (an
+// error with no sourceId). The watch of the old style must not mask it.
+describe("baseGuard", () => {
+  it("treats any error as a failure while no style has loaded (first load)", () => {
+    expect(baseGuard().failed({})).toBe(true);
+  });
+
+  it("judges by the loaded style's sources once it loaded", () => {
+    const g = baseGuard();
+    g.styleLoaded(["openmaptiles"]);
+    expect(g.failed({})).toBe(false);
+    expect(g.failed({ sourceId: "openmaptiles" })).toBe(true);
+    g.loaded({ sourceId: "openmaptiles", tile: {} });
+    expect(g.failed({ sourceId: "openmaptiles" })).toBe(false);
+  });
+
+  it("after reset (before setStyle) a failed style request is a failure, then the new style is watched anew", () => {
+    const g = baseGuard();
+    g.styleLoaded(["openmaptiles"]);
+    g.loaded({ sourceId: "openmaptiles", tile: {} });
+    g.reset();
+    expect(g.failed({})).toBe(true);   // the new style's request failed: no sourceId
+    g.styleLoaded(["versatiles-shortbread"]);
+    expect(g.failed({})).toBe(false);
+    expect(g.failed({ sourceId: "versatiles-shortbread" })).toBe(true);
   });
 });
 
