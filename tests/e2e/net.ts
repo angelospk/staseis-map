@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "recorded");
 const RECORD = process.env.E2E_RECORD === "1";
+const VIDEO = process.env.E2E_VIDEO === "1";
 const TILE = /tiles\.openfreemap\.org\/planet\/.+\/\d+\/\d+\/\d+/;
 
 type Answer = { status: number; type: string; body: string; base64?: boolean };
@@ -86,6 +87,7 @@ export const test = base.extend<{ net: Net }>({
       },
     };
     await use(net);
+    if (VIDEO) await page.waitForTimeout(2500); // the film ends on the result, not on the last step
     if (RECORD && file) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(file, JSON.stringify(rec) + "\n");

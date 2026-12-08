@@ -78,3 +78,13 @@ deploy; a failure stops the deploy.
   wins). Check that `net.missing` is empty. Never record a URL that carries a token.
 - Ask Harold for a phone test only for what a browser cannot show: push, the installed PWA,
   real GPS on the move.
+
+### Films of new features
+
+Harold decides on a new feature from a short film of it, not from a phone test. A new feature users will
+see (a new screen, card, flow or control) goes on a branch `feat/<name>`, with its E2E scenario. Film
+the scenario (`npm run e2e:video -- -g "<test title>"` → `e2e-video/<test>.mp4`) and look at frames of it yourself before you show it
+(`ffmpeg -ss <s> -i <mp4> -frames:v 1 <png>`). Then show it in the
+reply as a Markdown image with the absolute path (T3 plays it inline), one line on what it shows. Add the branch preview link too (`https://<branch>.athens-transit-map.pages.dev`, preview.yml).
+Merge to `main` only after Harold's OK. Fixes and small UI tweaks need no film and go straight to `main`
+as above.

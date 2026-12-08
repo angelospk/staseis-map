@@ -5,3 +5,4 @@ dist-bot
 dist-health/
 test-results/
 playwright-report/
+e2e-video/
