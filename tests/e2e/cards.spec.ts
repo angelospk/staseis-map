@@ -1,0 +1,55 @@
+// The cards over the map, from a deep link, on recorded answers (tests/e2e/net.ts).
+import { expect, test } from "./net";
+
+test.describe("line card", () => {
+  test("shows the line, its directions, its stops and the buses on it", async ({ page, net }) => {
+    await net.replay("athens-line");
+    await page.goto("/athens/line/oasa-040");
+    await expect(page.getByText("Πειραιάς - Σύνταγμα")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Σύνταγμα/ }).first()).toBeVisible();
+    await expect(page.getByText(/Οχήματα τώρα · [1-9]/)).toBeVisible();
+    await expect(page.getByText("Σκαλάκια")).toBeVisible();
+    expect(net.missing).toEqual([]);
+    expect(net.errors).toEqual([]);
+  });
+
+  test("a line whose live poll is still warming up keeps its stops", async ({ page, net }) => {
+    await net.replay("athens-line");
+    // After a restart the server answers a line it has not polled yet with 503 warming_up (staseis-rt http.go).
+    net.answer(/transit\.haroldpoi\.dev\/v1\/lines\/040$/, { error: "warming_up" }, 503);
+    net.answer(/transit\.haroldpoi\.dev\/v2\/lines\/oasa%3A040\/vehicles/, { sources: [{ id: "oasa", state: "warming_up" }], vehicles: [] });
+    await page.goto("/athens/line/oasa-040");
+    await expect(page.getByText("Πειραιάς - Σύνταγμα")).toBeVisible();
+    await expect(page.getByText("Σκαλάκια")).toBeVisible();
+    await expect(page.getByText("Δεν φόρτωσε η γραμμή")).toHaveCount(0);
+  });
+
+  test("with no network, the card says the line did not load", async ({ page, net }) => {
+    await net.replay("athens-line");
+    net.fail(/transit\.haroldpoi\.dev|angelospk\.github\.io/);
+    await page.goto("/athens/line/oasa-040");
+    await expect(page.getByText("Δεν φόρτωσε η γραμμή. Δοκίμασε ξανά.")).toBeVisible();
+  });
+});
+
+test.describe("bus card (citybus.gr)", () => {
+  const bus = "/patras/?line=pat%3A609&vehicle=pat%3A1617832451471360652";
+
+  test("a run matched from the timetable reads «Πιθανό δρομολόγιο» (staseis-rt #200)", async ({ page, net }) => {
+    await net.replay("patras-line"); // recorded 2026-12-08 19:48: this device-id bus has trip_guess true
+    await page.goto(bus);
+    await expect(page.getByText("Πιθανό δρομολόγιο 19:35")).toBeVisible();
+    await expect(page.getByText("ΠΛΑΤΑΝΟΣ")).toBeVisible(); // its stops ahead
+  });
+
+  test("a run the bus's own code names reads «Δρομολόγιο»", async ({ page, net }) => {
+    await net.replay("patras-line");
+    net.edit(/staseis-rt\.haroldpoi\.dev\/pat\/v1\/lines\/609$/, b => ({
+      ...b,
+      vehicles: b.vehicles.map((v: Record<string, unknown>) => ({ ...v, trip_guess: false })),
+    }));
+    await page.goto(bus);
+    await expect(page.getByText("Δρομολόγιο 19:35", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Πιθανό/)).toHaveCount(0);
+  });
+});

@@ -61,3 +61,20 @@ that version: title and 2-5 bullets in plain Greek for users, not commit text
 (`gh release create v<version> --target <full sha> --title "…" --notes-file …`). UI tweaks and
 internal changes need no release; they go into the next one.
 
+
+## End-to-end tests (`npm run e2e`)
+
+The agent tests what a user does, not Harold. `tests/e2e/*.spec.ts` run the production build in
+Chromium at phone size (Playwright), with the backend replayed from `tests/e2e/recorded/<name>.json`
+and the page clock set to the recording time (`tests/e2e/net.ts`). CI runs them before every
+deploy; a failure stops the deploy.
+
+- A change to the UI or to what the site does adds or extends a scenario, then `npm run e2e`
+  passes before the work is done. Check that the new test fails without the change.
+- Stage a case on top of a recording: `net.answer` (a JSON answer, e.g. 503 `warming_up`),
+  `net.edit` (change a recorded answer, e.g. `trip_guess: false`), `net.fail` (no network).
+- A scenario that needs new answers gets its own recording: `E2E_RECORD=1 npx playwright test
+  -g "<test>"` after `npm run build` (one test per recording name; the last test to record a name
+  wins). Check that `net.missing` is empty. Never record a URL that carries a token.
+- Ask Harold for a phone test only for what a browser cannot show: push, the installed PWA,
+  real GPS on the move.

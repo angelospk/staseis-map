@@ -33,6 +33,15 @@ jobs:
         env:
           VITE_FEEDBACK_URL: ${{ vars.VITE_FEEDBACK_URL }} # the Apps Script of docs/feedback; unset = text-only form
           VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }} # Cloudflare Turnstile bot check; unset = no widget
+      # End-to-end: the built site in Chromium at phone size, on recorded backend answers (tests/e2e). No deploy if it fails.
+      - run: bunx playwright install --with-deps chromium
+      - run: bunx playwright test
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

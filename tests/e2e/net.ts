@@ -1,0 +1,96 @@
+// The test fixture of the end-to-end tests: every request off localhost is answered from a recording
+// (tests/e2e/recorded/<name>.json), never from the network, and the page clock starts at the time of that
+// recording, so the vehicles and arrivals in it are fresh. A spec changes single answers on top of it
+// (`answer`, `edit`, `fail`) to stage a case: a warming backend, no network, a bus with a guessed run.
+//
+// E2E_RECORD=1 records the answers again from the live servers (`npm run e2e:record`). Map tiles are never
+// recorded: they answer empty, so the map draws its background, the lines and the vehicles only.
+import { test as base, expect, type Route } from "@playwright/test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const dir = join(dirname(fileURLToPath(import.meta.url)), "recorded");
+const RECORD = process.env.E2E_RECORD === "1";
+const TILE = /tiles\.openfreemap\.org\/planet\/.+\/\d+\/\d+\/\d+/;
+
+type Answer = { status: number; type: string; body: string; base64?: boolean };
+type Recording = { recordedAt: number; answers: Record<string, Answer> };
+
+type Net = {
+  // Replay tests/e2e/recorded/<name>.json; the page clock starts at its recording time.
+  replay(name: string): Promise<void>;
+  // Requests whose URL matches get this JSON (status 200 unless given).
+  answer(match: RegExp, body: unknown, status?: number): void;
+  // A recorded JSON answer, changed before the page gets it.
+  edit(match: RegExp, change: (body: any) => any): void;
+  // Requests whose URL matches fail as if there were no network.
+  fail(match: RegExp): void;
+  missing: string[]; // off-site URLs the recording has no answer for (answered 404)
+  errors: string[]; // console errors and uncaught exceptions of the page
+};
+
+type Rule = { match: RegExp; run: (r: Route, recorded: Answer | undefined) => Promise<void> };
+
+const jsonAnswer = (body: unknown, status = 200): Answer => ({ status, type: "application/json", body: JSON.stringify(body) });
+const fulfill = (r: Route, a: Answer) =>
+  r.fulfill({ status: a.status, contentType: a.type, body: a.base64 ? Buffer.from(a.body, "base64") : a.body });
+
+export const test = base.extend<{ net: Net }>({
+  net: async ({ page, context }, use) => {
+    const errors: string[] = [], missing: string[] = [], rules: Rule[] = [];
+    page.on("pageerror", e => errors.push(String(e)));
+    page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+    let file = "";
+    let rec: Recording = { recordedAt: Date.now(), answers: {} };
+    await context.route(u => u.hostname !== "localhost", async r => {
+      const url = r.request().url();
+      if (TILE.test(url)) return r.fulfill({ status: 204 });
+      if (RECORD && !rec.answers[url]) {
+        try {
+          const res = await r.fetch();
+          const type = res.headers()["content-type"] ?? "application/octet-stream";
+          const text = /json|text|javascript|xml/.test(type);
+          const buf = await res.body();
+          rec.answers[url] = { status: res.status(), type, body: text ? buf.toString("utf8") : buf.toString("base64"), ...(text ? {} : { base64: true }) };
+        } catch { /* no answer: not recorded */ }
+      }
+      const recorded = rec.answers[url];
+      const rule = [...rules].reverse().find(x => x.match.test(url)); // the last rule a spec added wins
+      if (rule) return rule.run(r, recorded);
+      if (recorded) return fulfill(r, recorded);
+      missing.push(url);
+      return r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_recorded"}' });
+    });
+    const net: Net = {
+      errors,
+      missing,
+      async replay(name) {
+        file = join(dir, `${name}.json`);
+        if (RECORD) return;
+        if (!existsSync(file)) throw new Error(`no recording ${file}: run npm run e2e:record`);
+        rec = JSON.parse(readFileSync(file, "utf8")) as Recording;
+        await page.clock.install({ time: rec.recordedAt });
+      },
+      answer(match, body, status = 200) {
+        rules.push({ match, run: r => fulfill(r, jsonAnswer(body, status)) });
+      },
+      edit(match, change) {
+        rules.push({
+          match,
+          run: (r, a) => (a ? fulfill(r, { ...a, body: JSON.stringify(change(JSON.parse(a.body))) }) : r.fulfill({ status: 404, body: "" })),
+        });
+      },
+      fail(match) {
+        rules.push({ match, run: r => r.abort("internetdisconnected") });
+      },
+    };
+    await use(net);
+    if (RECORD && file) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(file, JSON.stringify(rec) + "\n");
+    }
+  },
+});
+
+export { expect };

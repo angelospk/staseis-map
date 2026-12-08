@@ -3,3 +3,5 @@ dist
 .env*.local
 dist-bot
 dist-health/
+test-results/
+playwright-report/

@@ -11,10 +11,13 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
+    "e2e": "npm run build && playwright test",
+    "e2e:record": "npm run build && E2E_RECORD=1 playwright test",
     "bot:build": "bun build bot/main.ts --target=node --format=esm --outfile dist-bot/oasa-bus-bot.mjs",
     "health:build": "bun build ops/transit-health/main.ts --target=node --format=esm --outfile dist-health/transit-health.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@tsconfig/svelte": "^5.0.8",
     "@types/geojson": "^7946.0.16",
