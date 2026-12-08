@@ -59,8 +59,12 @@ async function fetchBytes(url: string): Promise<Uint8Array | null> {
   try {
     const r = await fetch(encodeURI(decodeURI(url)), { signal: AbortSignal.timeout(30_000),
       headers: { "user-agent": "Mozilla/5.0 (staseis.gr timetable check; +https://staseis.gr)" } });
-    return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
-  } catch { return null; }
+    if (r.ok) return new Uint8Array(await r.arrayBuffer());
+    // Why a source did not answer goes to the run log: dpapxol.gov.gr answers from Greece and Frankfurt, but not
+    // from the GitHub runner (issue #81).
+    console.error(`HTTP ${r.status}: ${url}`);
+    return null;
+  } catch (e) { console.error(`${e instanceof Error ? e.name + " " + e.message : e}: ${url}`); return null; }
 }
 
 if ((import.meta as ImportMeta & { main?: boolean }).main === true) {
