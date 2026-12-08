@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { minutesText, passedStops, runTime } from "../src/lib/busRun";
+import { minutesText, passedStops, runText, runTime } from "../src/lib/busRun";
 
 describe("runTime", () => {
   it("reads the departure from the trip label", () => {
@@ -41,5 +41,14 @@ describe("minutesText", () => {
   it("is «τώρα» under half a minute or in the past", () => {
     expect(minutesText(now / 1000 + 20, now)).toBe("τώρα");
     expect(minutesText(now / 1000 - 90, now)).toBe("τώρα");
+  });
+});
+
+describe("runText", () => {
+  it("names the run, «πιθανό» when the backend matched it from the timetable (staseis-rt #200, rev 27)", () => {
+    expect(runText({ id: "dev1", trip_label: "17:20 Α → Β", trip_guess: true })).toBe("Πιθανό δρομολόγιο 17:20");
+    expect(runText({ id: "dev1", trip_label: "17:20 Α → Β", trip_guess: false })).toBe("Δρομολόγιο 17:20");
+    expect(runText({ id: "20261110_4_0100000_17_20", trip_label: null })).toBe("Δρομολόγιο 17:20"); // older servers: no field
+    expect(runText({ id: "dev1", trip_label: null, trip_guess: true })).toBeNull();
   });
 });

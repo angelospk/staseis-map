@@ -10,6 +10,7 @@ export interface Vehicle {
   variant: string | null;
   trip_id: string | null;
   trip_label: string | null;
+  trip_guess?: boolean;                // rev 27, citybus.gr: the trip is a timetable match (a device id)
   delay_s: number | null;
   next_stop_id: string | null;
   // Contract rev 3, optional: older servers omit them.

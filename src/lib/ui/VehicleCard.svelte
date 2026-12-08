@@ -6,7 +6,7 @@
   import { isBusId } from "../busNs";
   import { fetchV2Line, fetchV2LineVehicles, fetchV2Run } from "../api";
   import { upcomingStops } from "../eta";
-  import { minutesText, passedStops, runTime } from "../busRun";
+  import { minutesText, passedStops, runText } from "../busRun";
   import { CITYBUS } from "../citybus";
   import { PAGE_CITY } from "../config";
   import { ageLabel, delayText, fmtDelay } from "../format";
@@ -44,8 +44,8 @@
   const busMeta = $derived.by(() => {
     if (!bus) return "";
     if (!citybus) return `${delayText(bus.v.delay_s)} · #${bus.v.id}`;
-    const run = runTime(bus.v);
-    return run ? [`Δρομολόγιο ${run}`, bus.v.delay_s != null ? fmtDelay(bus.v.delay_s) : ""].filter(Boolean).join(" · ") : delayText(bus.v.delay_s);
+    const run = runText(bus.v);
+    return run ? [run, bus.v.delay_s != null ? fmtDelay(bus.v.delay_s) : ""].filter(Boolean).join(" · ") : delayText(bus.v.delay_s);
   });
   const busHead = $derived(bus?.variant?.headsign ? toward(bus.variant.headsign) : "");
   const busAge = $derived(bus ? app.serverNow / 1000 - bus.v.position_at : 0);

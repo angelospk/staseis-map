@@ -16,6 +16,13 @@ export function runTime(v: { id: string; trip_label: string | null }): string | 
   return c ? clock(c[1], c[2]) : null;
 }
 
+// The run on a bus card: «Δρομολόγιο 17:20», «Πιθανό δρομολόγιο 17:20» when the backend matched it from the
+// timetable (a device id, staseis-rt #200, contract rev 27); null when no run is named.
+export function runText(v: { id: string; trip_label: string | null; trip_guess?: boolean }): string | null {
+  const t = runTime(v);
+  return t ? `${v.trip_guess ? "Πιθανό δρομολόγιο" : "Δρομολόγιο"} ${t}` : null;
+}
+
 // The variant's stops before index `before` (the vehicle's next stop), in order; a stop the table does
 // not know is left out, as in upcomingStops.
 export function passedStops(
