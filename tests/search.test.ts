@@ -34,6 +34,14 @@ describe("greeklish", () => {
       ["ΑΦΙΔΝΕΣ", "aphidnes"], ["ΑΦΙΔΝΕΣ", "afidnes"], ["ΕΥΚΑΡΠΙΑ", "efkarpia"]] as const)
       for (let n = 1; n <= word.length; n++) expect(finds(name, word.slice(0, n)), `${word.slice(0, n)} ~ ${name}`).toBe(true);
   });
+  it("finds a Latin query from the middle of a word: its first letter may be the second half of nt, mp, gk", () => {
+    const inside = (name: string, typed: string) => greeklishKeys(typed).some(k => greeklish(name).includes(k));
+    expect(inside("ΣΥΝΤΑΓΜΑ", "tagma")).toBe(true);    // ΝΤ = d
+    expect(inside("ΚΑΜΠΟΣ", "pos")).toBe(true);        // ΜΠ = v
+    expect(inside("ΑΓΚΙΣΤΡΙ", "kistri")).toBe(true);   // ΓΚ = g
+    expect(inside("ΑΚΡΟΠΟΛΗ", "tagma")).toBe(false);
+    expect(inside("ΣΥΝΤΑΓΜΑ", "pagma")).toBe(false);
+  });
   it("keeps word breaks, so a word start is still one", () => {
     expect(greeklish("ΠΛ. ΣΥΝΤΑΓΜΑΤΟΣ")).toBe(`pl. ${greeklish("syntagmatos")}`);
   });

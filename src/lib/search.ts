@@ -42,7 +42,13 @@ export function greeklishKeys(query: string): string[] {
   const q = fold(query.trim()), full = greeklish(q), next = PAIR_START[q.slice(-1)];
   // «aph» may go on as «aphr» (ΑΦΡ = avr) or «aphi» (ΑΦΙ = afi).
   const out = /[ae]f$/.test(full) ? [full, full.slice(0, -1) + "v"] : [full];
-  if (!next) return out;
+  if (!next) return midWord(out);
   const head = greeklish(q.slice(0, -1));
-  return [...new Set([...out, head + greeklish(q.slice(-1)), ...next.map(c => head + c)])];
+  return midWord([...out, head + greeklish(q.slice(-1)), ...next.map(c => head + c)]);
 }
+
+// A query typed from the middle of a word may start with the second half of ντ μπ γκ: «tagma» is in
+// ΣΥΝΤΑΓΜΑ (sidagma) as «dagma».
+const SECOND_HALF: Record<string, string> = { t: "d", p: "v", k: "g" };
+const midWord = (keys: string[]) =>
+  [...new Set([...keys, ...keys.filter(k => SECOND_HALF[k[0]]).map(k => SECOND_HALF[k[0]] + k.slice(1))])];
