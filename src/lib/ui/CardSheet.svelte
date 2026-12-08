@@ -78,6 +78,9 @@
   header :global(.pill) { flex: none; padding: 2px 8px; border-radius: 10px; background: var(--c); color: var(--t); font-weight: 700; }
   header :global(h2) { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; }
+  /* A title that must not be cut (where a bus goes): larger, up to two lines. */
+  header :global(h2.wrap) { font-size: 16px; font-weight: 700; color: var(--fg); line-height: 1.25; white-space: normal;
+    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
   header :global(.fresh) { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
   header :global(.fresh.warn) { color: var(--bad-text); }
   .close { flex: none; width: 36px; height: 36px; margin: -8px -10px -8px 0; border: 0; background: none; font-size: 22px;

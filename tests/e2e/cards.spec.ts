@@ -39,7 +39,11 @@ test.describe("bus card (citybus.gr)", () => {
     await net.replay("patras-line"); // recorded 2026-12-08 19:48: this device-id bus has trip_guess true
     await page.goto(bus);
     await expect(page.getByText("Πιθανό δρομολόγιο 19:35")).toBeVisible();
-    await expect(page.getByText("ΠΛΑΤΑΝΟΣ")).toBeVisible(); // its stops ahead
+    await expect(page.getByRole("button", { name: "Πλάτανος", exact: true })).toBeVisible(); // its stops ahead, in title case
+    // Where it goes: whole (up to two lines), not cut with «…», as on the app.
+    const dest = page.getByRole("heading", { name: "→ Νοσοκομείο Πανεπιστήμιο Ερμού" });
+    await expect(dest).toBeVisible();
+    expect(await dest.evaluate(e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1)).toBe(true);
   });
 
   test("a run the bus's own code names reads «Δρομολόγιο»", async ({ page, net }) => {

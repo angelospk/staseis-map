@@ -12,6 +12,7 @@
   import { ageLabel, delayText, fmtDelay } from "../format";
   import { busStopCard, routeCard } from "../legacy";
   import { stopIndex, toward } from "../stops";
+  import { titleCase } from "../nearby";
   import { railHeads, type RailSpec } from "../railAlerts";
   import { freshness, headsignName, timesNote, nextStops, vehicleDir, type LineDetail, type V2Run, type V2Vehicle } from "../v2";
   import type { AppState } from "../state.svelte";
@@ -43,11 +44,14 @@
   // A citybus.gr vehicle id is a trip slot, not a bus number: the card names the run («Δρομολόγιο 17:20»), not the id.
   const busMeta = $derived.by(() => {
     if (!bus) return "";
-    if (!citybus) return `${delayText(bus.v.delay_s)} · #${bus.v.id}`;
+    if (!citybus) return delayText(bus.v.delay_s); // the bus number follows, quieter (busNo)
     const run = runText(bus.v);
     return run ? [run, bus.v.delay_s != null ? fmtDelay(bus.v.delay_s) : ""].filter(Boolean).join(" · ") : delayText(bus.v.delay_s);
   });
   const busHead = $derived(bus?.variant?.headsign ? toward(bus.variant.headsign) : "");
+  // Names with accents (titleCase), as on the line card: drawn again when the stop index lands.
+  const tc = $derived.by(() => { void app.stopIx; return (x: string) => titleCase(x); });
+  const busDest = $derived(busHead ? tc(busHead).replace(/\s+/g, " ") : "");
   const busAge = $derived(bus ? app.serverNow / 1000 - bus.v.position_at : 0);
   // An old position (the server got nothing new for 2 min): a time it puts in the past is not «τώρα» but unknown.
   const busStale = $derived(busAge > 120);
@@ -165,11 +169,11 @@
   <CardSheet {app} {key} closeOnEscape={!alertAt}>
     {#snippet header()}
       {@render label(line, app.lineColor(line).bg, app.lineColor(line).fg)}
-      <h2>{busHead ? `→ ${busHead}` : (app.lineInfo.get(line)?.name ?? "")}</h2>
+      <h2 class="wrap">{busDest ? `→ ${busDest}` : tc(app.lineInfo.get(line)?.name ?? "")}</h2>
       {#if bus}<span class="fresh" class:warn={busAge > 90}>{ageLabel(busAge)}</span>{/if}
     {/snippet}
     {#if bus}
-      <p class="meta">{busMeta}</p>
+      <p class="meta">{busMeta}{#if !citybus}<span class="no">{` · #${bus.v.id}`}</span>{/if}</p>
       {#if ahead.length}
         <div class="stops">
         <div class="bar">
@@ -185,12 +189,12 @@
           onscroll={e => scrolled(e.currentTarget)}>
           {#each passed as a (a.id + "/" + a.i)}
             <li class="passed">
-              <span class="t"></span><button type="button" class="name" title="Η στάση {a.name}" onclick={() => app.push(busStopCard(a.id, a.name))}>{a.name}</button>
+              <span class="t"></span><button type="button" class="name" title="Η στάση {tc(a.name)}" onclick={() => app.push(busStopCard(a.id, a.name))}>{tc(a.name)}</button>
             </li>
           {/each}
           {#each ahead as a, k (a.id + "/" + a.i)}
             <li class:next={k === 0}>
-              <span class="t">{busStale && a.at * 1000 <= app.serverNow ? "—" : minutesText(a.at, app.serverNow)}</span><button type="button" class="name" title="Η στάση {a.name}" onclick={() => app.push(busStopCard(a.id, a.name))}>{a.name}</button>
+              <span class="t">{busStale && a.at * 1000 <= app.serverNow ? "—" : minutesText(a.at, app.serverNow)}</span><button type="button" class="name" title="Η στάση {tc(a.name)}" onclick={() => app.push(busStopCard(a.id, a.name))}>{tc(a.name)}</button>
               {#if app.cityInfo.alerts}<button type="button" class="bell" class:on={alertAt?.id === a.id && alertAt.i === a.i} aria-expanded={alertAt?.id === a.id && alertAt.i === a.i}
                 title="Ειδοποίηση άφιξης σε αυτή τη στάση" aria-label="Ειδοποίηση άφιξης του {line} στη στάση {a.name}"
                 onclick={() => bellAt(a)}><Bell /></button>{/if}
@@ -272,7 +276,9 @@
 
 <style>
   .muted { margin: 4px 0; color: var(--muted); font-size: 12px; }
-  .meta { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  /* The bus in one line under the header (its run, how late): readable, as on the app; its number quieter. */
+  .meta { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
+  .meta .no { font-weight: 400; color: var(--muted); }
   .note { margin: 8px 0 2px; font-size: 11px; color: var(--muted); }
   .note.warn { color: var(--bad-text); }
   .ahead { list-style: none; margin: 0; padding: 0; }
