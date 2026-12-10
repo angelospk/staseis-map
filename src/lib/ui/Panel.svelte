@@ -267,7 +267,7 @@
 
 <!-- The popover of a map button opens on the right, beside the buttons (on a phone over the panel). -->
 {#if pop}
-  <div class="popwrap" class:raised={pop === "layers" || pop === "help"} class:page={pop === "layers" && narrow.current}>
+  <div class="popwrap" class:raised={pop === "layers" || pop === "help"} class:planner={pop === "trip"} class:page={pop === "layers" && narrow.current}>
     {#if pop === "trip"}
       {#if !app.cityInfo.plan}
         <div class="pop"><p class="hint">Οι οδηγίες (από εδώ ως εκεί) έρχονται σύντομα {app.cityInfo.inName}. Ως τότε, δες τις γραμμές και τις στάσεις στον χάρτη.</p></div>
@@ -477,6 +477,7 @@
   .popwrap { position: absolute; z-index: 5; top: calc(116px + env(safe-area-inset-top)); right: 52px; width: 344px; max-width: calc(100% - 64px);
     max-height: calc(100dvh - 128px - env(safe-area-inset-top)); display: flex; flex-direction: column; }
   .popwrap.raised { z-index: 8; }   /* the map menu over the info card */
+  .popwrap.planner { z-index: 7; }   /* the trip planner over the bottom sheet (its cards would hide under it), under the menus */
   .pop { min-height: 0; padding: 12px 14px; font-size: 13px; background: var(--bg); border: 1px solid var(--border);
     border-radius: var(--r-lg); box-shadow: var(--shadow); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; }
   .pop p { margin: 0 0 8px; }

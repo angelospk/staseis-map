@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { parsePlan, planRetry, planFC, planStops, planSummary, planUrl, hasRail, type Itinerary, type PlanResponse } from "../src/lib/plan";
+import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planRetry, planFC, planSteps, planStops, planSummary, planUrl, hasRail, rideKind, walkText,
+  type Itinerary, type PlanResponse } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
 
@@ -73,7 +74,8 @@ describe("planSummary", () => {
     const s = planSummary(plan.itineraries[0], plan, 1791185350 - 5 * 60 - 30);
     expect(s).toEqual({
       depart: "10:29", arrive: "10:47", mins: 18, leaveIn: 5, transfers: 0, walk_m: 203,
-      rides: [{ line: "oasa:L", label: "L", color: "#153ce0", text: "#ffffff", mode: "bus", headsign: "EAST", from: "STOP 0", to: "STOP 3" }],
+      rides: [{ line: "oasa:L", label: "L", color: "#153ce0", text: "#ffffff", mode: "bus", kind: "bus", headsign: "East", from: "Stop 0", to: "Stop 3" }],
+      chain: [{ kind: "walk", min: 1 }, { kind: "ride", ride: 0 }, { kind: "walk", min: 2 }],
     });
   });
   it("never says to leave in less than 0 minutes", () => {
@@ -118,7 +120,7 @@ describe("planStops", () => {
       { at: [37.8752, 23.7531], name: "Πλατεία" },
     ]);
     // One ride: on and off.
-    expect(planStops(plan.itineraries[0], plan).map(s => s.name)).toEqual(["STOP 0", "STOP 3"]);
+    expect(planStops(plan.itineraries[0], plan).map(s => s.name)).toEqual(["Stop 0", "Stop 3"]);
   });
   it("keeps one pin when a change is at the same stop", () => {
     const it0 = twoRides.itineraries[0];
@@ -149,5 +151,128 @@ describe("hasRail", () => {
     expect(rows(busOnly)[0].rides.map(r => r.mode)).toEqual(["bus"]);
     expect(hasRail(rows(busOnly))).toBe(false);
     expect(hasRail([])).toBe(false);
+  });
+});
+
+// OASA and citybus.gr write names in capitals: the planner shows them as names (nearby.ts titleCase), never raw.
+describe("names in the planner", () => {
+  const caps: PlanResponse = {
+    ...twoRides,
+    stops: { ...twoRides.stops, "oasa:330032": { ...twoRides.stops["oasa:330032"], name: "ΜΑΡΑΤΟΥ" }, "oasa:330140": { ...twoRides.stops["oasa:330140"], name: "ΠΟΤΑΜΟΣ ΧΑΡΑΔΡΟΣ" } },
+    itineraries: [{ ...twoRides.itineraries[0], legs: twoRides.itineraries[0].legs.map(l => l.line === "oasa:122" ? { ...l, headsign: "ΣΑΡΩΝΙΔΑ" } : l) }],
+  };
+  it("title-cases stop names and the headsign in the summary, the steps and the pins", () => {
+    const s = planSummary(caps.itineraries[0], caps, 0);
+    expect(s.rides[1]).toMatchObject({ from: "Μαρατου", to: "Ποταμος Χαραδρος", headsign: "Σαρωνιδα" });
+    expect(JSON.stringify(s)).not.toMatch(/ΜΑΡΑΤΟΥ|ΠΟΤΑΜΟΣ|ΣΑΡΩΝΙΔΑ/);
+    expect(JSON.stringify(planSteps(caps.itineraries[0], caps))).not.toMatch(/ΜΑΡΑΤΟΥ|ΠΟΤΑΜΟΣ|ΣΑΡΩΝΙΔΑ/);
+    expect(planStops(caps.itineraries[0], caps).map(p => p.name)).toContain("Ποταμος Χαραδρος");
+  });
+  it("keeps acronyms and mixed-case names as written", () => {
+    const keep = { ...caps, stops: { ...caps.stops, "oasa:330032": { ...caps.stops["oasa:330032"], name: "ΣΤΑΘΜΟΣ ΚΤΕΛ" } } };
+    expect(planSummary(keep.itineraries[0], keep, 0).rides[1].from).toBe("Σταθμος ΚΤΕΛ");
+    expect(planSummary(twoRides.itineraries[0], twoRides, 0).rides[0].from).toBe("Σύνταγμα");
+  });
+});
+
+describe("rideKind", () => {
+  it("sorts a ride into bus, metro, tram or suburban (the chip's icon)", () => {
+    expect(["bus", "trolley", "metro", "tram", "suburban", "rail", "", "ferry"].map(rideKind))
+      .toEqual(["bus", "bus", "metro", "tram", "suburban", "suburban", "bus", "bus"]);
+  });
+});
+
+describe("the chain of a row", () => {
+  it("walks (in minutes) and rides in order, without a 0 m walk", () => {
+    const s = planSummary(twoRides.itineraries[0], twoRides, 0);
+    // 0 m walk to Σύνταγμα left out; 95 m change walk = 200 s → 3′; 515 m to the end = 400 s → 7′.
+    expect(s.chain).toEqual([{ kind: "ride", ride: 0 }, { kind: "walk", min: 3 }, { kind: "ride", ride: 1 }, { kind: "walk", min: 7 }]);
+    expect(s.rides.map(r => r.kind)).toEqual(["metro", "bus"]);
+  });
+  it("leaves out a short walk inside a stop (under 40 m)", () => {
+    const it0 = twoRides.itineraries[0];
+    const short: Itinerary = { ...it0, legs: it0.legs.map((l, k) => k === 2 ? { ...l, distance_m: 20 } : l) };
+    expect(planSummary(short, twoRides, 0).chain.map(c => c.kind)).toEqual(["ride", "ride", "walk"]);
+  });
+});
+
+describe("planSteps", () => {
+  const steps = planSteps(twoRides.itineraries[0], twoRides);
+  it("lists the walks and rides to follow, with times, stops and the change", () => {
+    expect(steps.map(s => s.kind)).toEqual(["ride", "walk", "ride", "walk"]);
+    expect(steps[0]).toMatchObject({ kind: "ride", depart: "10:30", arrive: "10:46", hops: 10, min: 17, change: false,
+      fromStop: "stasy:syn", toStop: "stasy:ell", fromAt: [37.97527, 23.73552], toAt: [37.8926, 23.7471] });
+    expect(steps[0].kind === "ride" && steps[0].ride).toMatchObject({ label: "M2", kind: "metro", headsign: "Ελληνικό", from: "Σύνταγμα", to: "Ελληνικό" });
+    expect(steps[1]).toEqual({ kind: "walk", m: 95, min: 3, from: [37.8926, 23.7471], to: [37.8921, 23.748], toName: "Ελληνικό (λεωφ.)", first: false });
+    // The change: 100 s between the walk's arrival and the bus → 2′ wait.
+    expect(steps[2]).toMatchObject({ kind: "ride", change: true, wait: 2, depart: "10:51", arrive: "11:06", hops: 9, min: 15 });
+    expect(steps[3]).toMatchObject({ kind: "walk", m: 515, min: 7, toName: null });
+  });
+  it("marks the first walk, from the start", () => {
+    const first = planSteps(plan.itineraries[0], plan)[0];
+    expect(first).toMatchObject({ kind: "walk", first: true, m: 60, toName: "Stop 0" });
+  });
+  it("a change at the same stop is still a change, with no walk", () => {
+    const it0 = twoRides.itineraries[0];
+    const same: Itinerary = { ...it0, legs: it0.legs.filter((_, k) => k !== 2) };
+    const st = planSteps(same, twoRides);
+    expect(st.map(s => s.kind)).toEqual(["ride", "ride", "walk"]);
+    expect(st[1]).toMatchObject({ change: true, wait: 5 });
+  });
+});
+
+describe("texts of a row", () => {
+  it("counts the changes", () => {
+    expect([0, 1, 2, 3].map(changesText)).toEqual(["χωρίς αλλαγή", "1 αλλαγή", "2 αλλαγές", "3 αλλαγές"]);
+  });
+  it("rounds the walk to 50 m", () => {
+    expect([0, 30, 60, 349, 610].map(walkText)).toEqual(["χωρίς περπάτημα", "ελάχιστο περπάτημα", "περπάτημα 50 μ.", "περπάτημα 350 μ.", "περπάτημα 600 μ."]);
+  });
+  it("says when to leave, only within the hour", () => {
+    expect([0, 4, 60, 61].map(leaveText)).toEqual(["φύγε τώρα", "φύγε σε 4′", "φύγε σε 60′", null]);
+  });
+});
+
+describe("later trips (`after`)", () => {
+  it("asks after the last departure shown, a minute on", () => {
+    expect(laterAfter(twoRides)).toBe(1791185350 + 60);
+    expect(planUrl("https://x.dev", [37.97625, 23.73375], [38.07375, 23.81125], laterAfter(plan)!))
+      .toMatch(/&after=\d+$/);
+    expect(laterAfter({ ...plan, itineraries: [] })).toBeNull();
+  });
+  it("adds a later page to the list: new trips after, none twice, the lines and stops of both", () => {
+    const a = plan, it1 = plan.itineraries[1];
+    const later: Itinerary = { ...it1, depart_at: it1.depart_at + 1800, arrive_at: it1.arrive_at + 1800 };
+    const b: PlanResponse = { ...twoRides, after: 9, last: true, itineraries: [it1, later] };
+    const m = mergePlan(a, b);
+    expect(m.itineraries.map(i => i.depart_at)).toEqual([...a.itineraries.map(i => i.depart_at), later.depart_at]);
+    expect(m.last).toBe(true);
+    expect(m.after).toBe(a.after);   // the first page's time: the «all left» check still asks again
+    expect(Object.keys(m.lines)).toEqual(expect.arrayContaining([...Object.keys(a.lines), "stasy:M2"]));
+    expect(Object.keys(m.stops)).toEqual(expect.arrayContaining([...Object.keys(a.stops), "stasy:syn"]));
+  });
+  it("a later page with nothing new is the last", () => {
+    expect(mergePlan(plan, { ...plan, last: false }).last).toBe(true);
+  });
+});
+
+describe("departAfter", () => {
+  // 1791185350 = Mon 2026-10-05 10:29:10 in Athens (EEST, UTC+3).
+  const now = 1791185350;
+  it("is today's Athens time when still ahead (or just past)", () => {
+    expect(departAfter("11:00", now)).toBe(Date.UTC(2026, 9, 5, 8, 0) / 1000);
+    expect(departAfter("10:20", now)).toBe(Date.UTC(2026, 9, 5, 7, 20) / 1000);
+  });
+  it("is tomorrow when the time has passed", () => {
+    expect(departAfter("09:00", now)).toBe(Date.UTC(2026, 9, 6, 6, 0) / 1000);
+  });
+  it("follows the change to winter time (EET, UTC+2)", () => {
+    // Sat 2026-10-24 12:00 Athens; Sunday 25th is winter time.
+    expect(departAfter("08:00", Date.UTC(2026, 9, 24, 9, 0) / 1000)).toBe(Date.UTC(2026, 9, 25, 6, 0) / 1000);
+  });
+  it("rejects what is not a time", () => {
+    expect(departAfter("", now)).toBeNull();
+    expect(departAfter("25:00", now)).toBeNull();
+    expect(departAfter("ab:cd", now)).toBeNull();
   });
 });
