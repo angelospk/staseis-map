@@ -5,7 +5,10 @@
       "namespace": "android_app",
       "package_name": "gr.staseis.app",
       "sha256_cert_fingerprints": [
-        "1F:D3:91:FC:BA:70:5F:B3:A6:48:F1:4D:D6:55:B0:AB:10:BF:BC:6F:95:09:5C:EC:CE:1C:3C:AD:90:B5:A7:63"
+        "1F:D3:91:FC:BA:70:5F:B3:A6:48:F1:4D:D6:55:B0:AB:10:BF:BC:6F:95:09:5C:EC:CE:1C:3C:AD:90:B5:A7:63",
+        "29:E8:FE:BE:90:E4:59:79:FA:2A:A5:C3:16:02:7D:C2:B5:F3:A2:4F:26:D6:D7:06:E0:08:33:CA:40:88:3E:7C",
+        "13:06:02:67:E9:B7:C1:4B:E9:E7:C2:61:60:56:53:D3:40:3E:D3:79:2B:90:0B:E1:84:EB:0D:A0:97:00:66:06",
+        "EB:EC:CB:05:AA:51:AD:F2:30:65:C7:B2:68:61:9F:93:AF:6C:51:96:62:31:D5:87:E7:D7:DF:0E:38:FC:36:21"
       ]
     }
   },
