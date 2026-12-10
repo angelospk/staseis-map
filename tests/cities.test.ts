@@ -77,6 +77,8 @@ describe("cities", () => {
     expect([CITIES.athens.ns, CITIES.thessaloniki.ns]).toEqual(["oasa", "oasa"]);
     expect([CITIES.athens.plan, CITIES.thessaloniki.plan]).toEqual([true, true]);
     expect(CITIES.athens.agencyThe).toBe("Ο ΟΑΣΑ");
+    // «του …»: whose schedule the stats compare with (web#87).
+    expect([CITIES.athens.agencyOf, CITIES.thessaloniki.agencyOf, p.agencyOf]).toEqual(["του ΟΑΣΑ", "του ΟΣΕΘ", "του Αστικού ΚΤΕΛ"]);
   });
 
   it("every citybus.gr city matches the bot's list (slug and code)", async () => {

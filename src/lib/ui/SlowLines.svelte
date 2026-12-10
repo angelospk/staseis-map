@@ -1,6 +1,8 @@
 <script lang="ts">
-  // «Οι πιο αργές γραμμές»: mean start delay against OASA's daily schedule over 7 or LONG_DAYS days
+  // «Οι πιο αργές γραμμές»: mean start delay against the agency's daily schedule over 7 or LONG_DAYS days
   // (web#32). Shown only when some stored day has start_delay (LongTermView decides).
+  import { CITIES } from "../cities";
+  import { PAGE_CITY } from "../config";
   import { LONG_DAYS, MIN_DELAY_RUNS, slowLines, type DayStats } from "../stats";
 
   let { days }: { days: DayStats[] } = $props();
@@ -45,7 +47,7 @@
     {:else}
       <p class="muted small">Καμία γραμμή με τουλάχιστον {MIN_DELAY_RUNS} μετρημένες αναχωρήσεις ακόμα.</p>
     {/if}
-    <p class="note">Λεπτά που έφυγε το λεωφορείο από την αφετηρία μετά την ώρα του ημερήσιου προγράμματος του ΟΑΣΑ (μείον: νωρίτερα).
+    <p class="note">Λεπτά που έφυγε το λεωφορείο από την αφετηρία μετά την ώρα του ημερήσιου προγράμματος {CITIES[PAGE_CITY].agencyOf} (μείον: νωρίτερα).
       «9 στις 10»: τόσες αναχωρήσεις έφυγαν με λιγότερη καθυστέρηση. Μετράνε μόνο αναχωρήσεις που είδαμε να ξεκινούν, και μόνο
       γραμμές με τουλάχιστον {MIN_DELAY_RUNS} ({r.eligible} {r.eligible === 1 ? "γραμμή" : "γραμμές"}).</p>
   {/if}

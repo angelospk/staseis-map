@@ -3,6 +3,7 @@
 
 import type { FeatureCollection, LineString } from "geojson";
 import { clock } from "./format";
+import { titleCase } from "./nearby";
 import type { V2Line, V2Stop } from "./v2";
 
 export interface PlanPoint {
@@ -50,18 +51,28 @@ export interface PlanResponse {
   sources: { id: string; state: string; updated_at: number | null }[];
 }
 
-interface PlanRide {
+// What a ride is drawn as: its chip's icon. The backend says "trolley" for a trolleybus and "rail" or
+// "suburban" for the Proastiakos (CONTRACT §9).
+export type RideKind = "bus" | "metro" | "tram" | "suburban";
+export const rideKind = (mode: string): RideKind =>
+  mode === "metro" || mode === "tram" ? mode : mode === "suburban" || mode === "rail" ? "suburban" : "bus";
+
+export interface PlanRide {
   line: string;
   label: string;
   color: string;
   text: string;
   mode: string;
-  headsign: string;
+  kind: RideKind;
+  headsign: string;   // these three in title case: OASA and citybus.gr write them in capitals
   from: string;
   to: string;
 }
 
-interface PlanSummary {
+// A row's chain: each walk in minutes and each ride (an index into rides), in order.
+export type ChainItem = { kind: "walk"; min: number } | { kind: "ride"; ride: number };
+
+export interface PlanSummary {
   depart: string;
   arrive: string;
   mins: number;
@@ -69,11 +80,21 @@ interface PlanSummary {
   transfers: number;
   walk_m: number;
   rides: PlanRide[];
+  chain: ChainItem[];
 }
+
+// One step of the route view. A walk: metres, minutes, and where it ends (a stop's name; null for the trip's end).
+// A ride: its line, times, stops, and for a change (change: true) the minutes waited at the stop.
+export type PlanStep =
+  | { kind: "walk"; m: number; min: number; from: [number, number]; to: [number, number]; toName: string | null; first: boolean }
+  | { kind: "ride"; ride: PlanRide; depart: string; arrive: string; hops: number; min: number; wait: number; change: boolean;
+      fromStop: string | null; toStop: string | null; fromAt: [number, number]; toAt: [number, number] };
 
 interface PlanPin { at: [number, number]; name: string }
 
 const COLOR = "#3b5bdb";
+// A shorter walk is the same place (a change inside a stop, a walk across the street): no walk step or chip.
+const WALK_MIN_M = 40;
 const TEXT = "#ffffff";
 
 // The ends go as the middle of their grid cell (~280 m north-south, ~220 m east-west in Athens), so «Η θέση
@@ -108,7 +129,33 @@ const hhmm = (t: number) => clock(t).slice(0, 5);
 // A line without a label shows its id after the source prefix ("oasa:122" -> "122").
 const idLabel = (id: string) => id.slice(id.indexOf(":") + 1);
 
+const stopName = (r: PlanResponse, id: string) => titleCase(r.stops[id]?.name ?? id);
+const minutes = (s: number) => Math.max(1, Math.round(s / 60));
+const isWalk = (l: PlanLeg) => l.kind === "walk" && (l.distance_m ?? 0) >= WALK_MIN_M;
+
+function planRide(l: PlanLeg, r: PlanResponse): PlanRide {
+  const line = l.line ?? "";
+  const known = r.lines[line];
+  const mode = l.mode ?? known?.mode ?? "";
+  return {
+    line,
+    label: known?.label || idLabel(line),
+    color: known?.color || COLOR,
+    text: known?.text_color || TEXT,
+    mode,
+    kind: rideKind(mode),
+    headsign: titleCase(l.headsign ?? ""),
+    from: stopName(r, l.from.stop ?? ""),
+    to: stopName(r, l.to.stop ?? ""),
+  };
+}
+
 export function planSummary(it: Itinerary, r: PlanResponse, nowS: number): PlanSummary {
+  const rides: PlanRide[] = [], chain: ChainItem[] = [];
+  for (const l of it.legs) {
+    if (l.kind === "ride") { chain.push({ kind: "ride", ride: rides.length }); rides.push(planRide(l, r)); }
+    else if (isWalk(l)) chain.push({ kind: "walk", min: minutes(l.arrive_at - l.depart_at) });
+  }
   return {
     depart: hhmm(it.depart_at),
     arrive: hhmm(it.arrive_at),
@@ -116,23 +163,77 @@ export function planSummary(it: Itinerary, r: PlanResponse, nowS: number): PlanS
     leaveIn: Math.max(0, Math.floor((it.depart_at - nowS) / 60)),
     transfers: it.transfers,
     walk_m: it.walk_m,
-    rides: it.legs.filter(l => l.kind === "ride").map(l => {
-      const line = l.line ?? "";
-      const known = r.lines[line];
-      const from = l.from.stop ?? "";
-      const to = l.to.stop ?? "";
-      return {
-        line,
-        label: known?.label || idLabel(line),
-        color: known?.color || COLOR,
-        text: known?.text_color || TEXT,
-        mode: l.mode ?? known?.mode ?? "",
-        headsign: l.headsign ?? "",
-        from: r.stops[from]?.name ?? from,
-        to: r.stops[to]?.name ?? to,
-      };
-    }),
+    rides,
+    chain,
   };
+}
+
+// The route view of one trip: walk to the stop, the ride, the change, … the walk to the end.
+export function planSteps(it: Itinerary, r: PlanResponse): PlanStep[] {
+  const out: PlanStep[] = [];
+  let rode = false;
+  it.legs.forEach((l, k) => {
+    if (l.kind === "ride") {
+      const prev = it.legs[k - 1];
+      out.push({
+        kind: "ride", ride: planRide(l, r), depart: hhmm(l.depart_at), arrive: hhmm(l.arrive_at), hops: l.hops ?? 0,
+        min: minutes(l.arrive_at - l.depart_at), change: rode,
+        wait: prev ? Math.max(0, Math.round((l.depart_at - prev.arrive_at) / 60)) : 0,
+        fromStop: l.from.stop, toStop: l.to.stop, fromAt: [l.from.lat, l.from.lon], toAt: [l.to.lat, l.to.lon],
+      });
+      rode = true;
+    } else if (isWalk(l)) {
+      out.push({ kind: "walk", m: l.distance_m ?? 0, min: minutes(l.arrive_at - l.depart_at), from: [l.from.lat, l.from.lon],
+        to: [l.to.lat, l.to.lon], toName: l.to.stop ? stopName(r, l.to.stop) : null, first: k === 0 });
+    }
+  });
+  return out;
+}
+
+export const changesText = (n: number) => (n === 0 ? "χωρίς αλλαγή" : n === 1 ? "1 αλλαγή" : `${n} αλλαγές`);
+export const walkText = (m: number) =>
+  m <= 0 ? "χωρίς περπάτημα" : m < 50 ? "ελάχιστο περπάτημα" : `περπάτημα ${Math.round(m / 50) * 50} μ.`;
+// «φύγε σε 4′» while the trip leaves within the hour; a later one shows only its clock.
+export const leaveText = (min: number) => (min > 60 ? null : min === 0 ? "φύγε τώρα" : `φύγε σε ${min}′`);
+
+// «Αργότερα»: the next page starts a minute after the last departure shown (null: nothing shown).
+export const laterAfter = (r: PlanResponse) => {
+  const last = r.itineraries.at(-1);
+  return last ? last.depart_at + 60 : null;
+};
+
+const itKeyOf = (it: Itinerary) => `${it.depart_at}-${it.arrive_at}-${it.transfers}`;
+// A later page added to the list: its new trips after, none twice, the lines and stops of both. A page with
+// nothing new is the last (no button that adds nothing). `after` stays the first page's.
+export function mergePlan(a: PlanResponse, b: PlanResponse): PlanResponse {
+  const seen = new Set(a.itineraries.map(itKeyOf));
+  const add = b.itineraries.filter(it => !seen.has(itKeyOf(it)));
+  return {
+    ...a,
+    last: b.last || !add.length,
+    itineraries: [...a.itineraries, ...add].sort((x, y) => x.depart_at - y.depart_at),
+    lines: { ...a.lines, ...b.lines },
+    stops: { ...a.stops, ...b.stops },
+  };
+}
+
+// An Athens wall-clock time as the unix second of that instant read as UTC (for the day and the offset).
+const WALL = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+function athensWall(t: number): number {
+  const p = Object.fromEntries(WALL.formatToParts(new Date(t * 1000)).map(x => [x.type, Number(x.value)]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) / 1000;
+}
+
+// «Αναχώρηση στις HH:MM» as `after`: that time today in Athens, or tomorrow once it is over 15 minutes past.
+export function departAfter(hhmm: string, nowS: number): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  const off = athensWall(nowS) - nowS;
+  const day = Math.floor(athensWall(nowS) / 86400) * 86400;
+  let t = day + Number(m[1]) * 3600 + Number(m[2]) * 60 - off;
+  if (t < nowS - 15 * 60) t += 86400;
+  return t + off - (athensWall(t) - t);   // the summer/winter change between now and then
 }
 
 // Does a visible timed trip ride the metro or tram? Then it stands for the static «Με μετρό…» estimate.
@@ -163,7 +264,7 @@ export function planStops(it: Itinerary, r: PlanResponse): PlanPin[] {
     if (l.kind !== "ride") continue;
     for (const p of [l.from, l.to]) {
       if (!p.stop || p.stop === prev) continue;
-      out.push({ at: [p.lat, p.lon], name: r.stops[p.stop]?.name ?? p.stop });
+      out.push({ at: [p.lat, p.lon], name: stopName(r, p.stop) });
       prev = p.stop;
     }
   }

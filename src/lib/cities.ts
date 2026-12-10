@@ -14,6 +14,7 @@ export interface City {
   rail: boolean;              // metro, tram, Proastiakos, municipal buses and OASA alerts: Athens only
   agency: string;             // the bus operator, as the texts name it
   agencyThe: string;          // with its article, to start a sentence: «Ο ΟΑΣΑ», «Το ΚΤΕΛ»
+  agencyOf: string;           // whose (genitive): «του ΟΑΣΑ», «του Αστικού ΚΤΕΛ»
   gtfsPage: string;           // its timetable (GTFS): on data.gov.gr, or citybus.gr
   gtfsHost: string;           // the site of gtfsPage, as the texts name it
   ns: string;                 // the /v2 id namespace of its buses: oasa:040, pat:101
@@ -31,18 +32,18 @@ export interface City {
 // and web#56). The backend plans their trips with MOTIS (staseis-rt#207).
 const citybus = Object.fromEntries(CITYBUS.map(c => [c.slug, {
   id: c.slug, name: c.name, center: c.center, zoom: c.zoom, radiusKm: c.radiusKm, ready: true, rail: false,
-  agency: "ΚΤΕΛ", agencyThe: "Το ΚΤΕΛ", gtfsPage: "https://citybus.gr/", gtfsHost: "citybus.gr", ns: c.code, plan: true,
+  agency: "ΚΤΕΛ", agencyThe: "Το ΚΤΕΛ", agencyOf: "του Αστικού ΚΤΕΛ", gtfsPage: "https://citybus.gr/", gtfsHost: "citybus.gr", ns: c.code, plan: true,
   inName: c.inName, box: { south: c.box[0], west: c.box[1], north: c.box[2], east: c.box[3] },
   stats: c.service !== "timetable", alerts: true, telegram: true, service: c.service, hint: "Αστικό ΚΤΕΛ",
 } satisfies City])) as Record<CitybusSlug, City>;
 
 export const CITIES: Record<CityId, City> = {
   athens: { id: "athens", name: "Αθήνα", center: [23.73, 37.98], zoom: 11.5, radiusKm: 70, ready: true, rail: true,
-    agency: "ΟΑΣΑ", agencyThe: "Ο ΟΑΣΑ", gtfsPage: GTFS_PAGE, gtfsHost: "data.gov.gr", ns: "oasa", plan: true,
+    agency: "ΟΑΣΑ", agencyThe: "Ο ΟΑΣΑ", agencyOf: "του ΟΑΣΑ", gtfsPage: GTFS_PAGE, gtfsHost: "data.gov.gr", ns: "oasa", plan: true,
     inName: "στην Αθήνα", box: { south: 37.5, west: 22.9, north: 38.5, east: 24.5 },
     stats: true, alerts: true, telegram: true, service: "live", hint: "ΟΑΣΑ · Μετρό · Τραμ · Προαστιακός" },
   thessaloniki: { id: "thessaloniki", name: "Θεσσαλονίκη", center: [22.94, 40.63], zoom: 12, radiusKm: 40, ready: true, rail: false,
-    agency: "ΟΣΕΘ", agencyThe: "Ο ΟΣΕΘ", gtfsPage: "https://data.gov.gr/dataset/42c9a7da-c86c-48b1-914c-f340e8bef00d", gtfsHost: "data.gov.gr",
+    agency: "ΟΣΕΘ", agencyThe: "Ο ΟΣΕΘ", agencyOf: "του ΟΣΕΘ", gtfsPage: "https://data.gov.gr/dataset/42c9a7da-c86c-48b1-914c-f340e8bef00d", gtfsHost: "data.gov.gr",
     ns: "oasa", plan: true, inName: "στη Θεσσαλονίκη", box: { south: 40.3, west: 22.6, north: 41.0, east: 23.4 },
     stats: true, alerts: true, telegram: true, service: "live", hint: "ΟΣΕΘ · λεωφορεία" },
   ...citybus,

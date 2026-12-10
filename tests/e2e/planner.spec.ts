@@ -1,0 +1,89 @@
+// The trip planner (web#87), on recorded answers (tests/e2e/net.ts): Σύνταγμα → Κηφισιά in Athens, timed trips
+// from /v2/plan as cards, a trip step by step, later trips, and the lines without times only when /v2/plan fails.
+import type { Page } from "@playwright/test";
+import { expect, test } from "./net";
+
+const PLAN = /transit\.haroldpoi\.dev\/v2\/plan\?/;
+
+// Places come from the geocoder after a pause in typing, so a recording may or may not hold them: no places here.
+test.beforeEach(({ net }) => net.answer(/photon\.komoot\.io\/api/, { type: "FeatureCollection", features: [] }));
+
+async function plan(page: Page) {
+  await page.goto("/athens/");
+  await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
+  for (const [field, name] of [["Από", "Σύνταγμα"], ["Προς", "Κηφισιά"]] as const) {
+    const input = page.getByRole("combobox", { name: field });
+    await input.click();
+    await input.fill(name);
+    await expect(page.getByRole("option").first()).toContainText(/M\d/);   // the metro station first
+    await input.press("Enter");
+  }
+}
+
+test("timed trips show as cards, without the lines below or the old notes", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  await expect(page.getByRole("heading", { name: "Επόμενες διαδρομές" })).toBeVisible();
+  const cards = page.locator(".cards .card");
+  await expect(cards.first()).toBeVisible();
+  // Duration, the times, and the metro as a chip of its own.
+  await expect(cards.first()).toContainText(/\d+′/);
+  await expect(cards.first()).toContainText(/\d\d:\d\d → \d\d:\d\d/);
+  await expect(cards.first().locator(".mode").first()).toContainText(/M[123]/);
+  await expect(cards.first()).toContainText(/χωρίς αλλαγή|1 αλλαγή|\d αλλαγές/);
+  for (const gone of ["Γραμμές κοντά, χωρίς ώρες", "Ώρες από το πρόγραμμα", "Χρόνοι κατά προσέγγιση", "Περιοχές: © OpenStreetMap"])
+    await expect(page.getByText(gone)).toHaveCount(0);
+  // Fits a phone: nothing wider than the planner.
+  expect(await page.locator(".trip").evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+
+  // A trip tapped: its steps, then back to the list.
+  await cards.first().click();
+  const steps = page.getByRole("list", { name: "Βήματα" });
+  await expect(steps).toBeVisible();
+  await expect(steps.locator(".st.ride").first()).toContainText(/M[123]/);
+  await expect(steps.locator(".st.ride").first()).toContainText(/\d+ στάσ(η|εις) · \d+′/);
+  await page.getByRole("button", { name: "Όλες οι διαδρομές" }).click();
+  await expect(steps).toHaveCount(0);
+
+  // «Αργότερα»: the trips after the last one shown, added below.
+  const before = await cards.count();
+  await page.getByRole("button", { name: "Αργότερα" }).click();
+  await expect.poll(() => cards.count()).toBeGreaterThan(before);
+  expect(net.missing.filter(u => PLAN.test(u))).toEqual([]);
+  expect(net.errors).toEqual([]);
+});
+
+test("stop names in capitals show as names, never ALL CAPS", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  net.edit(PLAN, b => ({
+    ...b,
+    stops: Object.fromEntries(Object.entries(b.stops as Record<string, { name: string }>).map(([k, s]) => [k, { ...s, name: s.name.toLocaleUpperCase("el") }])),
+  }));
+  await plan(page);
+  const card = page.locator(".cards .card").first();
+  await expect(card.locator(".names")).toContainText("Κηφισιά");   // «ΚΗΦΙΣΙΑ», with its accent back
+  await expect(page.locator(".cards").getByText(/ΣΥΝΤΑΓΜΑ|ΚΗΦΙΣΙΑ/)).toHaveCount(0);
+});
+
+test("with /v2/plan down, the lines from the stop index show instead", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  net.answer(PLAN, { error: "busy" }, 503);
+  await plan(page);
+  // On a phone the lines go on the map and the planner folds; unfolded, it lists them.
+  await page.locator(".trip .summary").click();
+  await expect(page.getByText("Χωρίς ώρες αυτή τη στιγμή: οι γραμμές που σε πάνε.")).toBeVisible();
+  await expect(page.locator(".results li").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Επόμενες διαδρομές" })).toHaveCount(0);
+  await expect(page.getByText(/Περπάτημα ≤/)).toBeVisible();   // the walk radius matters only here
+});
+
+test("«Αναχώρηση στις» asks /v2/plan for trips after that time", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  await expect(page.locator(".cards .card").first()).toBeVisible();
+  net.answer(/\/v2\/plan\?.*&after=\d+$/, { service_day: "", from: {}, to: {}, after: 0, last: true, itineraries: [], walk_only: null, lines: {}, stops: {}, sources: [] });
+  const asked = page.waitForRequest(/\/v2\/plan\?.*&after=\d+$/);
+  await page.getByRole("radio", { name: "Αναχώρηση στις" }).click();
+  await asked;
+  await expect(page.getByRole("radio", { name: "Αναχώρηση στις" })).toHaveAttribute("aria-checked", "true");
+});

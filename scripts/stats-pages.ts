@@ -22,6 +22,7 @@ export interface StatsCity {
   id: CityId;
   name: string;
   agency: string;
+  agencyOf: string; // «του ΟΑΣΑ»: whose daily schedule the trips count against
   center: [number, number]; // [lng, lat]
   dir: string; // the city's folder under v1/ on the stats branch; "" = v1 itself
 }
@@ -29,7 +30,7 @@ export interface StatsCity {
 const DIRS = STATS_DIRS;
 
 export const STATS_CITIES: StatsCity[] = Object.values(CITIES).flatMap(c =>
-  c.id in DIRS ? [{ id: c.id, name: c.name, agency: c.agency, center: c.center, dir: DIRS[c.id]! }] : []);
+  c.id in DIRS ? [{ id: c.id, name: c.name, agency: c.agency, agencyOf: c.agencyOf, center: c.center, dir: DIRS[c.id]! }] : []);
 
 const sub = (c: StatsCity) => (c.dir ? `/${c.dir}` : "");
 export const statsPath = (c: StatsCity) => `/${c.id}/stats/`;
@@ -173,7 +174,7 @@ function newestDay(c: StatsCity, d: DayStats): string {
 ${missing.length ? `<p class="note warn">Η μέρα είναι μερική: δεν υπάρχουν θέσεις για τις ώρες ${missing.map(hh).join(", ")}.</p>\n` : ""}<ul class="facts">
 ${facts.map(([v, t]) => `<li><b>${v}</b><span>${t}</span></li>`).join("\n")}
 </ul>
-${trips ? planNote(trips) : ""}</section>
+${trips ? planNote(trips, c) : ""}</section>
 <section>
 <h2>Ανά ώρα</h2>
 ${bars(rows.map(r => r.vehicles), "Οχήματα ανά ώρα")}
@@ -227,11 +228,11 @@ ${table("faster", ["Γραμμή", "Πριν", "Τώρα", "Αλλαγή"], tren
 }
 
 // days: the city's readable days, oldest first; at least one. cities: the cities with a stats page.
-// The plan the day's trips count against (rt#99): OASA's daily schedule, and the expired GTFS only
+// The plan the day's trips count against (rt#99): the agency's daily schedule, and the expired GTFS only
 // for the lines left on it (a day before rt#99 is all GTFS).
-function planNote(t: NonNullable<ReturnType<typeof tripShare>>): string {
+function planNote(t: NonNullable<ReturnType<typeof tripShare>>, c: StatsCity): string {
   if (t.source === "citybus_timetable") return `<p class="note">${CITYBUS_PLAN_NOTE}</p>\n`;
-  const daily = t.source !== "gtfs" ? "Τα δρομολόγια μετρούν με το ημερήσιο πρόγραμμα του ΟΑΣΑ." : "";
+  const daily = t.source !== "gtfs" ? `Τα δρομολόγια μετρούν με το ημερήσιο πρόγραμμα ${c.agencyOf}.` : "";
   const old = !t.expired ? "" : t.source === "mixed"
     ? `${t.gtfsLines === 1 ? "Για 1 γραμμή" : `Για ${n(t.gtfsLines)} γραμμές`} χωρίς ημερήσιο πρόγραμμα μετρούν με το ληγμένο GTFS ${escape(t.gtfs)}.`
     : `Το πρόγραμμα δρομολογίων (GTFS ${escape(t.gtfs)}) έχει λήξει· τα δρομολόγια μετρούν με το παλιό πρόγραμμα.`;

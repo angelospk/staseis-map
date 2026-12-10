@@ -114,6 +114,14 @@ describe("cityStatsPage", () => {
     expect(page).not.toContain("ΟΑΣΑ");
     expect(page).not.toContain("έχει λήξει");
   });
+  it("Thessaloniki's daily schedule is OSETH's, never OASA's (web#87)", () => {
+    const d = day("2026-11-08", { trips: true });
+    d.trips = { ...d.trips!, gtfs_expired: false, schedule_source: "oasa_daily",
+      by_line: d.trips!.by_line.map(l => ({ ...l, schedule_source: "oasa_daily" as const })) };
+    const page = cityStatsPage(thess, [d]);
+    expect(page).toContain("ημερήσιο πρόγραμμα του ΟΣΕΘ");
+    expect(page).not.toContain("ΟΑΣΑ");
+  });
 
   const ld = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)![1]);
 
