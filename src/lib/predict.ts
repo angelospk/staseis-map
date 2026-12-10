@@ -37,6 +37,21 @@ export interface Track {
 const pt = (p: [number, number]): LngLat => [p[1], p[0]];
 const rad = Math.PI / 180;
 
+// Cumulative Haversine distance along a shape, cached once per shape array.
+const cumOf = new WeakMap<[number, number][], Float64Array>();
+function shapeCum(shape: [number, number][]): Float64Array {
+  let c = cumOf.get(shape);
+  if (c && c.length === shape.length) return c;
+  c = new Float64Array(shape.length);
+  let walked = 0;
+  for (let i = 1; i < shape.length; i++) {
+    walked += distanceM(pt(shape[i - 1]), pt(shape[i]));
+    c[i] = walked;
+  }
+  cumOf.set(shape, c);
+  return c;
+}
+
 // Nearest point of segment ab to p, on a local flat projection: [fraction along ab, metres off].
 function nearestOnSegment(p: LngLat, a: LngLat, b: LngLat): [number, number] {
   const kx = Math.cos(p[1] * rad);
@@ -48,18 +63,31 @@ function nearestOnSegment(p: LngLat, a: LngLat, b: LngLat): [number, number] {
 
 // Every leg of the shape that passes within TIE_M of the nearest one (and within NEAR_ROUTE_M), by s.
 export function projectCandidates(shape: [number, number][], p: LngLat): { s: number; offM: number }[] {
+  const n = shape.length;
+  if (n < 2) return [];
+  const cum = shapeCum(shape);
+  const kx = Math.cos(p[1] * rad);
+  const px = p[0], py = p[1];
   const hits: { s: number; offM: number }[] = [];
-  let walked = 0;
-  for (let i = 1; i < shape.length; i++) {
-    const a = pt(shape[i - 1]), b = pt(shape[i]), len = distanceM(a, b);
-    const [t, off] = nearestOnSegment(p, a, b);
-    hits.push({ s: walked + t * len, offM: off });
-    walked += len;
+  let min = Infinity;
+  for (let i = 1; i < n; i++) {
+    const aLat = shape[i - 1][0], aLon = shape[i - 1][1];
+    const bLat = shape[i][0], bLon = shape[i][1];
+    const ax = (aLon - px) * kx, ay = aLat - py;
+    const dx = (bLon - aLon) * kx, dy = bLat - aLat;
+    const d2 = dx * dx + dy * dy;
+    const t = d2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / d2)) : 0;
+    const off = Math.hypot(ax + t * dx, ay + t * dy) * 111_320;
+    if (off < min) min = off;
+    if (off <= NEAR_ROUTE_M + TIE_M) {
+      hits.push({ s: cum[i - 1] + t * (cum[i] - cum[i - 1]), offM: off });
+    }
   }
-  const min = Math.min(...hits.map(h => h.offM));
   if (!(min <= NEAR_ROUTE_M)) return [];
   // One candidate per leg: merge neighbours (consecutive segments meeting at a vertex).
-  const near = hits.filter(h => h.offM <= min + TIE_M).sort((x, y) => x.s - y.s);
+  const limit = min + TIE_M;
+  const near = hits.filter(h => h.offM <= limit);
+  near.sort((x, y) => x.s - y.s);
   const out: { s: number; offM: number }[] = [];
   for (const h of near) {
     const last = out[out.length - 1];
@@ -70,17 +98,22 @@ export function projectCandidates(shape: [number, number][], p: LngLat): { s: nu
 }
 
 export function pointAt(shape: [number, number][], s: number): LngLat {
-  if (s <= 0 || shape.length < 2) return pt(shape[0]);
-  let walked = 0;
-  for (let i = 1; i < shape.length; i++) {
-    const a = pt(shape[i - 1]), b = pt(shape[i]), len = distanceM(a, b);
-    if (walked + len >= s && len > 0) {
-      const k = (s - walked) / len;
-      return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-    }
-    walked += len;
+  const n = shape.length;
+  if (s <= 0 || n < 2) return pt(shape[0]);
+  const cum = shapeCum(shape);
+  if (s >= cum[n - 1]) return pt(shape[n - 1]);
+  // Binary search for the first index hi with cum[hi] >= s and cum[hi] > cum[hi - 1].
+  let lo = 1, hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cum[mid] < s) lo = mid + 1; else hi = mid;
   }
-  return pt(shape[shape.length - 1]);
+  while (lo < n && cum[lo] === cum[lo - 1]) lo++;
+  if (lo >= n) return pt(shape[n - 1]);
+  const len = cum[lo] - cum[lo - 1];
+  const k = len > 0 ? (s - cum[lo - 1]) / len : 0;
+  const aLat = shape[lo - 1][0], aLon = shape[lo - 1][1];
+  return [aLon + (shape[lo][1] - aLon) * k, aLat + (shape[lo][0] - aLat) * k];
 }
 
 // Each shape's leg bearings and starts, worked out once (a train asks every frame).
@@ -89,14 +122,12 @@ export function headingAt(shape: [number, number][], s: number): number | null {
   // Through each corner the heading turns over a few metres (turn.ts), not in one jump at the vertex.
   let legs = legsOf.get(shape);
   if (!legs) {
+    const cum = shapeCum(shape);
     const bearing: number[] = [], at: number[] = [];
-    let walked = 0;
     for (let i = 1; i < shape.length; i++) {
-      const a = pt(shape[i - 1]), b = pt(shape[i]), len = distanceM(a, b);
-      if (len > 0) { bearing.push(bearingDeg(a, b)); at.push(walked); }
-      walked += len;
+      if (cum[i] > cum[i - 1]) { bearing.push(bearingDeg(pt(shape[i - 1]), pt(shape[i]))); at.push(cum[i - 1]); }
     }
-    at.push(walked);
+    at.push(shape.length ? cum[shape.length - 1] : 0);
     legs = { bearing, at };
     legsOf.set(shape, legs);
   }
@@ -104,9 +135,9 @@ export function headingAt(shape: [number, number][], s: number): number | null {
 }
 
 export function shapeLength(shape: [number, number][]): number {
-  let d = 0;
-  for (let i = 1; i < shape.length; i++) d += distanceM(pt(shape[i - 1]), pt(shape[i]));
-  return d;
+  if (shape.length < 2) return 0;
+  const cum = shapeCum(shape);
+  return cum[shape.length - 1];
 }
 
 // s of each stop, in order. Each stop takes one of its legs (a stop stands on the side of the street its
@@ -119,8 +150,19 @@ export function shapeLength(shape: [number, number][]): number {
 // higher max (a higher max rules more later legs out): one best path per leg is not enough (web#20).
 // Of two equal ones, the earlier stays.
 function frontier<T extends { max: number; cost: number }>(xs: T[]): T[] {
-  return xs.filter((y, j) => !xs.some((x, i) => i !== j && x.max <= y.max && x.cost <= y.cost
-    && (x.max < y.max || x.cost < y.cost || i < j)));
+  if (xs.length <= 1) return xs;
+  const indexed = xs.map((x, i) => ({ x, i }));
+  indexed.sort((a, b) => a.x.max - b.x.max || a.x.cost - b.x.cost || a.i - b.i);
+  const kept: { x: T; i: number }[] = [];
+  let minCost = Infinity;
+  for (const item of indexed) {
+    if (item.x.cost < minCost) {
+      minCost = item.x.cost;
+      kept.push(item);
+    }
+  }
+  kept.sort((a, b) => a.i - b.i);
+  return kept.map(k => k.x);
 }
 
 export function stopOffsets(shape: [number, number][], stops: LngLat[]): number[] {

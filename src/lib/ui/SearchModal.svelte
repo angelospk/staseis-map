@@ -9,7 +9,8 @@
   import { recentKey } from "../cityBases";
   import { fetchV2Lines, fetchV2Stops } from "../api";
   import { placeSearch, type PlaceAnswer } from "../placeSearch";
-  import { geocode, type Place } from "../trip";
+  import { geocode } from "../geocode";
+  import type { Place } from "../geo";
   import { towardsOfId } from "../towards";
   import Toward from "./Toward.svelte";
   import { chipOf, findLines, findMuniLines, findMuniStops, findStops, lineStopPoints, pushRecent, toggleChip, type Chip, type MuniStopHit, type Recent, type StopEntry } from "../finder";

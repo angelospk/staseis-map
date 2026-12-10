@@ -53,7 +53,7 @@
   const starred = $derived(!!favId && app.isFavStop(favId));
   // The OASA notices about the stop or its lines (/v2 ids: oasa:<GTFS stop id>, oasa:<line> in Athens).
   const lineIds = $derived(lines.map(l => busId(l.line)));
-  const disruptions = $derived(favId ? forStop(app.disruptions, favId, lineIds, app.serverNow) : []);
+  const disruptions = $derived(favId ? forStop(app.disruptions, favId, lineIds, app.serverMinute) : []);
   const dir = $derived(ix && i != null ? towardsOf(ix, i) : null);   // which way the buses leave
   const across = $derived(ix && i != null ? twins(ix, i)[0] : undefined);
   // The code on the stop sign, bottom right, so a rider can find the stop (rev 21).

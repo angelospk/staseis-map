@@ -27,7 +27,7 @@
   });
 
   const item = $derived(r?.items[Math.min(pick, r.items.length - 1)]);
-  const clock = $derived(athensClock(app.serverNow));
+  const clock = $derived(r ? athensClock(app.serverMinute) : athensClock(Date.now()));
   const ok = $derived(!!item && !!kind && (kind !== "Άλλο" || text.trim().length >= 3) && status !== "sending");
   const close = () => (app.muniReport = null);
 

@@ -54,16 +54,18 @@
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       if (document.visibilityState !== "hidden") {
+        const nextBoards: Record<string, V2Arrival[]> = {};
         let next = 0;
         const worker = async () => {
           while (next < want.length && !ac.signal.aborted && document.visibilityState !== "hidden") {
             const id = want[next++], r = await fetchV2Stop(busId(id));
             if (ac.signal.aborted) return;
             const b = r.body as { arrivals?: V2Arrival[] } | null;
-            if (r.status === 200 && b) boards = { ...boards, [id]: b.arrivals ?? [] };
+            if (r.status === 200 && b) nextBoards[id] = b.arrivals ?? [];
           }
         };
         await Promise.all(Array.from({ length: Math.min(PARALLEL, want.length) }, worker));
+        if (!ac.signal.aborted && Object.keys(nextBoards).length) boards = { ...boards, ...nextBoards };
       }
       if (!ac.signal.aborted) timer = setTimeout(load, POLL_MS);
     };
@@ -76,18 +78,23 @@
   const keyOf = (g: NearGroup) => g.ids.join("|");
 
   // A group's buses (both sides of the street together), soonest first; null before any answer.
-  // quiet: its lines with no bus on the way now.
-  function boardOf(g: NearGroup): { rows: StopRow[]; quiet: string[] } | null {
-    const got = g.ids.filter(id => boards[id]);
-    if (!got.length) return null;
-    const rows = stopRows(got.flatMap(id => boards[id]), app.serverNow / 1000);
-    const moving = new Set(rows.map(r => native(r.line)));
-    return { rows, quiet: g.lines.filter(l => !moving.has(l)) };
-  }
-
+  // quiet: its lines with no bus on the way now. Memoized per tick instead of recomputing twice per render.
+  const boardsByGroup = $derived.by(() => {
+    const nowS = app.serverTick / 1000;
+    const m = new Map<NearGroup, { rows: StopRow[]; quiet: string[] } | null>();
+    for (const g of app.nearGroups) {
+      const got = g.ids.filter(id => boards[id]);
+      if (!got.length) { m.set(g, null); continue; }
+      const rows = stopRows(got.flatMap(id => boards[id]), nowS);
+      const moving = new Set(rows.map(r => native(r.line)));
+      m.set(g, { rows, quiet: g.lines.filter(l => !moving.has(l)) });
+    }
+    return m;
+  });
+  const boardOf = (g: NearGroup) => boardsByGroup.get(g) ?? null;
 
   // The first arrival time on screen (etaPing.ts): a row in a shown group.
-  $effect(() => { if (app.nearShown && app.nearGroups.some(g => boardOf(g)?.rows.length)) firstEta("near"); });
+  $effect(() => { if (app.nearShown && app.nearGroups.some(g => (boardsByGroup.get(g)?.rows.length ?? 0) > 0)) firstEta("near"); });
 
   function badge(line: string) {
     const c = app.lineColor(isBusId(line) ? native(line) : line);

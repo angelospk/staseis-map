@@ -50,14 +50,62 @@ export function stopIndex(ix: TripIndex, id: string): number {
 
 const byLine = (a: string, b: string) => a.localeCompare(b, "el", { numeric: true });
 
+// Reverse index built lazily once per TripIndex: O(1) lookup for linesAt, adjacent and headings.
+interface StopRev {
+  lines: Map<number, { line: string; variants: string[] }[]>;
+  adj: Map<number, Set<number>>;
+  passes: Map<number, { line: string; prev: number; next: number }[]>;
+}
+const revCache = new WeakMap<TripIndex, StopRev>();
+function revOf(ix: TripIndex): StopRev {
+  let r = revCache.get(ix);
+  if (r) return r;
+  const lineMap = new Map<number, Map<string, string[]>>();
+  const adj = new Map<number, Set<number>>();
+  const passes = new Map<number, { line: string; prev: number; next: number }[]>();
+  const link = (a: number, b: number) => {
+    let sa = adj.get(a); if (!sa) adj.set(a, (sa = new Set())); sa.add(b);
+    let sb = adj.get(b); if (!sb) adj.set(b, (sb = new Set())); sb.add(a);
+  };
+  for (const [line, vs] of Object.entries(ix.l)) {
+    for (const [v, seq] of Object.entries(vs)) {
+      const seenInVar = new Set<number>();
+      for (let p = 0; p < seq.length; p++) {
+        const k = seq[p];
+        if (!seenInVar.has(k)) {
+          seenInVar.add(k);
+          let lm = lineMap.get(k);
+          if (!lm) lineMap.set(k, (lm = new Map()));
+          let vl = lm.get(line);
+          if (!vl) lm.set(line, (vl = []));
+          vl.push(v);
+        }
+        if (p > 0) link(seq[p - 1], k);
+        if (seq.length >= 2) {
+          const prev = seq[Math.max(0, p - 1)], next = seq[Math.min(seq.length - 1, p + 1)];
+          if (prev !== next) {
+            let pl = passes.get(k);
+            if (!pl) passes.set(k, (pl = []));
+            pl.push({ line, prev, next });
+          }
+        }
+      }
+    }
+  }
+  const lines = new Map<number, { line: string; variants: string[] }[]>();
+  for (const [k, lm] of lineMap) {
+    const arr: { line: string; variants: string[] }[] = [];
+    for (const [line, variants] of lm) arr.push({ line, variants });
+    arr.sort((a, b) => byLine(a.line, b.line));
+    lines.set(k, arr);
+  }
+  revCache.set(ix, (r = { lines, adj, passes }));
+  return r;
+}
+
 // The lines that call at stop i, with their variants through it.
 export function linesAt(ix: TripIndex, i: number): { line: string; variants: string[] }[] {
-  const out: { line: string; variants: string[] }[] = [];
-  for (const [line, vs] of Object.entries(ix.l)) {
-    const variants = Object.keys(vs).filter(v => vs[v].includes(i));
-    if (variants.length) out.push({ line, variants });
-  }
-  return out.sort((a, b) => byLine(a.line, b.line));
+  return revOf(ix).lines.get(i) ?? [];
 }
 
 // The same from the board alone, until the stop index loads: its lines, with the variants of their arrivals.
@@ -79,43 +127,45 @@ export function linesToWarm(arrivals: StopArrival[], max = 4): string[] {
 // or (a loop line's «1η/2η ΚΟΜΒΟΣ») another name within ACROSS_M where a line of both runs the other way.
 export function twins(ix: TripIndex, i: number): { i: number; m: number }[] {
   const [name, lat, lon] = ix.s[i], key = fold(name);
+  const dLat = TWIN_M / 110_574 + 1e-5;
+  const dLon = TWIN_M / (111_320 * Math.max(0.1, Math.cos((lat * Math.PI) / 180))) + 1e-5;
   const out: { i: number; m: number }[] = [];
   let mine: Map<string, number[]> | undefined;
-  ix.s.forEach(([n, la, lo], j) => {
-    if (j === i) return;
+  let adjSet: Set<number> | undefined;
+  for (let j = 0; j < ix.s.length; j++) {
+    if (j === i) continue;
+    const [n, la, lo] = ix.s[j];
+    if (Math.abs(la - lat) > dLat || Math.abs(lo - lon) > dLon) continue;
     const m = distanceM([lon, lat], [lo, la]);
     if (m <= TWIN_M && fold(n) === key) out.push({ i: j, m: Math.round(m) });
-    else if (m <= ACROSS_M && !adjacent(ix, i, j)) {
+    else if (m <= ACROSS_M) {
+      adjSet ??= revOf(ix).adj.get(i);
+      if (adjSet?.has(j)) continue;
       mine ??= headings(ix, i);
       const theirs = headings(ix, j);
-      const opposite = [...mine].some(([line, hs]) => theirs.get(line)?.some(b => hs.some(a => angleDiff(a, b) > 120)));
+      let opposite = false;
+      for (const [line, hs] of mine) {
+        const th = theirs.get(line);
+        if (th && th.some(b => hs.some(a => angleDiff(a, b) > 120))) { opposite = true; break; }
+      }
       if (opposite) out.push({ i: j, m: Math.round(m) });
     }
-  });
+  }
   return out.sort((a, b) => a.m - b.m);
 }
 
 const angleDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 
-// One stop right after the other on some variant: the next stop the same way, never the one across.
-const adjacent = (ix: TripIndex, a: number, b: number) =>
-  Object.values(ix.l).some(vs => Object.values(vs).some(seq => seq.some((x, p) => p > 0 && ((x === a && seq[p - 1] === b) || (x === b && seq[p - 1] === a)))));
-
 // Which way each line runs at stop k: per line, the bearing from the stop before to the stop after, per pass.
 function headings(ix: TripIndex, k: number): Map<string, number[]> {
   const out = new Map<string, number[]>();
+  const list = revOf(ix).passes.get(k);
+  if (!list) return out;
   const at = (x: number): [number, number] => [ix.s[x][2], ix.s[x][1]];
-  for (const [line, vs] of Object.entries(ix.l)) {
-    for (const seq of Object.values(vs)) {
-      seq.forEach((x, p) => {
-        if (x !== k || seq.length < 2) return;
-        const a = seq[Math.max(0, p - 1)], b = seq[Math.min(seq.length - 1, p + 1)];
-        if (a === b) return;
-        const list = out.get(line) ?? [];
-        list.push(bearingDeg(at(a), at(b)));
-        out.set(line, list);
-      });
-    }
+  for (const { line, prev, next } of list) {
+    let hs = out.get(line);
+    if (!hs) out.set(line, (hs = []));
+    hs.push(bearingDeg(at(prev), at(next)));
   }
   return out;
 }

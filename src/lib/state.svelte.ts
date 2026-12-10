@@ -12,7 +12,7 @@ import type { MuniLine, MuniTimetable } from "./muniTimes";
 import { muniCards, type MuniCard, type SimVehicle } from "./muniLine";
 import type { MunicipalRoute } from "./municipal";
 import { railMotions, runIds, validTrains, type RailMotion, type StasyVehicle, type SuburbanTrain, type TrainSel } from "./trains";
-import type { Place, TripIndex } from "./trip";
+import { loadTripIndex, type Place, type TripIndex } from "./geo";
 import type { FeatureCollection, LineString } from "geojson";
 import { LinePoller, type PollState } from "./poller";
 import { BACKOFF_MS, ClockOffset } from "./schedule";
@@ -199,7 +199,7 @@ export class AppState {
   stopFix = $state.raw<{ id: string; name: string; from: [number, number] } | null>(null);
   stopFixAt = $state.raw<[number, number] | null>(null);
   // Starred bus lines (native ids): a chip row under the search, to show several at once.
-  get favorites(): string[] { return busFavIds(this.favs); }
+  favorites = $derived(busFavIds(this.favs));
   // Stop alert: the planner's lines that are still picked (a line taken off the map stops alerting; put
   // back, it alerts again until the alert ends); null once over. hits: arrivals shown until dismissed.
   // A push alert keeps all its lines (the bot watches them) and is kept through a reload.
@@ -286,14 +286,19 @@ export class AppState {
     };
   });
 
-  // Server time in ms, corrected for client clock skew; ticks every second.
+  // Server time in ms, corrected for client clock skew; ticks every second while tab is visible.
   serverNow = $derived(this.now + this.clock.ms);
+  // Coarser clocks so minute-granularity UI (timetables, disruptions, ETA rows) does not recompute every second.
+  serverTick = $derived(Math.floor(this.serverNow / 15_000) * 15_000);
+  serverMinute = $derived(Math.floor(this.serverNow / 60_000) * 60_000);
   // The same, read continuously (animation frames).
   serverMs = () => Date.now() + this.clock.ms;
 
   // Detail lines with data are drawn as DOM markers, so the city layer leaves them out. Until a
-  // line's data arrives its vehicles stay on the city layer.
-  cityExclude = $derived(new Set(this.detailLines.filter(l => this.live[l])));
+  // line's data arrives its vehicles stay on the city layer. Memoized by key so a normal live poll
+  // never produces a fresh Set reference and triggers a full-city fleet rebuild.
+  private cityExcludeKey = $derived(this.detailLines.filter(l => this.live[l]).join("|"));
+  cityExclude = $derived(new Set(this.cityExcludeKey ? this.cityExcludeKey.split("|") : []));
 
   // Seconds since the oldest selected line was updated; null before any data.
   oldestAge = $derived.by(() => {
@@ -360,13 +365,16 @@ export class AppState {
     this.startTrains();
     void this.loadDisruptions();
     setInterval(() => { if (!document.hidden) void this.loadDisruptions(); }, DISRUPTIONS_EVERY_MS);
-    setInterval(() => (this.now = Date.now()), 1000);
+    setInterval(() => { if (!document.hidden) this.now = Date.now(); }, 1000);
     setInterval(() => { if (!document.hidden) void this.refreshStatus(); }, STATUS_EVERY_MS);
     document.addEventListener("visibilitychange", () => {
       this.now = Date.now();
       for (const p of this.pollers.values()) p.visibilityChanged();
       this.cityPoller?.visibilityChanged();
-      if (!document.hidden) { this.startTrains(); void this.loadDisruptions(); }   // the trains of now, not of the last poll
+      if (!document.hidden) {
+        if (Date.now() - this.lastTrainStartAt >= 15_000) this.startTrains();
+        void this.loadDisruptions();
+      }
     });
   }
 
@@ -546,7 +554,7 @@ export class AppState {
   loadStops(): Promise<TripIndex | null> {
     if (this.stopIx) return Promise.resolve(this.stopIx);
     // The accents of the names (nearby.ts titleCase) come with it, so the «Κοντά σου» list shows them from the start.
-    return Promise.all([import("./trip").then(t => t.loadTripIndex()), loadAccents()]).then(([ix]) => (this.stopIx = ix), () => null);
+    return Promise.all([loadTripIndex(), loadAccents()]).then(([ix]) => (this.stopIx = ix), () => null);
   }
 
   // A line tapped on a stop's card: shown for a while (as a city vehicle's line is) on its variants
@@ -781,8 +789,10 @@ export class AppState {
   // every 10 s. A failed poll keeps the last trains.
   // Each start ends the loops of the one before (trainGen).
   private trainGen = 0;
+  private lastTrainStartAt = 0;
   private startTrains() {
     const gen = ++this.trainGen;
+    this.lastTrainStartAt = Date.now();
     if (!this.trainsOn || !this.rail) return;
     this.loadSuburban();   // the corridors' colours and paths
     const poll = async (kind: "metro" | "suburban", every: number) => {

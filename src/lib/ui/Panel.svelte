@@ -99,7 +99,7 @@
 
 
   // A strike today (/v2/alerts, urgent): one line under the bar until the user closes it.
-  const strike = $derived(strikes(app.disruptions, app.serverNow, app.closedStrikes)[0]);
+  const strike = $derived(strikes(app.disruptions, app.serverMinute, app.closedStrikes)[0]);
 
   const oldest = $derived.by(() => {
     const ts = app.selected.flatMap(l => (app.live[l] ? [app.live[l].updated_at] : []));

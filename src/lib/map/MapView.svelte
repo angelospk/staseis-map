@@ -78,7 +78,7 @@
   // DOM markers of the detailed lines. They live outside Svelte's reactivity: moved every frame.
   interface Dom {
     marker: Marker; wrap: HTMLDivElement; el: HTMLButtonElement; dir: HTMLElement; age: HTMLElement;
-    width: number; heading: number | null;
+    width: number; heading: number | null; lon: number; lat: number;
   }
   const doms = new Map<string, Dom>();
   let owned = new Set<string>();       // detailed lines with data: drawn as DOM markers
@@ -96,12 +96,26 @@
   // their whole shape. A failed file is asked again after a minute.
   const cityStatics = new Map<string, LineStatic | number>();   // the file, or when its load started
   const CITY_RETRY_MS = 60_000;
+  const CITY_MAX_INFLIGHT = 6;
+  const cityQueue: string[] = [];
+  let cityInflight = 0;
+  function pumpCityStatics() {
+    while (cityInflight < CITY_MAX_INFLIGHT && cityQueue.length) {
+      const line = cityQueue.shift()!;
+      if (app.statics[line] || typeof cityStatics.get(line) === "object") continue;
+      cityInflight++;
+      fetchLineStatic(line)
+        .then(st => { cityStatics.set(line, st); }, () => {})
+        .finally(() => { cityInflight--; pumpCityStatics(); });
+    }
+  }
   function cityRoute(line: string, variant: string | null): RouteGeom | null {
     if (!variant) return null;
     const got = cityStatics.get(line);
     if (!app.statics[line] && (got === undefined || (typeof got === "number" && Date.now() - got > CITY_RETRY_MS))) {
       cityStatics.set(line, Date.now());
-      fetchLineStatic(line).then(st => cityStatics.set(line, st), () => {});
+      cityQueue.push(line);
+      pumpCityStatics();
     }
     return routeFor(line, variant);
   }
@@ -408,7 +422,7 @@
   // Typical bus speed per stop-to-stop segment (speed.ts): thin and translucent, under every other layer of ours.
   // Its data loads the first time the switch is on (effect below).
   function addSpeed(m: MlMap) {
-    m.addSource("speed", { type: "geojson", data: speedData ?? EMPTY });
+    m.addSource("speed", { type: "geojson", data: EMPTY });
     m.addLayer({ id: "speed", type: "line", source: "speed",
       layout: { "line-join": "round", "line-cap": "round", visibility: app.speedOn ? "visible" : "none" },
       paint: { "line-color": ["interpolate", ["linear"], ["get", "kmh"], ...SPEED_STOPS.flat()] as ExpressionSpecification,
@@ -424,7 +438,7 @@
   const MUNI_FOCUS = "#4f3d7a";
   function addMunicipal(m: MlMap) {
     const vis = app.municipalOn ? "visible" : "none";
-    m.addSource("municipal", { type: "geojson", data: app.municipal ? municipalFC(app.municipal) : EMPTY });
+    m.addSource("municipal", { type: "geojson", data: EMPTY });
     m.addLayer({ id: "municipal-line", type: "line", source: "municipal", filter: ["==", ["get", "kind"], "line"],
       layout: { "line-join": "round", "line-cap": "round", visibility: vis },
       paint: { "line-color": MUNI, "line-opacity": 0.75, "line-dasharray": [2, 1.5],
@@ -438,7 +452,7 @@
     // hollow, so they never pass for live ones. Shown with the layer switch off too.
     // Darker than the dashed lines and on a white casing, as a picked OASA line, so it never blends with them;
     // the other municipal lines fade while it is open (the effect on app.muniFocus).
-    m.addSource("muni-focus", { type: "geojson", data: muniFocusFC() });
+    m.addSource("muni-focus", { type: "geojson", data: EMPTY });
     m.addLayer({ id: "muni-focus-casing", type: "line", source: "muni-focus", filter: ["==", ["get", "kind"], "line"],
       layout: { "line-join": "round", "line-cap": "round" },
       paint: { "line-color": "#fff", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 6, 14, 9, 17, 12] } });
@@ -523,7 +537,7 @@
         "icon-allow-overlap": true, "icon-ignore-placement": true } }, under);
     trail("trails-line", true, under);
     // Every bus and trolley stop, from STOPS_ZOOM: over the routes, under the vehicles. The tapped one ringed.
-    m.addSource("bus-stops", { type: "geojson", data: app.stopIx ? busStopsFC(app.stopIx) : EMPTY });
+    m.addSource("bus-stops", { type: "geojson", data: EMPTY });
     m.addLayer({ id: "bus-stop", type: "symbol", source: "bus-stops", minzoom: STOPS_ZOOM,
       layout: { "icon-image": "mode-stop", "icon-size": ["interpolate", ["linear"], ["zoom"], STOPS_ZOOM, 0.3, 17, 0.46],
         "icon-allow-overlap": true, "icon-ignore-placement": true } }, under);
@@ -534,7 +548,7 @@
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 3, 16, 6], "circle-color": "#ffffff",
         "circle-stroke-color": ["get", "color"], "circle-stroke-width": 2 } });
     // The planner's timed trip (app.tripPlan): rides in their line's colour on a white casing, walks dotted.
-    m.addSource("trip-plan", { type: "geojson", data: app.tripPlan ?? EMPTY });
+    m.addSource("trip-plan", { type: "geojson", data: EMPTY });
     const ride = ["==", ["get", "kind"], "ride"] as ["==", ["get", string], string];
     m.addLayer({ id: "trip-plan-casing", type: "line", source: "trip-plan", filter: ride,
       layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ffffff", "line-width": 9 } }, under);
@@ -716,15 +730,33 @@
   // pixel at 20 m/s (zoomed out: once a second), faster during corrections and trails; nothing while
   // the tab is hidden. Off-screen city vehicles are not stepped: they snap when they come back.
   // With motion off, every vehicle is drawn at its last fix; a move to a new fix leaves a trail.
-  let raf = 0, nextDue = 0, cityWasEmpty = true, trailsWereEmpty = true;
+  let raf = 0, frameTimer: ReturnType<typeof setTimeout> | undefined, mapAlive = false;
+  let nextDue = 0, lastTrainsAt = 0, cityWasEmpty = true, trailsWereEmpty = true;
   // Every vehicle's drawn heading turns toward its true one (turn.ts): no pointer or arrow snaps round.
   const turners = new Turners();
   const turnersTrain = new Set<string>();
-  function frame() {
+  function wakeFrame() {
+    nextDue = 0;
+    if (!mapAlive || document.hidden || raf) return;
+    if (frameTimer !== undefined) { clearTimeout(frameTimer); frameTimer = undefined; }
     raf = requestAnimationFrame(frame);
+  }
+  function scheduleNext(delayMs: number) {
+    if (!mapAlive || document.hidden) return;
+    if (delayMs > 80) {
+      if (frameTimer === undefined) {
+        frameTimer = setTimeout(() => { frameTimer = undefined; if (mapAlive && !document.hidden) raf = requestAnimationFrame(frame); }, delayMs);
+      }
+    } else {
+      raf = requestAnimationFrame(frame);
+    }
+  }
+  function frame() {
+    raf = 0;
     const m = map;
     const t = performance.now();
-    if (!m || !loaded || document.hidden || t < nextDue) return;
+    if (!m || !loaded || document.hidden) return;
+    if (t < nextDue) { scheduleNext(nextDue - t); return; }
     const now = app.serverMs() / 1000, z = m.getZoom(), mpp = M_PER_PX_Z0 / 2 ** z;
     const reduced = reducedMotion.matches;
     let cull: ((p: LngLat) => boolean) | null = null;
@@ -767,13 +799,13 @@
       if (trail && shown && o && trail.geom.length > 1)
         trails.push({ type: "Feature", geometry: { type: "LineString", coordinates: trail.geom }, properties: { alpha: trail.alpha * o, dom } });
       if (dom) {
-        const d = drawDom(e, pos, still);
+        const d = drawDom(e, pos, still, now, turnNow);
         d.wrap.classList.toggle("filtered", !shown);
         const fade = alpha < 1 ? String(Math.round(alpha * 100) / 100) : "";
         if (d.el.style.opacity !== fade) d.el.style.opacity = fade;
       }
       else {
-        const h = turners.toward(e.key, headingOf(e, still), turnNow);
+        const h = turners.toward(e.key, headingOf(e, still, now), turnNow);
         features.push({ type: "Feature", geometry: { type: "Point", coordinates: pos },
           properties: { line: e.line, id: e.id, cls: e.cls, mode: app.lineInfo.get(e.line)?.kind ?? "bus", stale: isStalePos(now - e.at), ...(h != null && { h }), ...(alpha < 1 && { fade: Math.round(alpha * 100) / 100 }) } });
       }
@@ -786,8 +818,10 @@
       (m.getSource("city") as GeoJSONSource).setData({ type: "FeatureCollection", features });
       cityWasEmpty = !features.length;
     }
-    if (app.stasyTrains.length || app.suburbanTrains.length || !trainsWereEmpty) {
+    const trainCadence = z >= 15 ? 100 : 450;
+    if ((app.stasyTrains.length || app.suburbanTrains.length || !trainsWereEmpty) && (t - lastTrainsAt >= trainCadence || !app.stasyTrains.length && !app.suburbanTrains.length)) {
       drawTrains();
+      lastTrainsAt = t;
       trainsWereEmpty = !app.stasyTrains.length && !app.suburbanTrains.length;
     }
     if (trails.length || !trailsWereEmpty) {
@@ -807,23 +841,32 @@
     if (turners.busy) fixing = true;   // a turn under way: smooth to its end
     if (fleet.entries.size + 200 < turners.size) turners.keep([...fleet.entries.keys(), ...turnersTrain]);
     const idle = still ? 1000 : Math.min(1000, Math.max(16, (0.5 * mpp / 20) * 1000));
-    nextDue = t + (fixing ? Math.min(idle, z >= 13 ? 33 : 250) : idle);
+    const delay = fixing ? Math.min(idle, z >= 13 ? 33 : 250) : idle;
+    nextDue = t + delay;
+    scheduleNext(delay);
   }
 
   // Heading: along the route while moving on it, else from the bearing or the last fixes; none
   // for a vehicle that stands and did not move over its last two fixes.
-  function headingOf(e: FleetEntry, still: boolean): number | null {
+  function headingOf(e: FleetEntry, still: boolean, now: number): number | null {
     const held = !still && e.mover.cap != null && e.mover.s >= e.mover.cap - 0.5;   // behind another on its line
     const moving = !still && !held && e.mover.plan && e.mover.plan.geom.length > 1
-      && e.mover.plan.target(app.serverMs() / 1000 + 1) > e.mover.s + 0.5;
-    return moving ? e.mover.heading() : held || e.standing >= 2 ? null
-      : vehicleHeading({ lon: e.pos[0], lat: e.pos[1], bearing: e.bearing }, e.route?.route.shape, e.prev);
+      && e.mover.plan.target(now + 1) > e.mover.s + 0.5;
+    if (moving) return e.mover.heading();
+    if (held || e.standing >= 2) return null;
+    if (e.headingCache && e.headingCache.at === e.at) return e.headingCache.val;
+    const val = vehicleHeading({ lon: e.pos[0], lat: e.pos[1], bearing: e.bearing }, e.route?.route.shape, e.prev);
+    e.headingCache = { at: e.at, val };
+    return val;
   }
 
-  function drawDom(e: FleetEntry, pos: LngLat, still: boolean): Dom {
+  function drawDom(e: FleetEntry, pos: LngLat, still: boolean, now: number, turnNow: number): Dom {
     let d = doms.get(e.key);
     if (!d) d = makeDom(e, pos);
-    d.marker.setLngLat(pos);
+    if (d.lon !== pos[0] || d.lat !== pos[1]) {
+      d.lon = pos[0]; d.lat = pos[1];
+      d.marker.setLngLat(pos);
+    }
     const cls = liveQ ? levelClass(qLevels.get(e.key)) : e.cls;
     d.el.classList.toggle("ring", liveQ);
     if (!d.el.classList.contains(cls)) {
@@ -831,7 +874,7 @@
       d.el.classList.add(cls);
     }
     d.el.classList.toggle("faded", fadedKeys.has(e.key));
-    setHeading(d, turners.toward(e.key, headingOf(e, still), performance.now() / 1000));
+    setHeading(d, turners.toward(e.key, headingOf(e, still, now), turnNow));
     return d;
   }
 
@@ -863,7 +906,8 @@
     wrap.append(el, age);
     const marker = new Marker({ element: wrap, anchor: "center", subpixelPositioning: true }).setLngLat(pos).addTo(map!);
     paint(el, e.line);
-    const d: Dom = { marker, wrap, el, dir, age, width: el.offsetWidth, heading: null };
+    // Avoid synchronous layout reflow (el.offsetWidth) inside marker creation loops; .bus has fixed 30px width.
+    const d: Dom = { marker, wrap, el, dir, age, width: 30, heading: null, lon: pos[0], lat: pos[1] };
     doms.set(e.key, d);
     const s = app.selection;
     if (s?.kind === "vehicle" && s.line === e.line && s.id === e.id) { el.classList.add("selected"); wrap.classList.add("sel"); }
@@ -958,13 +1002,20 @@
     m.on("load", () => {
       if (!started) addAll(m);
       if (untrack(() => dark) !== styleDark) restyle(m, untrack(() => dark));   // the theme changed while the map loaded
+      wakeFrame();
     });
-    raf = requestAnimationFrame(frame);
+    mapAlive = true;
+    wakeFrame();
     const onVisible = () => {
       locator.visibilityChanged();
-      if (document.hidden) return;
+      if (document.hidden) {
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        if (frameTimer !== undefined) { clearTimeout(frameTimer); frameTimer = undefined; }
+        return;
+      }
       for (const e of fleet.entries.values()) e.mover.snap();
       me?.mover.snap();
+      wakeFrame();
     };
     document.addEventListener("visibilitychange", onVisible);
     const onOnline = () => { const d = untrack(() => dark); if (loaded && d !== styleDark) restyle(m, d); };   // a theme chosen offline
@@ -1138,7 +1189,9 @@
       pin.remove();
       fixPin.remove();
       disposed = true;
+      mapAlive = false;
       cancelAnimationFrame(raf);
+      if (frameTimer !== undefined) clearTimeout(frameTimer);
       reportSoon.cancel();
       reportFollow.cancel();
       document.removeEventListener("visibilitychange", onVisible);
@@ -1377,7 +1430,7 @@
     untrack(() => {
       owned = own;
       fleet.city(on && city ? city.vehicles : [], own, app.serverMs() / 1000, cityRoute);
-      nextDue = 0;   // draw new fixes (and their trails) now
+      wakeFrame();   // draw new fixes (and their trails) now
       if (loaded && !on) (map!.getSource("city") as GeoJSONSource).setData(EMPTY);
     });
   });
@@ -1495,9 +1548,13 @@
       fadedKeys = new Set(vs.filter(p => p.faded).map(p => `${p.line}/${p.v.id}`));
       const now = app.serverMs() / 1000;
       const byLine = new Map<string, typeof vs>();
-      for (const p of vs) byLine.set(p.line, [...(byLine.get(p.line) ?? []), p]);
+      for (const p of vs) {
+        let arr = byLine.get(p.line);
+        if (!arr) byLine.set(p.line, (arr = []));
+        arr.push(p);
+      }
       for (const line of own) fleet.line(line, (byLine.get(line) ?? []).map(p => ({ v: p.v, route: routeFor(line, p.v.variant) })), now);
-      nextDue = 0;
+      wakeFrame();
     });
   });
 
@@ -1506,7 +1563,7 @@
     const on = app.motion;
     untrack(() => {
       if (on) for (const e of fleet.entries.values()) e.mover.snap();
-      nextDue = 0;
+      wakeFrame();
     });
   });
 

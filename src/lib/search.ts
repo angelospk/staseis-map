@@ -1,5 +1,14 @@
 // Case-, accent- and final-sigma-insensitive Greek matching.
-export const fold = (s: string | null | undefined) => (s ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("el").replace(/ς/g, "σ");
+const foldCache = new Map<string, string>();
+export function fold(s: string | null | undefined): string {
+  if (!s) return "";
+  let out = foldCache.get(s);
+  if (out !== undefined) return out;
+  out = s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("el").replace(/ς/g, "σ");
+  if (foldCache.size > 50_000) foldCache.clear();
+  foldCache.set(s, out);
+  return out;
+}
 
 // Greeklish: a Greek name and a Latin query fold to one rough Latin key, so «syntagma», «sintagma» and
 // «Σύνταγμα» are one. Sounds written in more than one way fold to one letter (η ι υ ει οι → i, ω → o,

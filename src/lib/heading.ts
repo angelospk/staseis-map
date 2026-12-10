@@ -34,20 +34,48 @@ export function vehicleHeading(
   const p: LngLat = [v.lon, v.lat];
   const moved = prev && distanceM(prev, p) >= MIN_MOVE_M ? bearingDeg(prev, p) : null;
   if (shape && shape.length > 1) {
-    const segs = [];
+    const kx = Math.cos(v.lat * rad);
+    const px = v.lon, py = v.lat;
+    const cap = NEAR_ROUTE_M + TIE_M;
+    const degCap = cap / 110_000 + 1e-4;
+    let min = Infinity;
+    const near: { d: number; i: number }[] = [];
     for (let i = 1; i < shape.length; i++) {
-      const a: LngLat = [shape[i - 1][1], shape[i - 1][0]], b: LngLat = [shape[i][1], shape[i][0]];
-      if (a[0] !== b[0] || a[1] !== b[1]) segs.push({ d: segmentDistanceM(p, a, b), h: bearingDeg(a, b) });
+      const aLat = shape[i - 1][0], aLon = shape[i - 1][1];
+      const bLat = shape[i][0], bLon = shape[i][1];
+      if (aLon === bLon && aLat === bLat) continue;
+      if ((aLat > py + degCap && bLat > py + degCap) || (aLat < py - degCap && bLat < py - degCap)) continue;
+      if ((aLon > px + degCap * 2 && bLon > px + degCap * 2) || (aLon < px - degCap * 2 && bLon < px - degCap * 2)) continue;
+      const ax = (aLon - px) * kx, ay = aLat - py;
+      const dx = (bLon - aLon) * kx, dy = bLat - aLat;
+      const len = dx * dx + dy * dy;
+      const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+      const d = Math.hypot(ax + t * dx, ay + t * dy) * 111_320;
+      if (d <= cap) {
+        if (d < min) min = d;
+        near.push({ d, i });
+      }
     }
-    const min = Math.min(...segs.map(s => s.d));
     if (min <= NEAR_ROUTE_M) {
-      const near = segs.filter(s => s.d <= min + TIE_M);
+      const limit = min + TIE_M;
+      const hOf = (i: number) => bearingDeg([shape[i - 1][1], shape[i - 1][0]], [shape[i][1], shape[i][0]]);
       if (moved == null) {
         // A route that runs both ways along this street: without movement we cannot tell.
-        const h = segs.find(s => s.d === min)!.h;
-        return near.some(s => angleDiff(s.h, h) > 90) ? null : h;
+        let minIdx = -1;
+        for (const s of near) if (s.d === min) { minIdx = s.i; break; }
+        const h = hOf(minIdx);
+        for (const s of near) {
+          if (s.d <= limit && angleDiff(hOf(s.i), h) > 90) return null;
+        }
+        return h;
       }
-      return near.reduce((best, s) => (angleDiff(s.h, moved) < angleDiff(best.h, moved) ? s : best)).h;
+      let bestH = 0, bestDiff = Infinity;
+      for (const s of near) {
+        if (s.d > limit) continue;
+        const h = hOf(s.i), diff = angleDiff(h, moved);
+        if (diff < bestDiff) { bestDiff = diff; bestH = h; }
+      }
+      return bestH;
     }
   }
   return moved;

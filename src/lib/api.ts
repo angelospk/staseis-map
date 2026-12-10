@@ -92,7 +92,8 @@ const railGet = (url: string, ttl: number, mock: () => Promise<FetchResult>) =>
 
 export async function fetchSchedule(line: string, signal?: AbortSignal): Promise<FetchResult> {
   if (import.meta.env.VITE_MOCK === "1") return (await import("./mock")).mockSchedule(line);
-  return getJSON(scheduleUrl(line), signal);
+  const url = scheduleUrl(line);
+  return railCache.get(url, 60_000, () => getJSON(url, signal ?? AbortSignal.timeout(10_000)));
 }
 
 // Trains on the map (trains.ts): the vehicles of both networks, and the run of a tapped train.

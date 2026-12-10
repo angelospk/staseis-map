@@ -46,11 +46,42 @@ export function findLines(lines: V2Line[], query: string, chips: Chip[]): V2Line
 }
 
 // True when a word of `name` starts with `q` (a word begins after any non-letter, non-digit).
+const WORD_CHAR = /[\p{L}\p{N}]/u;
 function wordStarts(name: string, q: string): boolean {
   for (let i = name.indexOf(q); i >= 0; i = name.indexOf(q, i + 1)) {
-    if (i === 0 || !/[\p{L}\p{N}]/u.test(name[i - 1])) return true;
+    if (i === 0 || !WORD_CHAR.test(name[i - 1])) return true;
   }
   return false;
+}
+
+interface StopIndexPrep {
+  folded: string[];
+  busOnly: Uint8Array;
+  chipMask: Uint8Array;
+}
+const CHIP_BIT: Record<Chip, number> = { bus: 1, metro: 2, tram: 4, suburban: 8 };
+const stopPrepCache = new WeakMap<StopEntry[], StopIndexPrep>();
+function prepStops(stops: StopEntry[]): StopIndexPrep {
+  let p = stopPrepCache.get(stops);
+  if (p) return p;
+  const n = stops.length;
+  const folded = new Array<string>(n);
+  const busOnly = new Uint8Array(n);
+  const chipMask = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = stops[i];
+    folded[i] = fold(s[1]);
+    let mask = 0, allBus = 1;
+    for (let j = 0; j < s[4].length; j++) {
+      const c = chipOf(s[4][j]);
+      if (c !== null) mask |= CHIP_BIT[c];
+      if (c !== "bus") allBus = 0;
+    }
+    busOnly[i] = allBus;
+    chipMask[i] = mask;
+  }
+  stopPrepCache.set(stops, (p = { folded, busOnly, chipMask }));
+  return p;
 }
 
 export function findStops(stops: StopEntry[], query: string, chips: Chip[]): StopEntry[] {
@@ -58,16 +89,38 @@ export function findStops(stops: StopEntry[], query: string, chips: Chip[]): Sto
   if (raw.length < 2) return [];
   const latin = hasLatin(raw);   // Greeklish: «syntagma» finds ΣΥΝΤΑΓΜΑ, also while typed
   const qs = latin ? greeklishKeys(raw) : [raw];
-  // A station (metro, tram, suburban) before the bus poles of the same rank: there are few of them, and dozens of poles.
-  const rank = (s: StopEntry) => {
-    const name = latin ? greeklish(s[1]) : fold(s[1]);
-    const at = (q: string) => (name.startsWith(q) ? 0 : wordStarts(name, q) ? 2 : name.includes(q) ? 4 : -1);
-    const rs = qs.map(at).filter(x => x >= 0);
-    const r = rs.length ? Math.min(...rs) : -1;
-    return r < 0 ? r : r + (s[4].every(m => chipOf(m) === "bus") ? 1 : 0);
-  };
-  const shown = chips.length ? stops.filter(s => s[4].some(m => { const c = chipOf(m); return c !== null && chips.includes(c); })) : stops;
-  return rankSort(shown, rank);
+  const prep = prepStops(stops);
+  let wantMask = 0;
+  for (let i = 0; i < chips.length; i++) wantMask |= CHIP_BIT[chips[i]];
+  // Buckets 0..5 (stable order without full sort!) — ranks are strictly integers 0..5.
+  const buckets: StopEntry[][] = [[], [], [], [], [], []];
+  const n = stops.length;
+  if (!latin) {
+    const q = raw;
+    for (let i = 0; i < n; i++) {
+      if (wantMask && !(prep.chipMask[i] & wantMask)) continue;
+      const name = prep.folded[i];
+      const idx = name.indexOf(q);
+      if (idx < 0) continue;
+      const base = idx === 0 ? 0 : (idx === 0 || !WORD_CHAR.test(name[idx - 1]) || wordStarts(name, q)) ? 2 : 4;
+      buckets[base + prep.busOnly[i]].push(stops[i]);
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      if (wantMask && !(prep.chipMask[i] & wantMask)) continue;
+      const name = greeklish(stops[i][1]);
+      let r = 99;
+      for (let j = 0; j < qs.length; j++) {
+        const q = qs[j];
+        const idx = name.indexOf(q);
+        if (idx < 0) continue;
+        const c = idx === 0 ? 0 : (!WORD_CHAR.test(name[idx - 1]) || wordStarts(name, q)) ? 2 : 4;
+        if (c < r) { r = c; if (r === 0) break; }
+      }
+      if (r < 99) buckets[r + prep.busOnly[i]].push(stops[i]);
+    }
+  }
+  return buckets[0].concat(buckets[1], buckets[2], buckets[3], buckets[4], buckets[5]);
 }
 
 // Municipal lines and stops (the «Δημοτικά» layer). People say «Χολαργός», the data says «Δήμος

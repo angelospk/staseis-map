@@ -1,8 +1,8 @@
 // The line card's own stop: where the rider gets on the line in the chosen direction. The stop the card was
 // opened from, when that direction serves it; else the nearest stop of the direction to the user, within
 // NEAR_M; else none. Also the small things the stop and line cards link to (the trip planner, the phone's map).
-import { distM, type Place, type Pt, type TripIndex } from "./trip";
-import type { StopArrival } from "./stops";
+import { distM, type Place, type Pt, type TripIndex } from "./geo";
+import { linesAt, type StopArrival } from "./stops";
 
 export const NEAR_M = 1500;
 
@@ -32,7 +32,7 @@ export const lineArrivals = (arrivals: StopArrival[], line: string, variants: st
 // A stop as a trip planner place (TripPlanner takes it as an end), with every line through it.
 export function stopPlace(ix: TripIndex, k: number, label: string): Place {
   const [, lat, lon] = ix.s[k];
-  const lines = Object.entries(ix.l).filter(([, vs]) => Object.values(vs).some(seq => seq.includes(k))).map(([l]) => l).sort();
+  const lines = linesAt(ix, k).map(x => x.line).sort();
   return { label, pts: [[lat, lon]], lines, kind: "stop" };
 }
 
@@ -40,6 +40,8 @@ export function stopPlace(ix: TripIndex, k: number, label: string): Place {
 export const walkDirectionsUrl = (lat: number, lon: number) =>
   `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${lat},${lon}`)}&travelmode=walking`;
 
+const HHMMSS_FMT = new Intl.DateTimeFormat("el-GR", {
+  timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
 // «23:08:40»: the Athens clock, for «τελ. ενημέρωση: 23:08:40».
-export const hhmmss = (ms: number) =>
-  new Date(ms).toLocaleTimeString("el-GR", { timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+export const hhmmss = (ms: number) => HHMMSS_FMT.format(ms);

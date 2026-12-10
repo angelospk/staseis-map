@@ -2,21 +2,12 @@
 // only (dynamic import), as is public/trips.json, its stop index (scripts/trips.ts).
 
 import type { MetroData } from "./metro";
-import type { StopDirs } from "./towards";
 import { fold, greeklish, greeklishKeys, hasLatin } from "./search";
 import type { AppState } from "./state.svelte";
-import { CITIES, type CityId } from "./cities";
-import { PAGE_CITY } from "./config";
+import { distM, loadTripIndex, tripsFile, type Place, type Pt, type TripIndex } from "./geo";
+import { GEOCODE_BOX, geocode, parsePhoton } from "./geocode";
 
-export type Pt = [number, number];   // [lat, lon]
-
-// s: every stop [name, lat, lon, GTFS stop_id] (files before the id lack it); l: line → variant → its
-// stops, as indexes into s; d: which way each line leaves a stop (older files lack it).
-export interface TripIndex { v: string; s: [string, number, number, string?][]; l: Record<string, Record<string, number[]>>; d?: StopDirs }
-
-// A place to start or end at: stops of one name close together, an area or street (geocoder), or the
-// user's location.
-export interface Place { label: string; hint?: string; pts: Pt[]; lines: string[]; kind?: "stop" | "area" | "street" | "poi" | "me" | "metro" | "metro-any" }
+export { distM, GEOCODE_BOX, geocode, loadTripIndex, parsePhoton, tripsFile, type Place, type Pt, type TripIndex };
 
 export interface TripVariant {
   id: string;
@@ -37,9 +28,6 @@ export const XFER_M = 250;
 export const XFER_MIN = 5; // waiting for the second bus
 const CLUSTER_M = 800;
 
-export function distM(a: Pt, b: Pt): number {
-  return Math.hypot((a[1] - b[1]) * Math.cos((a[0] * Math.PI) / 180), a[0] - b[0]) * 111_320;
-}
 const nearest = (p: Pt, pts: Pt[]) => Math.min(...pts.map(q => distM(p, q)));
 
 export const centre = (pts: Pt[]): Pt =>
@@ -131,7 +119,7 @@ export function findTrips(ix: TripIndex, from: Pt[], to: Pt[], radius = WALK_M, 
     if (known && !known.has(line)) continue;
     const variants: TripVariant[] = [];
     for (const [id, seq] of Object.entries(vs)) {
-      const cum = cumulative(ix, line, id, seq);
+      let cum: number[] | null = null;
       let best: TripVariant | null = null;
       for (let i = 0; i < seq.length; i++) {
         const a = d(dFrom, from, seq[i]);
@@ -139,6 +127,7 @@ export function findTrips(ix: TripIndex, from: Pt[], to: Pt[], radius = WALK_M, 
         for (let j = i + 1; j < seq.length; j++) {
           const b = d(dTo, to, seq[j]);
           if (b > radius) continue;
+          cum ??= cumulative(ix, line, id, seq);
           const ride = cum[j] - cum[i], min = walkMin(a + b) + ride / RIDE_MPM;
           if (!best || min < best.min || (min === best.min && j - i < best.stops))
             best = { id, i, j, from: seq[i], to: seq[j], walk: a + b, stops: j - i, ride, min };
@@ -169,7 +158,8 @@ export function legTrip(a: TripLeg): TripLine {
 }
 
 // Stops in a grid of XFER_M cells, cached per index: the stops near a stop without looking at all.
-interface Grid { cell: (lat: number, lon: number) => [number, number]; at: Map<string, number[]> }
+interface Grid { cell: (lat: number, lon: number) => [number, number]; at: Map<number, number[]> }
+const cellKey = (r: number, c: number) => r * 1_048_576 + c;
 const grids = new WeakMap<TripIndex, Grid>();
 function gridOf(ix: TripIndex): Grid {
   let g = grids.get(ix);
@@ -177,9 +167,10 @@ function gridOf(ix: TripIndex): Grid {
   const lat0 = ix.s.length ? ix.s.reduce((t, x) => t + x[1], 0) / ix.s.length : 38;
   const dLat = XFER_M / 111_320, dLon = dLat / Math.cos((lat0 * Math.PI) / 180);
   const cell = (lat: number, lon: number): [number, number] => [Math.floor(lat / dLat), Math.floor(lon / dLon)];
-  const at = new Map<string, number[]>();
+  const at = new Map<number, number[]>();
   ix.s.forEach((x, k) => {
-    const key = cell(x[1], x[2]).join(",");
+    const [r, c] = cell(x[1], x[2]);
+    const key = cellKey(r, c);
     const list = at.get(key);
     if (list) list.push(k); else at.set(key, [k]);
   });
@@ -207,10 +198,11 @@ export function findTransfers(ix: TripIndex, from: Pt[], to: Pt[], radius = WALK
   for (const [line, vs] of Object.entries(ix.l)) {
     if (known && !known.has(line)) continue;
     for (const [id, seq] of Object.entries(vs)) {
-      const cum = cumulative(ix, line, id, seq);
+      let cum: number[] | null = null;
       let bestI = -1, bestV = Infinity;   // over boardings so far: walk minutes minus the ride to them
       for (let j = 0; j < seq.length; j++) {
         if (bestI >= 0) {
+          cum ??= cumulative(ix, line, id, seq);
           const cost = bestV + cum[j] / RIDE_MPM;
           let m = arrivals.get(seq[j]);
           if (!m) arrivals.set(seq[j], (m = new Map()));
@@ -218,7 +210,10 @@ export function findTransfers(ix: TripIndex, from: Pt[], to: Pt[], radius = WALK
           if (!had || cost < had.cost) m.set(line, { cost, walk: d(dFrom, from, seq[bestI]), leg: leg(line, id, seq, cum, bestI, j) });
         }
         const a = d(dFrom, from, seq[j]);
-        if (a <= radius && walkMin(a) - cum[j] / RIDE_MPM < bestV) { bestV = walkMin(a) - cum[j] / RIDE_MPM; bestI = j; }
+        if (a <= radius) {
+          cum ??= cumulative(ix, line, id, seq);
+          if (walkMin(a) - cum[j] / RIDE_MPM < bestV) { bestV = walkMin(a) - cum[j] / RIDE_MPM; bestI = j; }
+        }
       }
     }
   }
@@ -231,25 +226,28 @@ export function findTransfers(ix: TripIndex, from: Pt[], to: Pt[], radius = WALK
   for (const [line, vs] of Object.entries(ix.l)) {
     if (known && !known.has(line)) continue;
     for (const [id, seq] of Object.entries(vs)) {
-      const cum = cumulative(ix, line, id, seq);
+      let cum: number[] | null = null;
       let g = Infinity, gJ = -1;   // over alightings after the stop: walk minutes plus the ride to them
       for (let i = seq.length - 2; i >= 0; i--) {
         const b = d(dTo, to, seq[i + 1]);
-        if (b <= radius && walkMin(b) + cum[i + 1] / RIDE_MPM < g) { g = walkMin(b) + cum[i + 1] / RIDE_MPM; gJ = i + 1; }
+        if (b <= radius) {
+          cum ??= cumulative(ix, line, id, seq);
+          if (walkMin(b) + cum[i + 1] / RIDE_MPM < g) { g = walkMin(b) + cum[i + 1] / RIDE_MPM; gJ = i + 1; }
+        }
         if (gJ < 0) continue;
         const [r, c] = cell(ix.s[seq[i]][1], ix.s[seq[i]][2]);
         for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-          for (const m of at.get(`${r + dr},${c + dc}`) ?? []) {
+          for (const m of at.get(cellKey(r + dr, c + dc)) ?? []) {
             const arr = arrivals.get(m);
             if (!arr) continue;
             const x = distM(pt(m), pt(seq[i]));
             if (x > XFER_M) continue;
             for (const [line1, a] of arr) {
               if (line1 === line) continue;
-              const min = a.cost + walkMin(x) + XFER_MIN + g - cum[i] / RIDE_MPM;
+              const min = a.cost + walkMin(x) + XFER_MIN + g - cum![i] / RIDE_MPM;
               const key = `${line1}\n${line}`, had = best.get(key);
               if (!had || min < had.min)
-                best.set(key, { legs: [a.leg, leg(line, id, seq, cum, i, gJ)], walk: a.walk + d(dTo, to, seq[gJ]), xfer: x, min });
+                best.set(key, { legs: [a.leg, leg(line, id, seq, cum!, i, gJ)], walk: a.walk + d(dTo, to, seq[gJ]), xfer: x, min });
             }
           }
         }
@@ -268,16 +266,21 @@ export interface BoardAt { id: string; i: number; from: number }
 export interface Boarding { name: string; walk: number; lines: { line: string; variants: BoardAt[] }[] }
 
 export function boardings(ix: TripIndex, from: Pt[], to: Pt[], radius: number, lines: string[], max = 4): Boarding[] {
-  const near = (pts: Pt[], k: number) => nearest([ix.s[k][1], ix.s[k][2]], pts);
+  const dFrom = new Map<number, number>(), dTo = new Map<number, number>();
+  const near = (cache: Map<number, number>, pts: Pt[], k: number) => {
+    let v = cache.get(k);
+    if (v == null) cache.set(k, (v = nearest([ix.s[k][1], ix.s[k][2]], pts)));
+    return v;
+  };
   const out = new Map<string, Boarding>();
   for (const line of lines) {
     for (const [id, seq] of Object.entries(ix.l[line] ?? {})) {
       const best = new Map<string, { at: BoardAt; a: number; cost: number; stops: number }>();   // per stop name
       for (let i = 0; i < seq.length; i++) {
-        const a = near(from, seq[i]);
+        const a = near(dFrom, from, seq[i]);
         if (a > radius) continue;
         let b = Infinity, j = -1;
-        for (let k = i + 1; k < seq.length; k++) { const d = near(to, seq[k]); if (d <= radius && d < b) { b = d; j = k; } }
+        for (let k = i + 1; k < seq.length; k++) { const d = near(dTo, to, seq[k]); if (d <= radius && d < b) { b = d; j = k; } }
         if (j < 0) continue;
         const key = fold(ix.s[seq[i]][0]), had = best.get(key);
         if (!had || a + b < had.cost || (a + b === had.cost && j - i < had.stops))
@@ -356,30 +359,6 @@ export function nearestStation(data: MetroData, p: Pt): { name: string; d: numbe
   return best;
 }
 
-// Photon answers (GeoJSON, [lon, lat]): areas, streets and addresses, other places (poi). Left out: bus
-// stops (the index has them, with their lines) and municipal boundaries (the area of the name comes too). A long street comes in pieces with the same name and area:
-// the first one stands for all.
-export function parsePhoton(body: unknown): Place[] {
-  const features = (body as { features?: unknown } | null)?.features;
-  if (!Array.isArray(features)) return [];
-  const seen = new Set<string>();
-  return features.flatMap((f): Place[] => {
-    const p = f?.properties, c = f?.geometry?.coordinates;
-    if (!p || !Array.isArray(c) || p.osm_value === "bus_stop" || p.osm_key === "boundary") return [];
-    const lon = Number(c[0]), lat = Number(c[1]);
-    const label = p.name ?? (p.street ? [p.street, p.housenumber].filter(Boolean).join(" ") : null);
-    if (typeof label !== "string" || !label || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return [];
-    const kind = p.osm_key === "place" ? "area" : p.type === "street" || (p.housenumber && !p.name) ? "street" : "poi";
-    const place = [p.district ?? p.locality, p.city].filter((x): x is string => typeof x === "string" && x !== label);
-    const street = kind === "poi" && p.street ? [[p.street, p.housenumber].filter(Boolean).join(" ")] : [];
-    const hint = [...new Set([...street, ...place].filter(x => x !== label))].join(", ");
-    const key = `${label}|${hint}`;
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [{ label, ...(hint ? { hint } : {}), pts: [[lat, lon]], lines: [], kind }];
-  });
-}
-
 // One short list: areas first (what people type: "Ταύρος"), then stop places, streets, and up to three
 // other places (shops, chargers). An area with a stop place of its name within 1 km is that place: the
 // stops have the lines.
@@ -394,59 +373,3 @@ export function suggest(own: Place[], geo: Place[], max = 7): Place[] {
 // Whether a stop index (its v) is older than the line list (its gtfs_version). A line list with no
 // version (a GTFS without feed_info) cannot tell: not stale.
 export const staleIndex = (indexV: string, linesV: string) => !!linesV && indexV !== linesV;
-
-// The stop index of each city (scripts/trips.ts): Athens keeps trips.json.
-export const tripsFile = (c: CityId) => (c === "athens" ? "trips.json" : `trips-${c}.json`);
-// Photon bbox (west,south,east,north) of each city's area: Athens and Thessaloniki hand-set, a citybus.gr
-// city its tile box.
-export const GEOCODE_BOX = {
-  ...Object.fromEntries(Object.values(CITIES).map(c => [c.id, `${c.box.west},${c.box.south},${c.box.east},${c.box.north}`])),
-  athens: "23.35,37.65,24.15,38.25",
-  thessaloniki: "22.70,40.45,23.20,40.80",
-} as Record<CityId, string>;
-
-let index: Promise<TripIndex> | null = null;
-export function loadTripIndex(): Promise<TripIndex> {
-  if (index) return index;
-  const file = tripsFile(PAGE_CITY);
-  const p = fetch(`${import.meta.env.BASE_URL}${file}`).then(r => {
-    if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
-    return r.json();
-  }).then((ix: TripIndex) => {
-    // A 200 of another shape would be cached for the session and crash the stop layer: a failure.
-    if (!ix || !Array.isArray(ix.s) || !ix.l || typeof ix.l !== "object") throw new Error(`${file}: unexpected shape`);
-    return ix;
-  });
-  p.catch(() => { if (index === p) index = null; });   // the next call tries again
-  return (index = p);
-}
-
-// Areas and streets (Ταύρος has no stop of its name), from Photon (OpenStreetMap data, made for search
-// as you type; the caller waits for a pause in typing). Answers are cached; a point biases them to the
-// places near it, and a house number the map does not know falls back to its street.
-const GEOCODE_URL = import.meta.env.VITE_GEOCODE_URL || "https://photon.komoot.io/api/";
-const geocoded = new Map<string, Place[]>();
-export async function geocode(query: string, signal?: AbortSignal, near?: Pt): Promise<Place[]> {
-  // About 1 km: the point is sent as it is cached, so one answer serves the points near it.
-  const at = near?.map(x => Number(x.toFixed(2)));
-  const q = query.trim(), key = `${fold(q)}|${at ?? ""}`;
-  const hit = geocoded.get(key);
-  if (hit) return hit;
-  const ask = async (qq: string) => {
-    const u = new URL(GEOCODE_URL);
-    // The page's city only.
-    Object.entries({ q: qq, bbox: GEOCODE_BOX[PAGE_CITY], limit: "8" }).forEach(([k, v]) => u.searchParams.set(k, v));
-    if (at) {
-      u.searchParams.set("lat", String(at[0]));
-      u.searchParams.set("lon", String(at[1]));
-    }
-    const r = await fetch(u, { signal });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return parsePhoton(await r.json());
-  };
-  let found = await ask(q);
-  const num = /\s+\d+(?:\s*-\s*\d+)?(?:\s*[α-ωa-z])?$/i;   // "30", "30-32", "30Α", "30 Α"
-  if (!found.length && num.test(q)) found = await ask(q.replace(num, ""));
-  geocoded.set(key, found);
-  return found;
-}

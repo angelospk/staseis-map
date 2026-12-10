@@ -74,7 +74,7 @@ describe("cities", () => {
     expect(p.gtfsHost).toBe("citybus.gr");
     const [lng, lat] = p.center;
     expect(p.box.south < lat && lat < p.box.north && p.box.west < lng && lng < p.box.east).toBe(true);
-    expect([CITIES.athens.ns, CITIES.thessaloniki.ns]).toEqual(["oasa", "oasa"]);
+    expect([CITIES.athens.ns, CITIES.thessaloniki.ns]).toEqual(["oasa", "oseth"]);
     expect([CITIES.athens.plan, CITIES.thessaloniki.plan]).toEqual([true, true]);
     expect(CITIES.athens.agencyThe).toBe("Ο ΟΑΣΑ");
     // «του …»: whose schedule the stats compare with (web#87).

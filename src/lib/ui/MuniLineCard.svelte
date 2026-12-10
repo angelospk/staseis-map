@@ -34,7 +34,12 @@
   const sims = $derived(mc && route && app.municipal ? simulate(route, app.municipal.stops, mc.lines, now) : []);
   const byStop = $derived.by(() => {
     const m = new Map<string, typeof runs>();
-    for (const r of runs) { const k = r.at ?? ""; m.set(k, [...(m.get(k) ?? []), r]); }
+    for (const r of runs) {
+      const k = r.at ?? "";
+      let arr = m.get(k);
+      if (!arr) m.set(k, (arr = []));
+      arr.push(r);
+    }
     return [...m];
   });
   const line = $derived(mc && route ? mc.lines.find(l => l.routes.includes(route.id)) ?? null : null);

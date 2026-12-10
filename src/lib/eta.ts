@@ -36,6 +36,23 @@ export function driveSeconds(
   return sec;
 }
 
+// Cache stopOffsets per (variant, stops) so upcomingStops avoids re-running DP projection on every poll.
+const offsetCache = new WeakMap<object, WeakMap<object, { known: { id: string; i: number }[]; all: number[] }>>();
+function cachedStops(
+  variant: { shape: [number, number][]; stops: string[] },
+  stops: Record<string, { name: string; lat: number; lon: number }>,
+) {
+  let byStops = offsetCache.get(variant);
+  if (!byStops) offsetCache.set(variant, (byStops = new WeakMap()));
+  let hit = byStops.get(stops);
+  if (!hit) {
+    const known = variant.stops.map((id, i) => ({ id, i })).filter(s => stops[s.id]);
+    const all = stopOffsets(variant.shape, known.map(s => [stops[s.id].lon, stops[s.id].lat]));
+    byStops.set(stops, (hit = { known, all }));
+  }
+  return hit;
+}
+
 // The stop the vehicle is heading for and every stop after it on the variant, with its time. `useSpeed`:
 // without path_speeds, drive at the vehicle's own speed (a citybus.gr city: citybus.gr's time to the next
 // stop over the metres left); Athens and Thessaloniki keep the fallback (a parked bus there sends speed 0).
@@ -48,8 +65,7 @@ export function upcomingStops(
   if (v.next_stop_id === null) return [];
   // A stop the table does not know has no place on the shape; keep its variant index all the same. Every
   // stop is placed, the passed ones too: on a loop the stops before put the next one on its right pass.
-  const known = variant.stops.map((id, i) => ({ id, i })).filter(s => stops[s.id]);
-  const all = stopOffsets(variant.shape, known.map(s => [stops[s.id].lon, stops[s.id].lat]));
+  const { known, all } = cachedStops(variant, stops);
   const cands = projectCandidates(variant.shape, [v.lon, v.lat]);
   if (!cands.length) return [];
   // The next stop's visit (a loop can pass a stop twice): the one the vehicle is closest behind; a

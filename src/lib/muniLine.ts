@@ -40,16 +40,21 @@ export function muniCards(d: MunicipalData, tables: MuniTimetable[]): MuniCard[]
     if (j === undefined) seen.set(key, i); else join(i, j);
   };
 
+  const routeIdx = new Map<string, number>();
   routes.forEach((r, i) => {
+    routeIdx.set(r.id, i);
     if (r.ref) at(`ref|${r.municipality}|${r.ref}`, i);
   });
   tables.forEach((table, ti) => {
     table.lines.forEach((line, li) => {
-      line.routes.forEach(rid => {
-        const i = routes.findIndex(r => r.id === rid);
-        if (i >= 0) at(`line|${ti}|${li}`, i);   // every route of one line joins the others
-      });
-      const first = routes.findIndex(r => line.routes.includes(r.id));
+      let first = -1;
+      for (const rid of line.routes) {
+        const i = routeIdx.get(rid);
+        if (i !== undefined) {
+          at(`line|${ti}|${li}`, i);   // every route of one line joins the others
+          if (first < 0 || i < first) first = i;
+        }
+      }
       if (first < 0) return;
       if (line.ref) at(`tref|${ti}|${line.ref}`, first);
       if (line.group) at(`tgroup|${ti}|${line.group}`, first);
@@ -214,14 +219,23 @@ function project(g: Geom, lat: number, lon: number): number {
   return along;
 }
 
+const simGeomCache = new WeakMap<MunicipalRoute, { path: [number, number][]; g: ReturnType<typeof measure> | null; loop: boolean }>();
+
 // Where the buses the timetable implies should be now: from each departure today, at an assumed speed along
 // the path, started at the stop its service is timed at. A guess, kept only while it is still on the route.
 export function simulate(route: MunicipalRoute, stops: Record<string, MunicipalStop>, lines: MuniLine[],
   ms: number, kmh = 15): SimVehicle[] {
-  let path = stitch(route.shape);
-  if (path.length < 2) return [];
-  let g = measure(path);
-  const loop = km(path[0], path[path.length - 1]) <= 0.05;
+  let base = simGeomCache.get(route);
+  if (!base) {
+    const path = stitch(route.shape);
+    const g = path.length >= 2 ? measure(path) : null;
+    const loop = path.length >= 2 && km(path[0], path[path.length - 1]) <= 0.05;
+    base = { path, g, loop };
+    simGeomCache.set(route, base);
+  }
+  if (!base.g || base.path.length < 2) return [];
+  let path = base.path, g = base.g;
+  const loop = base.loop;
   const clock = athensClock(ms);
   const now = clock.minutes + ((ms / 1000) % 60) / 60;
   // The route's stops are in the order the bus serves them: the path runs their way (OSM may draw it backwards).
@@ -280,7 +294,11 @@ export function stopRows(stopId: string, d: MunicipalData, cards: MuniCard[], cl
     const base = { card: c.id, ref: c.ref, dir: i as 0 | 1, to: routeLabel(r, c.lines), timetable: !!c.table };
     // Grouped by terminus over the whole day, so one with no more runs keeps its own (empty) row.
     const byAt = new Map<string | null, TodayRun[]>();
-    for (const run of todayRuns(c.lines, r.id, clock)) byAt.set(run.at, [...(byAt.get(run.at) ?? []), run]);
+    for (const run of todayRuns(c.lines, r.id, clock)) {
+      let list = byAt.get(run.at);
+      if (!list) byAt.set(run.at, (list = []));
+      list.push(run);
+    }
     if (!byAt.size) out.push({ ...base, at: null, approx: false, times: [] });
     for (const [at, runs] of byAt) {
       const next = runs.filter(x => !x.past);

@@ -6,6 +6,24 @@ import { readdirSync, readFileSync } from "node:fs";
 import pkg from "./package.json" with { type: "json" };
 import { parseTimetable } from "./src/lib/muniTimes";
 
+// Strip unused MapLibre control SVG icon data-URIs (geolocate, compass, fullscreen, shrink, globe,
+// terrain, logo, attrib-button — ~55 KB of inline SVGs) while keeping valid CSS and zoom-in/out intact.
+const UNUSED_ML_SEL = /\.maplibregl-ctrl-(?:geolocate|compass|fullscreen|shrink|globe|terrain|logo|attrib-button)\b/;
+function trimMaplibreCss(): Plugin {
+  return {
+    name: "trim-maplibre-css",
+    transform(code, id) {
+      if (!id.endsWith("maplibre-gl/dist/maplibre-gl.css")) return null;
+      // Match simple CSS declaration blocks (no nested braces) and strip data:image/svg+xml inside unused selectors.
+      const trimmed = code.replace(/([^{}@]+)\{([^{}]+)\}/g, (full, sel: string, body: string) => {
+        if (!UNUSED_ML_SEL.test(sel) || !body.includes("data:image/svg+xml")) return full;
+        return `${sel}{${body.replace(/url\((?:"data:image\/svg\+xml[^"]*"|'data:image\/svg\+xml[^']*'|data:image\/svg\+xml[^)]*)\)/g, "none")}}`;
+      });
+      return { code: trimmed, map: null };
+    },
+  };
+}
+
 // The version shown in the ⓘ sheet: package version, build day (Athens) and commit.
 const commit = () => {
   if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
@@ -50,12 +68,26 @@ function municipalTimes(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [svelte(), maplibreWorker(), municipalTimes()],
+  plugins: [svelte(), maplibreWorker(), trimMaplibreCss(), municipalTimes()],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_BUILT__: JSON.stringify(built),
     __APP_COMMIT__: JSON.stringify(commit()),
   },
-  build: { chunkSizeWarningLimit: 700 },
+  build: {
+    chunkSizeWarningLimit: 700,
+    rolldownOptions: {
+      output: {
+        // Keep maplibre-gl and maplibre-gl-shared in separate vendor chunks so app edits never bust
+        // MapLibre's cache AND the Web Worker only imports maplibre-gl-shared (no window dependency).
+        codeSplitting: {
+          groups: [
+            { name: "maplibre-gl-shared", test: /node_modules\/maplibre-gl\/dist\/maplibre-gl-shared\.mjs/ },
+            { name: "maplibre-gl", test: /node_modules\/maplibre-gl\/dist\/maplibre-gl\.mjs/ },
+          ],
+        },
+      },
+    },
+  },
   test: { include: ["tests/**/*.test.ts"], environment: "node" },
 });

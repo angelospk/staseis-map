@@ -2,6 +2,7 @@
 
 import { distanceM } from "./glide";
 import { fold } from "./search";
+import { linesAt } from "./stops";
 import type { TripIndex } from "./trip";
 
 // One group of nearby stops: stops of one name close together, the metres to the nearest of them, and
@@ -15,10 +16,9 @@ const between = (a: [number, number], b: [number, number]) => distanceM([a[1], a
 
 // The lines with a variant that stops at one of the given stops, once each, in Greek numeric order.
 function linesOf(ix: TripIndex, idx: number[]): string[] {
-  const set = new Set(idx), out: string[] = [];
-  for (const [line, vs] of Object.entries(ix.l))
-    if (Object.values(vs).some(seq => seq.some(k => set.has(k)))) out.push(line);
-  return out.sort(byLine);
+  const seen = new Set<string>();
+  for (const k of idx) for (const { line } of linesAt(ix, k)) seen.add(line);
+  return [...seen].sort(byLine);
 }
 
 // The stops within radiusM of `at` ([lat, lon]), nearest first: a stop joins a group when its name
@@ -26,22 +26,33 @@ function linesOf(ix: TripIndex, idx: number[]): string[] {
 // without a GTFS id are left out (their card cannot open). The lines are found after the cut to max.
 export function nearbyGroups(ix: TripIndex, at: [number, number], o: { radiusM?: number; max?: number; mergeM?: number } = {}): NearGroup[] {
   const radiusM = o.radiusM ?? 1000, max = o.max ?? 5, mergeM = o.mergeM ?? 150;
+  const dLat = radiusM / 110_574 + 1e-5;
+  const dLon = radiusM / (111_320 * Math.max(0.1, Math.cos((at[0] * Math.PI) / 180))) + 1e-5;
   const near: { k: number; id: string; d: number }[] = [];
-  ix.s.forEach((x, k) => {
+  for (let k = 0; k < ix.s.length; k++) {
+    const x = ix.s[k];
     const id = x[3];
-    if (!id) return;
+    if (!id) continue;
+    if (Math.abs(x[1] - at[0]) > dLat || Math.abs(x[2] - at[1]) > dLon) continue;
     const d = between(at, [x[1], x[2]]);
     if (d <= radiusM) near.push({ k, id, d });
-  });
+  }
   near.sort((a, b) => a.d - b.d || a.k - b.k);
 
   // The group's first stop, not its last one: a chain of stops cannot stretch a group across a district.
-  const found: { key: string; seed: [number, number]; g: NearGroup }[] = [];
+  type Entry = { key: string; seed: [number, number]; g: NearGroup };
+  const found: Entry[] = [];
+  const byKey = new Map<string, Entry[]>();
   for (const { k, id, d } of near) {
     const [name, lat, lon] = ix.s[k];
     const key = fold(name);
-    let hit = found.find(x => x.key === key && between(x.seed, [lat, lon]) <= mergeM);
-    if (!hit) found.push((hit = { key, seed: [lat, lon], g: { name, ids: [], idx: [], m: Math.round(d), lines: [] } }));
+    let list = byKey.get(key);
+    let hit = list?.find(x => between(x.seed, [lat, lon]) <= mergeM);
+    if (!hit) {
+      hit = { key, seed: [lat, lon], g: { name, ids: [], idx: [], m: Math.round(d), lines: [] } };
+      found.push(hit);
+      if (list) list.push(hit); else byKey.set(key, [hit]);
+    }
     hit.g.ids.push(id);
     hit.g.idx.push(k);
   }
@@ -93,18 +104,25 @@ export function distText(m: number): string {
 const foldWord = (w: string) => w.toLocaleLowerCase("el").normalize("NFD").replace(/\p{Mn}/gu, "").replace(/ς/g, "σ");
 let accents: Map<string, string> | null = null;
 let accentsLoad: Promise<void> | null = null;
+const titleCache = new Map<string, string>();
 export const loadAccents = () =>
   (accentsLoad ??= import("./accents.json").then(
-    m => { accents = new Map((m.default as string[]).map(a => [foldWord(a), a])); },
+    m => { accents = new Map((m.default as string[]).map(a => [foldWord(a), a])); titleCache.clear(); },
     () => { accentsLoad = null; },   // the next call tries again; names show without accents meanwhile
   ));
 const ACRONYMS = new Set(["ΙΚΑ", "ΟΤΕ", "ΗΣΑΠ", "ΔΕΗ", "ΕΥΔΑΠ", "ΚΑΠΗ", "ΟΑΕΔ", "ΤΥΠΕΤ", "ΕΚΑΒ", "ΚΑΤ", "ΚΤΕΛ", "ΟΑΚΑ", "ΤΕΙ", "ΕΛΤΑ", "ΟΣΕ", "ΣΕΦ", "ΟΑΣΑ", "ΕΡΤ", "ΕΟΤ"]);
-export const titleCase = (s: string) =>
-  s.replace(/\p{L}+/gu, w => {
+export const titleCase = (s: string) => {
+  const hit = titleCache.get(s);
+  if (hit !== undefined) return hit;
+  const out = s.replace(/\p{L}+/gu, w => {
     if (w.length < 2 || w !== w.toLocaleUpperCase("el") || ACRONYMS.has(w)) return w;
     const low = w.toLocaleLowerCase("el"), a = /\p{Mn}/u.test(w.normalize("NFD")) ? low : accents?.get(foldWord(w)) ?? low;
     return a[0].toUpperCase() + a.slice(1);   // not the Greek locale's upper case: it drops the accent («Ά» → «Α»)
   });
+  if (titleCache.size > 16_000) titleCache.clear();
+  titleCache.set(s, out);
+  return out;
+};
 
 // Minutes on foot for a straight-line distance, at 80 m a minute: an estimate, at least 1.
 export const walkMin = (m: number) => Math.max(1, Math.ceil(m / 80));

@@ -7,7 +7,7 @@
   import { alertLinesAt, arrivalGroups, scheduleRows, timeText, usualRows, type StopBoard } from "../stops";
   import { busStopCard } from "../legacy";
   import { lineArrivals, lineStopFor, walkDirectionsUrl } from "../lineStop";
-  import { distM } from "../trip";
+  import { distM } from "../geo";
   import { titleCase, walkMin } from "../nearby";
   import type { AppState } from "../state.svelte";
   import type { FetchResult } from "../poller";

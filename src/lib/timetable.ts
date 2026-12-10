@@ -34,13 +34,28 @@ export function matchDirection(dirs: ScheduleDirection[], variantHeadsign: strin
   return exact ?? (part.length === 1 ? part[0] : dirs.length === 1 ? dirs[0] : null);
 }
 
+const ATHENS_CLOCK_FMT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Athens", year: "numeric", month: "2-digit",
+  day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+let clockBucket = -1, clockY = 0, clockMo = 0, clockD = 0, clockH = 0, clockMin = 0;
+
 // Minutes since Athens midnight of `day` (the timetable's YYYY-MM-DD): past midnight a timetable of the
 // day before counts on, as "24:10" does, until it is asked again.
 export function athensClock(ms: number, day: string): number {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", year: "numeric", month: "2-digit",
-    day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(ms).map(x => [x.type, x.value]));
-  const days = Math.round((Date.UTC(+p.year, +p.month - 1, +p.day) - Date.parse(day + "T00:00:00Z")) / 86_400_000);
-  return (Number.isFinite(days) ? days : 0) * 1440 + +p.hour * 60 + +p.minute;
+  const b = Math.floor(ms / 60_000);
+  if (b !== clockBucket) {
+    for (const x of ATHENS_CLOCK_FMT.formatToParts(ms)) {
+      if (x.type === "year") clockY = +x.value;
+      else if (x.type === "month") clockMo = +x.value;
+      else if (x.type === "day") clockD = +x.value;
+      else if (x.type === "hour") clockH = +x.value;
+      else if (x.type === "minute") clockMin = +x.value;
+    }
+    clockBucket = b;
+  }
+  const days = Math.round((Date.UTC(clockY, clockMo - 1, clockD) - Date.parse(day + "T00:00:00Z")) / 86_400_000);
+  return (Number.isFinite(days) ? days : 0) * 1440 + clockH * 60 + clockMin;
 }
 
 export type RunState = "gone" | "missed" | "next" | "later";

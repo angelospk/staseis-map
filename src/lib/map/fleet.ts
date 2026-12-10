@@ -29,6 +29,7 @@ export interface FleetEntry {
   track: Track | null;        // detailed lines only (predict.ts)
   route: RouteGeom | null;
   guess: boolean;             // the shown motion drives on along a path or route (else it stands at the fix)
+  headingCache?: { at: number; val: number | null };
 }
 
 export const GAP_M = 25;   // a guess stays this far behind the vehicle ahead on its line
@@ -79,8 +80,8 @@ function alongPlan(shown: LngLat, r: RouteGeom, s0: number, v: CityVehicle | Veh
 // Along the backend `path` and its continuation `path_beyond` (rev 4; it starts at path's end, or
 // at the vehicle when path is null) when there is one: its typical step speeds (`path_speeds`, rev 6)
 // when given, else without a speed slowly; else straight to the fix.
-function ahead(shown: LngLat, v: CityVehicle | Vehicle, pos: LngLat, nowSec: number, r: RouteGeom | null = null) {
-  const s0 = r && v.along_m != null ? alongS(r, v.along_m, pos) : null;
+function ahead(shown: LngLat, v: CityVehicle | Vehicle, pos: LngLat, nowSec: number, r: RouteGeom | null = null, preS0?: number | null) {
+  const s0 = preS0 !== undefined ? preS0 : (r && v.along_m != null ? alongS(r, v.along_m, pos) : null);
   if (r && s0 != null) return alongPlan(shown, r, s0, v, nowSec);
   const geom = v.path && v.path_beyond ? [...v.path, ...v.path_beyond.slice(1)] : v.path ?? v.path_beyond;
   return geom
@@ -90,6 +91,12 @@ function ahead(shown: LngLat, v: CityVehicle | Vehicle, pos: LngLat, nowSec: num
 
 export class Fleet {
   entries = new Map<string, FleetEntry>();
+  private detailed = new Set<FleetEntry>();
+
+  private syncDetailed(e: FleetEntry) {
+    if (e.track && !e.track.alts && e.route) this.detailed.add(e);
+    else { e.mover.cap = null; this.detailed.delete(e); }
+  }
 
   // The city snapshot. Lines in `owned` are driven by their own data (and keep their vehicles).
   // routeOf: the loaded variant shapes, for vehicles with along_m (rev 20).
@@ -100,9 +107,11 @@ export class Fleet {
       const k = `${v.line}/${v.id}`;
       seen.add(k);
       const old = this.entries.get(k);
-      if (old) old.track = old.route = null;   // a closed detailed line: its order no longer applies
+      if (old) { old.track = old.route = null; this.detailed.delete(old); old.mover.cap = null; }   // a closed detailed line: its order no longer applies
+      const pos: LngLat = [v.lon, v.lat];
       const r = v.along_m != null ? routeOf?.(v.line, v.variant) ?? null : null;
-      const onShape = !!r && alongS(r, v.along_m!, [v.lon, v.lat]) != null;
+      const s0 = r && v.along_m != null ? alongS(r, v.along_m, pos) : null;
+      const onShape = s0 != null;
       const moves = hasPath(v) || onShape;
       const late = !!old && !old.guess && moves && old.at === v.position_at;
       // The shape came in after this fix (its line file loaded): take it now, not at the next fix.
@@ -110,10 +119,9 @@ export class Fleet {
       const promote = !!old && onShape && old.at === v.position_at && !!plan && plan.geom !== r!.geom && plan.base?.geom !== r!.geom;
       const e = this.fix(k, v.line, v.id, v, nowSec, late || promote);
       if (!e) continue;
-      const pos: LngLat = [v.lon, v.lat];
-      this.apply(e, bridge(e.mover, ahead(e.mover.pos, v, pos, nowSec, r)), nowSec, moves, late);
+      this.apply(e, bridge(e.mover, ahead(e.mover.pos, v, pos, nowSec, r, s0)), nowSec, moves, late);
     }
-    for (const [k, e] of this.entries) if (!owned.has(e.line) && !seen.has(k)) this.entries.delete(k);
+    for (const [k, e] of this.entries) if (!owned.has(e.line) && !seen.has(k)) { this.entries.delete(k); this.detailed.delete(e); }
   }
 
   // A detailed line's data. Its vehicles not in it are dropped.
@@ -135,6 +143,7 @@ export class Fleet {
         : null;
       const keepRoute = e.route === route && !!before && before.key === e.track?.key;
       e.route = e.track ? route : null;
+      this.syncDetailed(e);
       // The fix already shown (by the city layer, or this same data again): keep the motion as it
       // is, with any running handoff (no restart on click, no reset of a fading offset).
       if (sameFix && e.mover.plan && (e.guess || !(e.track || hasPath(v))) && (!e.track || e.track === before)) continue;
@@ -152,15 +161,19 @@ export class Fleet {
         e.guess = true;
       } else this.apply(e, bridge(e.mover, ahead(e.mover.pos, v, pos, nowSec)), nowSec, hasPath(v), !!sameFix);
     }
-    for (const [k, e] of this.entries) if (e.line === line && !seen.has(k)) this.entries.delete(k);
+    for (const [k, e] of this.entries) if (e.line === line && !seen.has(k)) { this.entries.delete(k); this.detailed.delete(e); }
   }
 
   // Detailed lines: a vehicle whose last fix is behind another's on the same route does not pass it
   // on a guess (the fixes decide the order); it stays GAP_M behind the other's guess, and behind
   // where the other is shown. Tracks not resolved on the route take no part. Call before each step.
   spacing(nowSec: number) {
+    if (this.detailed.size < 2) {
+      for (const e of this.detailed) e.mover.cap = null;
+      return;
+    }
     const groups = new Map<RouteGeom, FleetEntry[]>();
-    for (const e of this.entries.values()) {
+    for (const e of this.detailed) {
       e.mover.cap = null;
       if (e.track && !e.track.alts && e.route) {
         const g = groups.get(e.route);

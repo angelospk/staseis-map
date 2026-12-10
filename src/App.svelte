@@ -1,18 +1,9 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type Component } from "svelte";
   import { AppState } from "./lib/state.svelte";
+  import { isBusId } from "./lib/busNs";
   import MapView from "./lib/map/MapView.svelte";
   import Panel from "./lib/ui/Panel.svelte";
-  import StopCard from "./lib/ui/StopCard.svelte";
-  import VehicleCard from "./lib/ui/VehicleCard.svelte";
-  import LineCard from "./lib/ui/LineCard.svelte";
-  import MuniLineCard from "./lib/ui/MuniLineCard.svelte";
-  import MuniStopCard from "./lib/ui/MuniStopCard.svelte";
-  import RailStopCard from "./lib/ui/RailStopCard.svelte";
-  import FavsPanel from "./lib/ui/FavsPanel.svelte";
-  import NearbyPanel from "./lib/ui/NearbyPanel.svelte";
-  import SearchModal from "./lib/ui/SearchModal.svelte";
-  import MuniReport from "./lib/ui/MuniReport.svelte";
   import { applyTheme } from "./lib/theme";
 
   const app = new AppState();
@@ -24,17 +15,49 @@
     untrack(() => app.applyFavOnly());
   });
   if (import.meta.env.DEV) Object.assign(window, { __app: app });
+
+  type AppComp = Component<{ app: AppState }>;
+  // Lazy-loaded on-demand cards & modals: each chunk downloads on first open and stays cached in memory.
+  let StopCard = $state.raw<AppComp | null>(null);
+  let VehicleCard = $state.raw<AppComp | null>(null);
+  let LineCard = $state.raw<AppComp | null>(null);
+  let MuniLineCard = $state.raw<AppComp | null>(null);
+  let MuniStopCard = $state.raw<AppComp | null>(null);
+  let RailStopCard = $state.raw<AppComp | null>(null);
+  let FavsPanel = $state.raw<AppComp | null>(null);
+  let NearbyPanel = $state.raw<AppComp | null>(null);
+  let SearchModal = $state.raw<AppComp | null>(null);
+  let MuniReport = $state.raw<AppComp | null>(null);
+
+  const top = $derived(app.stack.at(-1));
+  const wantStop = $derived(app.busStop != null || (top?.kind === "stop" && isBusId(top.id)));
+  const wantVehicle = $derived(top?.kind === "vehicle");
+  const wantLine = $derived(top?.kind === "line" && !top.id.startsWith("muni:"));
+  const wantMuniLine = $derived(top?.kind === "line" && top.id.startsWith("muni:"));
+  const wantMuniStop = $derived(top?.kind === "stop" && top.id.startsWith("muni:"));
+  const wantRailStop = $derived(top?.kind === "stop" && (top.id.startsWith("stasy:") || top.id.startsWith("proastiakos:")));
+
+  $effect(() => { if (wantStop && !StopCard) void import("./lib/ui/StopCard.svelte").then(m => (StopCard = m.default)); });
+  $effect(() => { if (wantVehicle && !VehicleCard) void import("./lib/ui/VehicleCard.svelte").then(m => (VehicleCard = m.default)); });
+  $effect(() => { if (wantLine && !LineCard) void import("./lib/ui/LineCard.svelte").then(m => (LineCard = m.default)); });
+  $effect(() => { if (wantMuniLine && !MuniLineCard) void import("./lib/ui/MuniLineCard.svelte").then(m => (MuniLineCard = m.default)); });
+  $effect(() => { if (wantMuniStop && !MuniStopCard) void import("./lib/ui/MuniStopCard.svelte").then(m => (MuniStopCard = m.default)); });
+  $effect(() => { if (wantRailStop && !RailStopCard) void import("./lib/ui/RailStopCard.svelte").then(m => (RailStopCard = m.default)); });
+  $effect(() => { if (app.favsOpen && !FavsPanel) void import("./lib/ui/FavsPanel.svelte").then(m => (FavsPanel = m.default)); });
+  $effect(() => { if (app.nearShown && !NearbyPanel) void import("./lib/ui/NearbyPanel.svelte").then(m => (NearbyPanel = m.default)); });
+  $effect(() => { if (app.finder && !SearchModal) void import("./lib/ui/SearchModal.svelte").then(m => (SearchModal = m.default)); });
+  $effect(() => { if (app.muniReport && !MuniReport) void import("./lib/ui/MuniReport.svelte").then(m => (MuniReport = m.default)); });
 </script>
 
 <MapView {app} />
 <Panel {app} />
-<StopCard {app} />
-<VehicleCard {app} />
-<LineCard {app} />
-<MuniLineCard {app} />
-<MuniStopCard {app} />
-<RailStopCard {app} />
-<FavsPanel {app} />
-<NearbyPanel {app} />
-<SearchModal {app} />
-{#if app.muniTimes.length}<MuniReport {app} />{/if}
+{#if StopCard}<StopCard {app} />{/if}
+{#if VehicleCard}<VehicleCard {app} />{/if}
+{#if LineCard}<LineCard {app} />{/if}
+{#if MuniLineCard}<MuniLineCard {app} />{/if}
+{#if MuniStopCard}<MuniStopCard {app} />{/if}
+{#if RailStopCard}<RailStopCard {app} />{/if}
+{#if FavsPanel}<FavsPanel {app} />{/if}
+{#if NearbyPanel}<NearbyPanel {app} />{/if}
+{#if SearchModal}<SearchModal {app} />{/if}
+{#if MuniReport}<MuniReport {app} />{/if}

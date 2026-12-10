@@ -42,28 +42,35 @@
     const stops = untrack(() => app.favs.stops.map(s => s.id)), lines = untrack(() => app.favs.lines.map(l => l.id));
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const jobs: (() => Promise<void>)[] = [
-      ...stops.map(id => async () => {
-        const r = await fetchV2Stop(id);
-        if (ac.signal.aborted) return;
-        const b = r.body as (Partial<Board> & { stop?: V2Stop }) | null;
-        if (r.status === 200 && b?.stop) boards = { ...boards, [id]: { stop: b.stop, lines: b.lines ?? [], arrivals: b.arrivals ?? [] } };
-        setFailed("s:" + id, !(r.status === 200 && b?.stop));
-      }),
-      ...lines.map(id => async () => {
-        const r = await fetchV2LineVehicles(id);
-        if (ac.signal.aborted) return;
-        const ok = r.status === 200 && !!r.body;
-        if (ok) vehicles = { ...vehicles, [id]: (r.body as { vehicles?: V2Vehicle[] }).vehicles ?? [] };
-        setFailed("l:" + id, !ok);
-      }),
-    ];
-    // One queue for both: at most PARALLEL requests in flight, and none sent after the panel closed.
     const load = async () => {
       if (document.visibilityState !== "hidden") {
+        const nextBoards: Record<string, Board> = {};
+        const nextVehicles: Record<string, V2Vehicle[]> = {};
+        const nextFailed: Record<string, boolean> = {};
         let next = 0;
-        const worker = async () => { while (next < jobs.length && !ac.signal.aborted && document.visibilityState !== "hidden") await jobs[next++](); };
-        await Promise.all(Array.from({ length: Math.min(PARALLEL, jobs.length) }, worker));
+        const batchJobs: (() => Promise<void>)[] = [
+          ...stops.map(id => async () => {
+            const r = await fetchV2Stop(id);
+            if (ac.signal.aborted) return;
+            const b = r.body as (Partial<Board> & { stop?: V2Stop }) | null;
+            if (r.status === 200 && b?.stop) nextBoards[id] = { stop: b.stop, lines: b.lines ?? [], arrivals: b.arrivals ?? [] };
+            nextFailed["s:" + id] = !(r.status === 200 && b?.stop);
+          }),
+          ...lines.map(id => async () => {
+            const r = await fetchV2LineVehicles(id);
+            if (ac.signal.aborted) return;
+            const ok = r.status === 200 && !!r.body;
+            if (ok) nextVehicles[id] = (r.body as { vehicles?: V2Vehicle[] }).vehicles ?? [];
+            nextFailed["l:" + id] = !ok;
+          }),
+        ];
+        const worker = async () => { while (next < batchJobs.length && !ac.signal.aborted && document.visibilityState !== "hidden") await batchJobs[next++](); };
+        await Promise.all(Array.from({ length: Math.min(PARALLEL, batchJobs.length) }, worker));
+        if (!ac.signal.aborted) {
+          if (Object.keys(nextBoards).length) boards = { ...boards, ...nextBoards };
+          if (Object.keys(nextVehicles).length) vehicles = { ...vehicles, ...nextVehicles };
+          for (const [k, v] of Object.entries(nextFailed)) setFailed(k, v);
+        }
       }
       if (!ac.signal.aborted) timer = setTimeout(load, POLL_MS);
     };
@@ -82,13 +89,19 @@
   }
   const label = (id: string) => app.favs.lines.find(l => l.id === id)?.label ?? native(id);
 
-  const rowsOf = (s: FavStop): StopRow[] => {
-    const b = boards[s.id];
-    return b ? stopRows(b.arrivals, app.serverNow / 1000) : [];
-  };
+  const rowsByStop = $derived.by(() => {
+    const nowS = app.serverTick / 1000;
+    const m: Record<string, StopRow[]> = {};
+    for (const s of app.favs.stops) {
+      const b = boards[s.id];
+      m[s.id] = b ? stopRows(b.arrivals, nowS) : [];
+    }
+    return m;
+  });
+  const rowsOf = (s: FavStop): StopRow[] => rowsByStop[s.id] ?? [];
 
   // The first arrival time on screen (etaPing.ts): a row under a starred stop.
-  $effect(() => { if (open && app.favs.stops.some(s => rowsOf(s).length)) firstEta("fav"); });
+  $effect(() => { if (open && app.favs.stops.some(s => (rowsByStop[s.id]?.length ?? 0) > 0)) firstEta("fav"); });
 
   function openRow(r: StopRow) {
     if (r.vehicle && isBusId(r.line)) app.push(busVehicleCard(native(r.line), native(r.vehicle)));
@@ -153,7 +166,7 @@
         {@const vs = vehicles[l.id]}
         <button type="button" class="row" onclick={() => app.push({ kind: "line", id: l.id, title: label(l.id) })}>
           <span class="pill" style:--c={bd.bg} style:--t={bd.fg}>{label(l.id)}</span>
-          {#if forLine(app.disruptions, l.id, app.serverNow).length}<span class="warn" role="img" aria-label="Ανακοίνωση για τη γραμμή"
+          {#if forLine(app.disruptions, l.id, app.serverMinute).length}<span class="warn" role="img" aria-label="Ανακοίνωση για τη γραμμή"
             title="Ανακοίνωση για τη γραμμή: δες την κάρτα της">⚠</span>{/if}
           <span class="head muted">{vs ? lineSummary(vs) + (failed["l:" + l.id] ? " · παλιά δεδομένα" : "") : failed["l:" + l.id] ? "Δεν φόρτωσε. Δοκιμάζω ξανά." : "Φόρτωση…"}</span>
           <span aria-hidden="true" class="chev">›</span>

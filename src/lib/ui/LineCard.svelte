@@ -145,7 +145,7 @@
   let showTimes = $state(false);
   const color = $derived(isBus ? app.lineColor(nativeLine) : { bg: detail?.line.color ?? "#3b5bdb", fg: detail?.line.text_color ?? "#ffffff" });
   const starred = $derived(!!card && app.isFavLine(card.id));
-  const disruptions = $derived(card ? forLine(app.disruptions, card.id, app.serverNow) : []);
+  const disruptions = $derived(card ? forLine(app.disruptions, card.id, app.serverMinute) : []);
 
   function open(v: V2Vehicle) {
     if (isBus) {
@@ -228,7 +228,7 @@
           Δρομολόγια σήμερα <svg viewBox="0 0 12 8" width="9" height="6" aria-hidden="true" class={{ up: showTimes }}><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </button>
         {#if showTimes}
-          <div id="card-times"><Timetable line={nativeLine} headsign={dirHeadsign} now={app.serverNow} /></div>
+          <div id="card-times"><Timetable line={nativeLine} headsign={dirHeadsign} now={app.serverMinute} /></div>
         {/if}
       {:else}
         <p class="muted">Το πρόγραμμα της ημέρας έρχεται σύντομα.</p>

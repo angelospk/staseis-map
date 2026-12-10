@@ -11,11 +11,20 @@ export interface Disruption {
 const NO_DATES_S = 3 * 86_400;   // an alert with no dates shows this long after it was published (contract)
 
 const day = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Athens", year: "numeric", month: "2-digit", day: "2-digit" });
+let dayBucket = -1, dayVal = "";
 // The calendar day in Athens, YYYY-MM-DD: the dates of an alert are Athens days. Built from the parts: the
 // shape of format() is not fixed.
 export function athensDay(ms: number): string {
-  const p = Object.fromEntries(day.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
-  return `${p.year}-${p.month}-${p.day}`;
+  const b = Math.floor(ms / 60_000);
+  if (b === dayBucket) return dayVal;
+  let y = "", m = "", d = "";
+  for (const x of day.formatToParts(new Date(ms))) {
+    if (x.type === "year") y = x.value;
+    else if (x.type === "month") m = x.value;
+    else if (x.type === "day") d = x.value;
+  }
+  dayBucket = b;
+  return (dayVal = `${y}-${m}-${d}`);
 }
 
 const isDay = (v: unknown): v is string | null => v === null || (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v));
