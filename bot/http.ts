@@ -1,6 +1,7 @@
 // The page's push API over HTTP (bot/main.ts serves it on 127.0.0.1, behind the Cloudflare tunnel):
-// GET /key, and the bot's web() for /alerts. Only the map's origin may change alerts; small JSON bodies;
-// a few new alerts per IP (Cloudflare's CF-Connecting-IP) in 10 minutes.
+// GET /key, and the bot's web() for /alerts. A browser's request (it has an Origin) must come from the map;
+// one without an Origin (the iPhone app, web#82) may only start an APNs alert ({apns}) or stop an alert by its
+// id. Small JSON bodies; a few new alerts per IP (Cloudflare's CF-Connecting-IP) in 10 minutes.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -27,7 +28,8 @@ export function pushApi(bot: { web: Web }, o: ApiOpts, after: () => void = () =>
       return send(204, undefined, { "access-control-allow-methods": "GET, POST, DELETE", "access-control-allow-headers": "content-type", "access-control-max-age": "86400" });
     if (req.method === "GET" && path === "/key") return send(200, { key: o.key });
     if (req.method !== "POST" && req.method !== "DELETE") return send(405, { error: "method" });
-    if (!allowed) return send(403, { error: "origin" });
+    // No Origin: not a browser's page. A web push subscription still needs the map's own (below, once parsed).
+    if (origin ? !allowed : req.method === "DELETE" && !/^\/alerts\/[^/]+$/.test(path)) return send(403, { error: "origin" });
     if (req.method === "POST") {
       const ip = String(req.headers["cf-connecting-ip"] ?? req.socket.remoteAddress ?? "");
       const now = Date.now(), recent = (posts.get(ip) ?? []).filter(t => now - t < rateMs);
@@ -45,6 +47,7 @@ export function pushApi(bot: { web: Web }, o: ApiOpts, after: () => void = () =>
       if (size > maxBody) return;
       let body: unknown = null;
       try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : null; } catch { return send(400, { error: "json" }); }
+      if (!origin && req.method === "POST" && (body as { apns?: unknown } | null)?.apns === undefined) return send(403, { error: "origin" });
       bot.web({ method: req.method!, path, body }).then(r => { send(r.status, r.body); after(); },
         e => { console.error("web:", (e as Error).message); send(500, { error: "server" }); });
     });

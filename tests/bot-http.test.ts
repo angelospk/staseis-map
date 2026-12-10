@@ -56,6 +56,31 @@ describe("push HTTP API", () => {
     expect((await post("{}", { ...h, "cf-connecting-ip": "8.8.8.8" })).status).toBe(201);
   });
 
+  it("lets the iPhone app (no Origin) start an APNs alert and stop one, nothing else", async () => {
+    calls = [];
+    const apns = { token: "a1".repeat(32), env: "prod" };
+    const ok = await post(JSON.stringify({ p: "1abc", apns }), { "cf-connecting-ip": "5.5.5.5" });
+    expect(ok.status).toBe(201);
+    expect(ok.headers.get("access-control-allow-origin")).toBeNull();
+    expect(calls).toEqual([{ method: "POST", path: "/alerts", body: { p: "1abc", apns } }]);
+    expect(await (await post(JSON.stringify({ p: "1abc", sub: {} }), { "cf-connecting-ip": "5.5.5.5" })).json()).toEqual({ error: "origin" });
+    expect((await post(JSON.stringify({ p: "1abc", sub: {} }), { "cf-connecting-ip": "5.5.5.6" })).status).toBe(403);
+    expect((await post(JSON.stringify({ p: "1abc", apns }), { origin: "https://evil.example", "cf-connecting-ip": "5.5.5.7" })).status).toBe(403);
+    expect((await post(JSON.stringify(null), { "cf-connecting-ip": "5.5.5.8" })).status).toBe(403);
+    expect(calls).toHaveLength(1);
+    expect((await fetch(`${base}/alerts/abc`, { method: "DELETE" })).status).toBe(201);
+    expect(calls.at(-1)).toEqual({ method: "DELETE", path: "/alerts/abc", body: null });
+    expect((await fetch(`${base}/other`, { method: "DELETE" })).status).toBe(403);
+    expect((await fetch(`${base}/alerts`, { method: "DELETE" })).status).toBe(403);
+  });
+
+  it("limits the app's alerts per IP as the page's", async () => {
+    const body = JSON.stringify({ p: "1abc", apns: { token: "a1".repeat(32), env: "prod" } });
+    const codes = [];
+    for (let k = 0; k < 4; k++) codes.push((await post(body, { "cf-connecting-ip": "6.6.6.6" })).status);
+    expect(codes).toEqual([201, 201, 201, 429]);
+  });
+
   it("refuses other methods", async () => {
     expect((await fetch(`${base}/alerts`, { method: "PUT", headers: { origin: ORIGIN } })).status).toBe(405);
   });
