@@ -1,7 +1,9 @@
-name: Thessaloniki stop index
+name: Stop indexes
 
-# Daily: rebuild public/trips-thessaloniki.json (scripts/trips.ts) from the Thessaloniki instance, which
-# loads each new OSETH GTFS slice (every 2 to 3 weeks). Only the instance is read, never OASTH/OSETH.
+# Daily: rebuild the stop indexes (scripts/trips.ts) from each city's instance: public/trips.json (Athens, with
+# its stop corrections) and public/trips-thessaloniki.json (each new OSETH slice, every 2 to 3 weeks). Only the
+# instances are read, never OASA/OASTH/OSETH. The push server (bot) refuses new stop alerts while the index
+# version differs from the instance's GTFS version (staseis-map#89), so a stale index stops every alert.
 # A changed file is committed to main and deployed: a push by GITHUB_TOKEN starts no workflow, so the
 # deploy is dispatched.
 on:
@@ -26,6 +28,7 @@ jobs:
           ref: main # a run dispatched on another branch must not push that branch's commits to main
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      - run: bun scripts/trips.ts # Athens: public/trips.json
       - run: bun scripts/trips.ts
         env:
           VITE_STATIC_BASE: https://transit-thess.haroldpoi.dev/static/v1
@@ -34,12 +37,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- public/trips-thessaloniki.json; then echo "no change"; exit 0; fi
-          v=$(jq -r .v public/trips-thessaloniki.json)
+          if git diff --quiet -- public/trips.json public/trips-thessaloniki.json; then echo "no change"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/trips-thessaloniki.json
-          git commit -m "Thessaloniki stop index: GTFS $v"
+          git add public/trips.json public/trips-thessaloniki.json
+          git commit -m "Stop indexes: Athens GTFS $(jq -r .v public/trips.json), Thessaloniki GTFS $(jq -r .v public/trips-thessaloniki.json)"
           git pull --rebase origin main
           git push origin HEAD:main
           gh workflow run deploy.yml --ref main

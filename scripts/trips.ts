@@ -7,7 +7,7 @@
 //
 // The index carries the GTFS version (v) of the line list; a city whose GTFS has no feed_info (Thessaloniki's
 // OSETH slices) has none there, so v is the version /v1/status names (the slice's first day). No version: no file.
-// .github/workflows/thess-stops.yml rebuilds Thessaloniki's index every day.
+// .github/workflows/thess-stops.yml rebuilds the Athens and Thessaloniki indexes every day.
 //
 // Stop positions found wrong (scripts/stop-corrections.json, proposed by scripts/stopfix.ts and committed
 // by hand) replace the GTFS ones.
