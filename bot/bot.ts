@@ -5,6 +5,8 @@
 // the window and sleeps otherwise; it never expires. A new OASA data version carries it over when its stops
 // are still there (same line, variant and stop name), else ends it.
 // Web push: the page sends the same link with its push subscription (POST /alerts, see web()).
+// APNs (web#82): the iPhone app sends the same link with its device token ({apns}); a hit goes out as an alert
+// push, and with a Live Activity token (apns.la) every poll of the line updates the lock screen card (bot/apns.ts).
 // Rail alerts (metro, tram, suburban, src/lib/railAlerts.ts): the same endpoint with {rail, sub}; they watch a
 // stop's /v2 board instead of the lines, and are kept apart from the bus alerts. In Telegram: the page posts
 // {rail, tg: true} and gets a start payload ("r" + a random code, 15 minutes, in memory only); /start with it
@@ -16,7 +18,10 @@
 // and nothing goes out when the save fails. The update offset is saved only with what the updates
 // changed: a crash in between gets the updates again from Telegram.
 
-import { AlertWatch, hitText, type AlertSpec } from "../src/lib/alerts";
+import { AlertWatch, approaching, hitText, type AlertHit, type AlertSpec } from "../src/lib/alerts";
+import { upcomingStops } from "../src/lib/eta";
+import type { ApnsEnv, ApnsPush, ApnsSend } from "./apns";
+import { cardState, changedText, endState, hitAlert, pushTitle, type CardBus, type CardState, type Lang } from "./apnsCard";
 import { clock } from "../src/lib/format";
 import { walkUrl } from "../src/lib/maps";
 import { railCheck, railHitText, railNoneText, type RailSpec } from "../src/lib/railAlerts";
@@ -38,13 +43,17 @@ export interface BotDeps {
   save(s: BotState): void;
   tg(method: string, body: Record<string, unknown>): Promise<TgResult>;
   push(sub: PushSub, data: string): Promise<number>;   // the push service's HTTP status, 0 if unreachable
+  apns?: ApnsSend;   // the iPhone app's pushes; none: APNs is not set up, and an apns alert is refused
+  city?: string;     // the city's slug in the app's open payload (default athens)
   get(url: string): Promise<Fetched>;
 }
 // A browser's push subscription (PushSubscription.toJSON()): all the bot keeps of the device.
 export interface PushSub { endpoint: string; keys: { p256dh: string; auth: string } }
-// To one Telegram chat or one push subscription.
+// The iPhone app's device (web#82): its APNs device token, the Live Activity's push token, its language.
+export interface ApnsTarget { token: string; env: ApnsEnv; la?: string; lang: Lang }
+// To one Telegram chat, one push subscription or one iPhone.
 export interface SavedAlert {
-  id: string; chat?: number; push?: PushSub; ver: string; spec: AlertSpec; label: string;
+  id: string; chat?: number; push?: PushSub; apns?: ApnsTarget; ver: string; spec: AlertSpec; label: string;
   rep?: Rep;   // recurring: spec.until is the end of the current window (or of the last one)
   watch: ReturnType<AlertWatch["snapshot"]>;
 }
@@ -83,6 +92,9 @@ const FAV_MAX = 8;             // saved stops per chat
 const BOARD_MS = 15_000;       // one stop board answers every chat this long
 const BOARD_GAP_MS = 3000;     // one 🔄 per chat this often
 const MAX_BUTTONS = 6;         // stops offered for one search or location
+const LA_STALE_S = 180;        // a Live Activity not updated this long shows itself as old
+const LA_DISMISS_S = 60;       // an ended Live Activity stays on the lock screen this long
+const APNS_GONE = new Set(["BadDeviceToken", "Unregistered"]);
 // Push services of the browsers: the bot sends only there, never to any other URL it is given.
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
 
@@ -165,6 +177,8 @@ export class Bot {
   private boards = new Map<string, { at: number; b: Promise<StopBoard | null> }>();
   private lastBoard = new Map<number, number>();   // chat → its last 🔄
   private tasks = new Set<Promise<void>>();        // board work that runs apart from handle()
+  private lastLive = new Map<string, { live: LineLive; stat: LineStatic; nowS: number }>();   // a line's last poll: the cards of alerts on several lines
+  private cards = new Map<string, { state: CardState; json: string; vehicle?: string; start?: number }>();   // alert → its Live Activity's last state
 
   constructor(private d: BotDeps, saved?: BotState) {
     this.state = { offset: saved?.offset ?? 0, alerts: saved?.alerts ?? [], rails: saved?.rails ?? [], favs: saved?.favs ?? {} };
@@ -174,6 +188,7 @@ export class Bot {
   private get rails(): SavedRail[] { return (this.state.rails ??= []); }
   private get agency(): string { return this.d.agency ?? "ΟΑΣΑ"; }
   private get favs(): Record<string, FavStop[]> { return (this.state.favs ??= {}); }
+  private get citybus(): boolean { return !["athens", "thessaloniki"].includes(this.d.city ?? "athens"); }
   // A button's data with the city's prefix ("all" stays bare: the router stops every city).
   private cb(data: string): string { return this.d.prefix ? `${this.d.prefix}:${data}` : data; }
 
@@ -279,8 +294,18 @@ export class Bot {
     const over = this.state.alerts.filter(a => !a.rep && now > a.spec.until * 1000);
     if (over.length) {
       this.remove(a => over.includes(a));
-      if (this.save()) for (const a of over) if (a.chat != null)   // a push alert ends quietly: the page shows its end
-        this.send(a.chat, `⌛ Τέλος ειδοποίησης για ${lineList(a)} (2 ώρες). Για νέα, πάτα πάλι 🔔 στον χάρτη.`);
+      if (this.save()) for (const a of over) {
+        if (a.chat != null)   // a push alert ends quietly: the page shows its end
+          this.send(a.chat, `⌛ Τέλος ειδοποίησης για ${lineList(a)} (2 ώρες). Για νέα, πάτα πάλι 🔔 στον χάρτη.`);
+        this.endCard(a);
+      }
+    }
+    // A recurring alert's window is over: its Live Activity ends with it (the next window needs a new one).
+    const shut = this.state.alerts.filter(a => a.rep && a.apns?.la && this.cards.has(a.id) && windowEnd(a.rep, now) == null);
+    if (shut.length) {
+      for (const a of shut) this.endCard(a);
+      for (const a of shut) delete a.apns!.la;
+      this.save();
     }
     if (!this.state.alerts.length) return;
     await this.loadData();
@@ -311,6 +336,7 @@ export class Bot {
     while (this.queue.length) {
       const m = this.queue.shift()!;
       if (m.method === "push") { await this.pushOne(m.body.sub as PushSub, m.body.data as string); continue; }
+      if (m.method === "apns") { await this.apnsOne(m.body.push as ApnsPush); continue; }
       let r = await this.d.tg(m.method, m.body);
       if (!r.ok && r.error_code === 429) {   // too fast: wait as told, try once more
         await this.d.sleep((r.parameters?.retry_after ?? 5) * 1000);
@@ -533,10 +559,19 @@ export class Bot {
   // The page's push API, behind bot/main.ts (which adds CORS, size and rate limits):
   //   POST /alerts {p: link payload, sub: PushSubscription} → 201 {id, until}; DELETE /alerts/{id} → 204.
   //   POST /alerts {rail: rail spec, sub: PushSubscription} → the same, for a rail alert.
+  //   POST /alerts {p, apns: {token, env, la?, lang?}} → the same, for the iPhone app (recurring links too).
   // The id is random and is the only way to stop an alert from outside.
   async web(req: { method: string; path: string; body: unknown }): Promise<{ status: number; body?: unknown }> {
     if (req.method === "POST" && req.path === "/alerts") {
-      const b = req.body as { p?: unknown; rail?: unknown; sub?: unknown; tg?: unknown } | null;
+      const b = req.body as { p?: unknown; rail?: unknown; sub?: unknown; tg?: unknown; apns?: unknown } | null;
+      if (b?.apns !== undefined) {
+        if (!this.d.apns) return { status: 503, body: { error: "apns_disabled" } };
+        const apns = apnsTarget(b.apns);
+        if (!apns || typeof b.p !== "string" || b.sub !== undefined || b.rail !== undefined || b.tg !== undefined) return { status: 400, body: { error: "bad" } };
+        const m = await this.create(b.p, `apns:${apns.token}`, { apns });
+        if (!m.ok) return { status: { data: 503, updating: 503, bad: 400, old: 409, soon: 429, busy: 503, full: 409 }[m.why], body: { error: m.why } };
+        return { status: 201, body: { id: m.a.id, until: m.a.spec.until } };
+      }
       if (b?.tg === true && b.rail !== undefined && b.sub === undefined) return await this.railLink(b.rail);
       const sub = pushSub(b?.sub);
       if (!sub) return { status: 400, body: { error: "bad" } };
@@ -549,7 +584,7 @@ export class Bot {
     const id = req.method === "DELETE" && /^\/alerts\/([^/]{1,64})$/.exec(req.path)?.[1];
     if (id) {
       const buses = this.state.alerts, rails = this.state.rails;
-      const bus = buses.some(a => a.id === id && a.push), rail = !!rails?.some(a => a.id === id && a.push);
+      const gone = buses.find(a => a.id === id && (a.push || a.apns)), bus = !!gone, rail = !!rails?.some(a => a.id === id && a.push);
       if (bus || rail) {
         if (bus) this.state.alerts = buses.filter(a => a.id !== id);
         if (rail) this.state.rails = rails!.filter(a => a.id !== id);
@@ -557,6 +592,7 @@ export class Bot {
         if (!this.save()) { this.state.alerts = buses; this.state.rails = rails; return { status: 503, body: { error: "save" } }; }
         this.watches.delete(id);
         this.queue = this.queue.filter(q => q.body.alert !== id);   // its pushes not sent yet
+        if (gone) this.endCard(gone);
       }
       return { status: 204 };
     }
@@ -646,7 +682,7 @@ export class Bot {
   }
 
   // A new alert from a link payload, for one chat or push subscription (owner: what the limits count).
-  private async create(payload: string, owner: number | string, to: { chat: number } | { push: PushSub }): Promise<Made> {
+  private async create(payload: string, owner: number | string, to: { chat: number } | { push: PushSub } | { apns: ApnsTarget }): Promise<Made> {
     await this.loadData();
     if (!this.ix) return { ok: false, why: "data" };
     let d = decodeAlert(this.ix, payload);
@@ -677,13 +713,14 @@ export class Bot {
       n: d.n, until: d.rep ? windowEnd(d.rep, now) ?? Math.floor(now / 1000) : Math.floor((now + ALERT_MS) / 1000),
       lines: d.lines.map(l => ({ line: l.line, variants: l.variants.map(v => ({ ...v, name: name(l.line, v.id, v.i) })) })),
     };
-    const id = "push" in to ? crypto.randomUUID().replaceAll("-", "") : Math.random().toString(36).slice(2, 10);
+    const id = "chat" in to ? Math.random().toString(36).slice(2, 10) : crypto.randomUUID().replaceAll("-", "");
     const a: SavedAlert = { id, ...to, ver: ix.v, spec, label: spec.lines[0].variants[0].name!, ...(d.rep && { rep: d.rep }), watch: new AlertWatch().snapshot() };
     this.state.alerts.push(a);
     this.watches.set(a.id, new AlertWatch());
     // Telegram saves it with the update offset (handle()); a push alert is answered now, so saved now.
     // On a failed save all is as before (the dropped alerts' watches come back from their snapshots).
-    if ("push" in to && !this.save()) { this.watches.delete(a.id); this.state.alerts = before; return { ok: false, why: "busy" }; }
+    if (!("chat" in to) && !this.save()) { this.watches.delete(a.id); this.state.alerts = before; return { ok: false, why: "busy" }; }
+    for (const x of drop) this.endCard(x);
     return { ok: true, a, n: d.n };
   }
 
@@ -734,7 +771,11 @@ export class Bot {
       }
       if (old.length || carried) {
         this.remove(a => old.includes(a));
-        if (this.save()) for (const a of old) this.tell(a, `Τα δρομολόγια του ${this.agency} άλλαξαν: η ειδοποίηση για ${lineList(a)} σταμάτησε. Φτιάξε νέα από τον χάρτη.`);
+        if (this.save()) for (const a of old) {
+          if (a.apns) this.apnsAlert(a, pushTitle(a.apns.lang), changedText(lineList(a), this.agency, a.apns.lang));
+          else this.tell(a, `Τα δρομολόγια του ${this.agency} άλλαξαν: η ειδοποίηση για ${lineList(a)} σταμάτησε. Φτιάξε νέα από τον χάρτη.`);
+          this.endCard(a);
+        }
       }
     })().catch(e => console.error("data:", (e as Error).message)).finally(() => (this.loading = null));
     return this.loading;
@@ -771,18 +812,75 @@ export class Bot {
   }
 
   private check(line: string, live: LineLive, stat: LineStatic, nowS: number) {
-    const out: { a: SavedAlert; text: string; url?: string }[] = [];
+    this.lastLive.set(line, { live, stat, nowS });
+    const out: { a: SavedAlert; h: AlertHit; name: string; text: string; url?: string }[] = [];
+    const cards: SavedAlert[] = [];
     for (const a of this.state.alerts) {   // read now: alerts stopped during the request are gone
       if (!a.spec.lines.some(l => l.line === line) || !this.live(a, this.d.now())) continue;
       const w = this.watches.get(a.id) ?? new AlertWatch(a.watch);
       this.watches.set(a.id, w);
       for (const h of w.check(a.spec, { [line]: live }, { [line]: stat }, nowS)) {
-        const stop = stat.stops[h.stop];
-        out.push({ a, text: `🚌 ${hitText(h, stop?.name.trim() ?? a.label)}`, url: stop ? walkUrl([stop.lat, stop.lon]) : undefined });
+        const stop = stat.stops[h.stop], name = stop?.name.trim() ?? a.label;
+        out.push({ a, h, name, text: `🚌 ${hitText(h, name)}`, url: stop ? walkUrl([stop.lat, stop.lon]) : undefined });
       }
       a.watch = w.snapshot();
+      if (a.apns?.la) cards.push(a);
     }
-    if (out.length && this.save()) for (const m of out) this.tell(m.a, m.text, m.url);
+    if (out.length && this.save()) for (const m of out) {
+      if (m.a.apns) this.apnsHit(m.a, m.h, m.name, live, stat);
+      else this.tell(m.a, m.text, m.url);
+    }
+    for (const a of cards) this.updateCard(a, nowS);
+  }
+
+  // An alert push of a hit, with what the app opens on a tap (parseOpen in the app's background/service.dart).
+  private apnsHit(a: SavedAlert, h: AlertHit, name: string, live: LineLive, stat: LineStatic) {
+    const stop = stat.stops[h.stop], v = live.vehicles.find(x => x.id === h.vehicle);
+    const { title, body } = hitAlert(h, name, a.apns!.lang);
+    const open = { line: h.line, vehicle: h.vehicle, stop: name, lat: stop?.lat ?? 0, lon: stop?.lon ?? 0,
+      busLat: v?.lat ?? null, busLon: v?.lon ?? null, variant: v?.variant ?? null, city: this.d.city ?? "athens" };
+    this.apnsAlert(a, title, body, open);
+  }
+
+  private apnsAlert(a: SavedAlert, title: string, body: string, open?: Record<string, unknown>) {
+    const t = a.apns!;
+    const push: ApnsPush = { token: t.token, env: t.env, type: "alert", priority: 10,
+      payload: { aps: { alert: { title, body }, sound: "default" }, ...(open && { open }) } };
+    this.queue.push({ method: "apns", body: { alert: a.id, push } });
+  }
+
+  // The Live Activity's state now: the bus nearest the boarding stop on any of the alert's lines (each from
+  // its last poll). Sent only when it changed.
+  private updateCard(a: SavedAlert, nowS: number) {
+    const t = a.apns!;
+    let best: (CardBus & { vehicle: string }) | null = null;
+    for (const l of a.spec.lines) {
+      const got = this.lastLive.get(l.line);
+      if (got) for (const b of nearBuses(l, got.live, got.stat, got.nowS, this.citybus))
+        if (!best || (b.eta_s ?? Infinity) < (best.eta_s ?? Infinity) || (b.eta_s == null && best.eta_s == null && b.left < best.left)) best = b;
+    }
+    const prev = this.cards.get(a.id);
+    const start = best && (prev?.vehicle === best.vehicle && prev.start ? prev.start : best.left + 1);
+    const progress = best && start ? Math.round(100 * (start - best.left) / start) : -1;
+    const state = cardState(best, { line: a.spec.lines[0].line, stop: a.label }, nowS, progress, t.lang);
+    const json = JSON.stringify(state);
+    if (prev?.json === json) return;
+    this.cards.set(a.id, { state, json, ...(best && { vehicle: best.vehicle, start: start! }) });
+    const ts = Math.floor(this.d.now() / 1000);
+    // keep: a card update changes no saved state, so a failed save of Telegram updates must not drop it
+    this.queue.push({ method: "apns", keep: true, body: { alert: a.id, push: { token: t.la!, env: t.env, type: "liveactivity", priority: 5,
+      payload: { aps: { timestamp: ts, event: "update", "stale-date": ts + LA_STALE_S, "content-state": state } } } satisfies ApnsPush } });
+  }
+
+  // The Live Activity's end: its last state, the bar full; it leaves the lock screen a minute later.
+  private endCard(a: SavedAlert) {
+    const t = a.apns, prev = this.cards.get(a.id);
+    this.cards.delete(a.id);
+    if (!t?.la) return;
+    const ts = Math.floor(this.d.now() / 1000);
+    const state = endState(prev?.state ?? null, { line: a.spec.lines[0].line, stop: a.label }, t.lang);
+    this.queue.push({ method: "apns", keep: true, body: { push: { token: t.la, env: t.env, type: "liveactivity", priority: 10,
+      payload: { aps: { timestamp: ts, event: "end", "dismissal-date": ts + LA_DISMISS_S, "content-state": state } } } satisfies ApnsPush } });
   }
 
   // One rail stop's board: one request at a time, never within 20 s. On an error, back off as poll() does.
@@ -857,6 +955,24 @@ export class Bot {
     } else if (status < 200 || status >= 300) console.error(`push: ${status || "network"}`);
   }
 
+  // 410, BadDeviceToken or Unregistered: the device token's alerts go (as a web push 404/410); the same of a
+  // Live Activity token ends only the card: the alerts go on as pushes.
+  private async apnsOne(p: ApnsPush) {
+    if (!this.d.apns) return;
+    const r = await this.d.apns(p);
+    if (r.status === 410 || (r.reason && APNS_GONE.has(r.reason))) {
+      if (p.type === "alert") {
+        for (const a of this.state.alerts) if (a.apns?.token === p.token) this.cards.delete(a.id);
+        this.remove(a => a.apns?.token === p.token);
+        this.queue = this.queue.filter(q => (q.body.push as ApnsPush | undefined)?.token !== p.token);
+      } else {
+        for (const a of this.state.alerts) if (a.apns?.la === p.token) { delete a.apns.la; this.cards.delete(a.id); }
+        this.queue = this.queue.filter(q => (q.body.push as ApnsPush | undefined)?.token !== p.token);
+      }
+      this.save();
+    } else if (r.status < 200 || r.status >= 300) console.error(`apns ${p.type}: ${r.status || "network"} ${r.reason ?? ""}`);
+  }
+
   private send(chat: number, text: string, alertId?: string, url?: string) {
     const body: Record<string, unknown> = { chat_id: chat, text, disable_web_page_preview: true };
     if (alertId) body.reply_markup = { inline_keyboard: [
@@ -885,7 +1001,36 @@ export class Bot {
   }
 }
 
-const owns = (a: SavedAlert, owner: number | string) => (typeof owner === "number" ? a.chat === owner : a.push?.endpoint === owner);
+const owns = (a: SavedAlert, owner: number | string) =>
+  typeof owner === "number" ? a.chat === owner : a.push ? a.push.endpoint === owner : !!a.apns && `apns:${a.apns.token}` === owner;
+
+// The iPhone app's device as the bot keeps it: hex tokens of a sane length, a known APNs host, a known language.
+function apnsTarget(x: unknown): ApnsTarget | null {
+  const t = x as Record<string, unknown> | null;
+  if (!t || typeof t !== "object") return null;
+  if (typeof t.token !== "string" || !/^[0-9a-fA-F]{64,256}$/.test(t.token) || (t.env !== "prod" && t.env !== "sandbox")) return null;
+  if (t.la !== undefined && (typeof t.la !== "string" || !/^[0-9a-fA-F]{64,512}$/.test(t.la))) return null;
+  if (t.lang !== undefined && t.lang !== "el" && t.lang !== "en") return null;
+  return { token: t.token.toLowerCase(), env: t.env, ...(t.la !== undefined && { la: (t.la as string).toLowerCase() }), lang: (t.lang as Lang | undefined) ?? "el" };
+}
+
+// The buses of one alert line that are coming to its boarding stop: stops left, and seconds to it when the
+// line's shape gives a time.
+// citybus: a citybus.gr city, whose time comes from the vehicle's own speed (no path_speeds; src/lib/eta.ts).
+function nearBuses(l: AlertSpec["lines"][number], live: LineLive, stat: LineStatic, nowS: number, citybus: boolean): (CardBus & { vehicle: string })[] {
+  const out: (CardBus & { vehicle: string })[] = [];
+  for (const v of live.vehicles) {
+    const at = l.variants.find(x => x.id === v.variant), variant = at && stat.variants[at.id];
+    const stops = variant?.stops;
+    if (!at || !variant || !stops || (at.name != null && stat.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
+    const left = approaching(stops, at.i, v, nowS);
+    if (left == null || left < 1) continue;
+    const up = upcomingStops(variant, stat.stops, v, citybus).find(x => x.i === at.i);
+    out.push({ vehicle: v.id, line: l.line, stop: stat.stops[stops[at.i]]?.name ?? at.name ?? "", left, delay_s: v.delay_s,
+      eta_s: up ? Math.max(0, up.at - nowS) : null });
+  }
+  return out;
+}
 
 // A subscription the bot may send to: https, a known push service, keys of the right size.
 function pushSub(x: unknown): PushSub | null {

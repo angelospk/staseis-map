@@ -11,13 +11,17 @@
 // keeps the offset and each chat's city). Every city sends through one gate: about 25 messages a second in all.
 // Web push (off without the keys): VAPID_PUBLIC, VAPID_PRIVATE (`npx web-push generate-vapid-keys`),
 // PUSH_PORT (default 8188, on 127.0.0.1 behind the Cloudflare tunnel), ORIGINS (default the map's: staseis.gr and the old bus.haroldpoi.dev).
+// APNs for the iPhone app (web#82, bot/apns.ts; off without them): APNS_KEY_PATH (the .p8 file) or APNS_KEY_P8,
+// APNS_KEY_ID, APNS_TEAM_ID. It is served on the same port, so it needs the VAPID keys too.
 
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import webpush from "web-push";
+import { apnsFromEnv } from "./apns";
 import { byCity, pushApi } from "./http";
+import { loadAccents } from "../src/lib/nearby";
 import { CITYBUS, citybusUrls } from "./cities";
 import { Bot, type BotState, type Fetched, type PushSub, type TgResult } from "./bot";
 import { Router, type RouterState } from "./router";
@@ -78,6 +82,10 @@ async function push(sub: PushSub, data: string): Promise<number> {
   }
 }
 
+const apns = apnsFromEnv() ?? undefined;
+if (apns) void loadAccents();   // the Live Activity's stop names in title case with their accents
+else console.log("apns off: no APNS_KEY_ID, APNS_TEAM_ID and key");
+
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
 // Sends of all cities one after the other, 40 ms apart (getUpdates does not wait here).
@@ -95,21 +103,21 @@ const bot = new Bot({
     static: strip(process.env.STATIC_BASE || "https://angelospk.github.io/staseis-rt/static/v1"),
     api: strip(process.env.API_BASE || "https://transit.haroldpoi.dev"),
   },
-  now: Date.now, sleep, save: saver(file), tg: send, get, push,
+  now: Date.now, sleep, save: saver(file), tg: send, get, push, apns, city: "athens",
 }, load(file));
 
 const thessFile = join(dir, "state-thessaloniki.json");
 const thessApi = strip(process.env.THESS_API_BASE || "https://transit-thess.haroldpoi.dev");
 const thess = new Bot({
   urls: { trips: process.env.THESS_TRIPS_URL || "https://staseis.gr/trips-thessaloniki.json", static: `${thessApi}/static/v1`, api: thessApi },
-  agency: "ΟΣΕΘ", prefix: "skg", now: Date.now, sleep, save: saver(thessFile), tg: send, get, push,
+  agency: "ΟΣΕΘ", prefix: "skg", now: Date.now, sleep, save: saver(thessFile), tg: send, get, push, apns, city: "thessaloniki",
 }, load(thessFile));
 const cityApi = process.env.CITYBUS_API_BASE || "https://staseis-rt.haroldpoi.dev";
 const mapBase = process.env.MAP_BASE || "https://staseis.gr";
 const citybus = CITYBUS.map((c): [string, Bot] => {
   const f = join(dir, `state-${c.slug}.json`);
   return [c.slug, new Bot({ urls: citybusUrls(cityApi, mapBase, c), agency: "Αστικού ΚΤΕΛ", prefix: c.code, now: Date.now, sleep,
-    save: saver(f), tg: send, get, push }, load(f))];
+    save: saver(f), tg: send, get, push, apns, city: c.slug }, load(f))];
 });
 const cities: [string, Bot][] = [["athens", bot], ["thessaloniki", thess], ...citybus];
 const bots = cities.map(([, b]) => b);

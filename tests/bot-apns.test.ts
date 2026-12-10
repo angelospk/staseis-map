@@ -1,0 +1,390 @@
+import { generateKeyPairSync, verify } from "node:crypto";
+import { createServer, type Http2Session, type IncomingHttpHeaders, type ServerHttp2Stream } from "node:http2";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { apnsClient, apnsFromEnv, apnsJwt, apnsRequest, JwtCache, type ApnsPush, type ApnsResult } from "../bot/apns";
+import { cardState, endState, shortStop } from "../bot/apnsCard";
+import { Bot, type BotDeps, type BotState, type Fetched, type SavedAlert } from "../bot/bot";
+import { loadAccents } from "../src/lib/nearby";
+import { encodeAlert } from "../src/lib/tglink";
+import type { TripIndex } from "../src/lib/trip";
+
+beforeAll(() => loadAccents());   // as bot/main.ts does: stop names in title case with their accents
+
+// A key made for the test only: never a real .p8.
+const { privateKey: KEY, publicKey: PUB } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const part = (s: string) => JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
+
+describe("APNs provider token", () => {
+  it("is an ES256 JWT with the key id and team id, signed by the key", () => {
+    const jwt = apnsJwt(KEY, "ABC123DEFG", "TEAM456789", 1_800_000_000);
+    const [h, c, sig] = jwt.split(".");
+    expect(part(h)).toEqual({ alg: "ES256", kid: "ABC123DEFG" });
+    expect(part(c)).toEqual({ iss: "TEAM456789", iat: 1_800_000_000 });
+    expect(Buffer.from(sig, "base64url")).toHaveLength(64);   // r‖s, not DER
+    expect(verify("sha256", Buffer.from(`${h}.${c}`), { key: PUB, dsaEncoding: "ieee-p1363" }, Buffer.from(sig, "base64url"))).toBe(true);
+  });
+
+  it("is kept for 50 minutes, then made again", () => {
+    let now = 1_800_000_000_000;
+    const cache = new JwtCache(KEY, "ABC123DEFG", "TEAM456789", () => now);
+    const first = cache.get();
+    now += 49 * 60_000;
+    expect(cache.get()).toBe(first);
+    now += 60_000;
+    const second = cache.get();
+    expect(second).not.toBe(first);
+    expect(part(second.split(".")[1]).iat).toBe(Math.floor(now / 1000));
+    cache.reset();
+    expect(part(cache.get().split(".")[1]).iat).toBe(Math.floor(now / 1000));
+  });
+});
+
+describe("APNs request", () => {
+  it("sends an alert at its topic and a Live Activity at the liveactivity topic", () => {
+    const a = apnsRequest({ token: "ab".repeat(32), env: "prod", type: "alert", priority: 10, payload: { aps: {} } }, "JWT");
+    expect(a.headers).toMatchObject({ ":method": "POST", ":path": `/3/device/${"ab".repeat(32)}`, authorization: "bearer JWT",
+      "apns-push-type": "alert", "apns-priority": "10", "apns-topic": "gr.staseis.app" });
+    expect(JSON.parse(a.body)).toEqual({ aps: {} });
+    const la = apnsRequest({ token: "cd".repeat(32), env: "sandbox", type: "liveactivity", priority: 5, payload: {} }, "JWT");
+    expect(la.headers).toMatchObject({ "apns-push-type": "liveactivity", "apns-priority": "5", "apns-topic": "gr.staseis.app.push-type.liveactivity" });
+  });
+});
+
+describe("APNs client over HTTP/2", () => {
+  let server: ReturnType<typeof createServer> | null = null;
+  afterEach(() => new Promise<void>(r => (server ? server.close(() => r()) : r())));
+
+  async function fake(answer: (h: IncomingHttpHeaders, body: string, n: number) => { status: number; reason?: string }) {
+    const seen: { h: IncomingHttpHeaders; body: string; session: Http2Session }[] = [];
+    server = createServer();
+    server.on("stream", (stream: ServerHttp2Stream, h: IncomingHttpHeaders) => {
+      let body = "";
+      stream.on("data", c => (body += c));
+      stream.on("end", () => {
+        seen.push({ h, body, session: stream.session! });
+        const a = answer(h, body, seen.length);
+        stream.respond({ ":status": a.status, "apns-id": "x" });
+        stream.end(a.reason ? JSON.stringify({ reason: a.reason }) : undefined);
+      });
+    });
+    await new Promise<void>(r => server!.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+    return { seen, hosts: { prod: base, sandbox: base } };
+  }
+  const push: ApnsPush = { token: "ab".repeat(32), env: "sandbox", type: "alert", priority: 10, payload: { aps: { alert: { title: "t", body: "b" } } } };
+
+  it("posts the push with its headers and gives the status and Apple's reason", async () => {
+    const f = await fake((_h, _b, n) => (n === 1 ? { status: 200 } : { status: 410, reason: "Unregistered" }));
+    const send = apnsClient({ key: KEY, keyId: "ABC123DEFG", teamId: "TEAM456789", hosts: f.hosts });
+    expect(await send(push)).toEqual({ status: 200 });
+    expect(await send(push)).toEqual({ status: 410, reason: "Unregistered" });
+    expect(f.seen[0].h).toMatchObject({ ":path": `/3/device/${push.token}`, "apns-push-type": "alert", "apns-topic": "gr.staseis.app", "apns-priority": "10" });
+    expect(String(f.seen[0].h.authorization)).toMatch(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+    expect(JSON.parse(f.seen[0].body)).toEqual(push.payload);
+    expect(f.seen[1].session === f.seen[0].session).toBe(true);   // one session for both
+    send.close();
+  });
+
+  it("opens a new session after the old one closed", async () => {
+    const f = await fake(() => ({ status: 200 }));
+    const send = apnsClient({ key: KEY, keyId: "ABC123DEFG", teamId: "TEAM456789", hosts: f.hosts });
+    await send(push);
+    await new Promise<void>(r => f.seen[0].session.close(() => r()));
+    await new Promise(r => setTimeout(r, 20));
+    expect(await send(push)).toEqual({ status: 200 });
+    expect(f.seen[1].session === f.seen[0].session).toBe(false);
+    send.close();
+  });
+
+  it("makes a new token once when Apple says the token expired", async () => {
+    const f = await fake((_h, _b, n) => (n === 1 ? { status: 403, reason: "ExpiredProviderToken" } : { status: 200 }));
+    const send = apnsClient({ key: KEY, keyId: "ABC123DEFG", teamId: "TEAM456789", hosts: f.hosts });
+    expect(await send(push)).toEqual({ status: 200 });
+    expect(f.seen).toHaveLength(2);
+    send.close();
+  });
+
+  it("gives 0 when no server answers", async () => {
+    const send = apnsClient({ key: KEY, keyId: "ABC123DEFG", teamId: "TEAM456789", hosts: { prod: "http://127.0.0.1:1", sandbox: "http://127.0.0.1:1" } });
+    expect((await send(push)).status).toBe(0);
+    send.close();
+  });
+});
+
+describe("APNs from the environment", () => {
+  it("is off without the key, key id and team id, on with them", () => {
+    const pem = KEY.export({ format: "pem", type: "pkcs8" }) as string;
+    expect(apnsFromEnv({})).toBeNull();
+    expect(apnsFromEnv({ APNS_KEY_ID: "ABC123DEFG", APNS_TEAM_ID: "TEAM456789" })).toBeNull();
+    expect(apnsFromEnv({ APNS_KEY_P8: "not a key", APNS_KEY_ID: "ABC123DEFG", APNS_TEAM_ID: "TEAM456789" })).toBeNull();
+    const c = apnsFromEnv({ APNS_KEY_P8: pem.replace(/\n/g, "\\n"), APNS_KEY_ID: "ABC123DEFG", APNS_TEAM_ID: "TEAM456789" });
+    expect(c).toBeTypeOf("function");
+    c!.close();
+  });
+});
+
+// ── The bot with a fake APNs ──
+
+const T0 = Date.UTC(2026, 9, 8, 7, 0, 0);   // Thursday 10:00 in Athens
+const URLS = { trips: "https://t/trips.json", static: "https://s", api: "https://a" };
+const stops = ["s0", "s1", "s2", "s3", "s4", "s5"];
+const at = (k: number): [number, number] => [23.7, 38 + k / 100];   // [lon, lat], about 1.1 km apart
+const ix: TripIndex = { v: "2026-07-08", s: stops.map((_, k) => [`ΣΤΑΣΗ ${k}`, 38, 23.7]), l: { "622": { A: [0, 1, 2, 3, 4, 5] } } };
+const lineStatic = { id: "622", variants: { A: { headsign: "", direction: 0, shape: stops.map((_, k) => [at(k)[1], at(k)[0]] as [number, number]), stops } },   // [lat, lon]
+  stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: at(k)[1], lon: at(k)[0] }])) };
+const payload = encodeAlert(ix, 3, [{ line: "622", variants: [{ id: "A", i: 4 }] }])!;
+const repPayload = encodeAlert(ix, 3, [{ line: "622", variants: [{ id: "A", i: 4 }] }], { days: 31, start: 630, len: 60 })!;   // weekdays 10:30-11:30
+const TOKEN = "a1".repeat(32), LA = "b2".repeat(40);
+
+function setup(o: { apns?: boolean; saved?: BotState; failSave?: () => boolean } = {}) {
+  let now = T0;
+  let saved: BotState | undefined = o.saved;
+  const live: { vehicles: object[] } = { vehicles: [] };
+  const sent: ApnsPush[] = [];
+  let reply: (p: ApnsPush) => ApnsResult = () => ({ status: 200 });
+  const deps: BotDeps = {
+    urls: URLS, now: () => now, sleep: async () => {},
+    save: s => { if (o.failSave?.()) throw new Error("ENOSPC"); saved = JSON.parse(JSON.stringify(s)); },
+    tg: async () => ({ ok: true }),
+    push: async () => 201,
+    ...(o.apns !== false && { apns: async (p: ApnsPush) => { sent.push(JSON.parse(JSON.stringify(p))); return reply(p); } }),
+    city: "athens",
+    get: async (url): Promise<Fetched> => {
+      if (url === URLS.trips) return { status: 200, body: ix };
+      if (url === `${URLS.static}/lines.json`) return { status: 200, body: { gtfs_version: ix.v, lines: [] } };
+      if (url === `${URLS.static}/lines/622.json`) return { status: 200, body: lineStatic };
+      if (url === `${URLS.api}/v1/lines/622`)
+        return { status: 200, body: { line: "622", updated_at: now / 1000, next_update_at: now / 1000 + 30, vehicles: live.vehicles }, date: now };
+      return { status: 404, body: null };
+    },
+  };
+  const bot = new Bot(deps, saved);
+  const post = (body: unknown) => bot.web({ method: "POST", path: "/alerts", body });
+  // A poll: past the line's next update, so it asks the line again.
+  const poll = async (ms = 35_000) => { now += ms; await bot.tick(); await bot.flush(); };
+  return {
+    bot, live, sent, post, poll, saved: () => saved, now: () => now,
+    advance: (ms: number) => void (now += ms),
+    reply: (f: typeof reply) => void (reply = f),
+    alerts: () => sent.filter(p => p.type === "alert"),
+    cards: () => sent.filter(p => p.type === "liveactivity"),
+  };
+}
+// A bus at the position of stop k (heading for stop `next`), its fix fresh at the given time.
+const bus = (next: string, k: number, t: number, o: object = {}) => ({ id: "v1", lat: at(k)[1], lon: at(k)[0], bearing: null, position_at: t / 1000,
+  route_code: "", variant: "A", trip_id: "t1", trip_label: null, delay_s: 180, next_stop_id: next, ...o });
+const apns = (o: object = {}) => ({ token: TOKEN, env: "sandbox", ...o });
+type Aps = { aps: Record<string, unknown> & { "content-state": Record<string, unknown> } };
+
+describe("Bot APNs alerts: POST /alerts", () => {
+  it("starts an alert for an iPhone and answers as for web push", async () => {
+    const t = setup();
+    const r = await t.post({ p: payload, city: "athens", apns: apns({ la: LA, lang: "en" }) });
+    expect(r.status).toBe(201);
+    const { id, until } = r.body as { id: string; until: number };
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(until).toBe(T0 / 1000 + 7200);
+    expect(t.saved()?.alerts[0]).toMatchObject({ id, apns: { token: TOKEN, env: "sandbox", la: LA, lang: "en" } });
+  });
+
+  it("keeps the alert across a restart", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    const again = setup({ saved: t.saved() });
+    again.live.vehicles = [bus("s2", 1.5, again.now() + 35_000)];
+    await again.poll();
+    expect(again.alerts()).toHaveLength(1);
+    expect(again.cards()).toHaveLength(1);
+  });
+
+  it("takes lang el by default, and refuses bad tokens, envs, Live Activity tokens and languages", async () => {
+    const t = setup();
+    const bad = [
+      apns({ token: "a1".repeat(31) }), apns({ token: "a1".repeat(129) }), apns({ token: "zz".repeat(32) }), apns({ token: 5 }),
+      apns({ env: "production" }), apns({ env: undefined }),
+      apns({ la: "b2".repeat(31) }), apns({ la: "b2".repeat(257) }), apns({ la: "xyz" }),
+      apns({ lang: "de" }), null, "x",
+    ];
+    for (const a of bad) expect((await t.post({ p: payload, apns: a })).status).toBe(400);
+    expect((await t.post({ apns: apns() })).status).toBe(400);                          // no link
+    expect((await t.post({ p: "zzz", apns: apns() })).status).toBe(400);
+    expect((await t.post({ p: payload, apns: apns(), sub: {} })).status).toBe(400);    // one transport only
+    const ok = await t.post({ p: payload, apns: apns({ token: "A1".repeat(128), la: "B2".repeat(256) }) });
+    expect(ok.status).toBe(201);
+    expect(t.saved()?.alerts[0].apns).toEqual({ token: "a1".repeat(128), env: "sandbox", la: "b2".repeat(256), lang: "el" });
+  });
+
+  it("takes recurring links, which web push refuses", async () => {
+    const t = setup();
+    const r = await t.post({ p: repPayload, apns: apns() });
+    expect(r.status).toBe(201);
+    expect(t.saved()?.alerts[0].rep).toEqual({ days: 31, start: 630, len: 60 });
+  });
+
+  it("answers 503 apns_disabled when APNs is not set up", async () => {
+    const t = setup({ apns: false });
+    expect(await t.post({ p: payload, apns: apns() })).toEqual({ status: 503, body: { error: "apns_disabled" } });
+    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } };
+    expect((await t.post({ p: payload, sub })).status).toBe(201);   // web push works on
+  });
+
+  it("keeps 5 one-off alerts per device and stops one by its id", async () => {
+    const t = setup();
+    const ids: string[] = [];
+    for (let k = 0; k < 6; k++) { ids.push(((await t.post({ p: payload, apns: apns() })).body as { id: string }).id); t.advance(3000); }
+    expect(t.saved()?.alerts.map(a => a.id)).toEqual(ids.slice(1));
+    expect((await t.bot.web({ method: "DELETE", path: `/alerts/${ids[3]}`, body: null })).status).toBe(204);
+    expect(t.saved()?.alerts.map(a => a.id)).toEqual([ids[1], ids[2], ids[4], ids[5]]);
+  });
+});
+
+describe("Bot APNs alerts: sending", () => {
+  it("sends a hit as an alert push at priority 10 with what the app opens", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns() });
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toEqual([{ token: TOKEN, env: "sandbox", type: "alert", priority: 10, payload: {
+      aps: { alert: { title: "Λεωφορείο", body: "🚌 Το 622 είναι 3 στάσεις πριν από ΣΤΑΣΗ 4 (καθυστέρηση 3′)." }, sound: "default" },
+      open: { line: "622", vehicle: "v1", stop: "ΣΤΑΣΗ 4", lat: at(4)[1], lon: at(4)[0], busLat: at(1.5)[1], busLon: at(1.5)[0], variant: "A", city: "athens" },
+    } }]);
+    expect(t.cards()).toEqual([]);   // no Live Activity token: no card
+  });
+
+  it("writes the hit in English for lang en", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ lang: "en" }) });
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000, { delay_s: 0 })];
+    await t.poll();
+    expect((t.alerts()[0].payload as { aps: { alert: unknown } }).aps.alert).toEqual({ title: "Bus", body: "🚌 The 622 is 2 stops before ΣΤΑΣΗ 4." });
+  });
+
+  it("updates the Live Activity with the app's ContentState, only when it changed", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    const [u] = t.cards();
+    expect(u).toMatchObject({ token: LA, env: "sandbox", type: "liveactivity", priority: 5 });
+    const aps = (u.payload as Aps).aps;
+    const ts = Math.floor(t.now() / 1000);
+    expect(Object.keys(aps).sort()).toEqual(["content-state", "event", "stale-date", "timestamp"]);
+    expect(aps).toMatchObject({ timestamp: ts, event: "update", "stale-date": ts + 180 });
+    const st = aps["content-state"];
+    expect(Object.keys(st).sort()).toEqual(["chip", "progress", "stale", "sub", "text", "title"]);
+    expect(st).toMatchObject({ sub: "live", progress: 25, stale: "Δεν ενημερώνεται · άνοιξε την εφαρμογή" });
+    expect(st.title).toMatch(/^622 · Στάση 4 σε \d+′$/);
+    expect(st.chip).toMatch(/^\d+′$/);
+    expect(st.text).toMatch(/^φτάνει \d\d:\d\d · 3 στάσεις · \+3′$/);
+    await t.poll(35_000);                              // the same answer: the same state, nothing sent
+    expect(t.cards()).toHaveLength(1);
+    t.live.vehicles = [bus("s3", 2.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.cards()).toHaveLength(2);
+    expect((t.cards()[1].payload as Aps).aps["content-state"]).toMatchObject({ progress: 50 });   // 2 left: 2 of the 4 since first seen (as the app counts)
+  });
+
+  it("shows no bus yet before one comes", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA, lang: "en" }) });
+    await t.poll();
+    expect((t.cards()[0].payload as Aps).aps["content-state"]).toEqual({
+      title: "622 · Στάση 4", text: "No bus with GPS in sight yet.", sub: "live", progress: -1, chip: null, stale: "Not updating · open the app" });
+  });
+
+  it("ends the Live Activity at the alert's end", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    const last = (t.cards()[0].payload as Aps).aps["content-state"];
+    await t.poll(2 * 3600_000);
+    const end = t.cards().at(-1)!;
+    expect(end).toMatchObject({ token: LA, type: "liveactivity", priority: 10 });
+    const ts = Math.floor(t.now() / 1000);
+    expect((end.payload as Aps).aps).toEqual({ timestamp: ts, event: "end", "dismissal-date": ts + 60,
+      "content-state": { title: last.title, text: last.text, sub: null, progress: 100, chip: null, stale: null } });
+    expect(t.saved()?.alerts).toEqual([]);
+  });
+
+  it("ends the Live Activity on DELETE, and sends nothing else that waited", async () => {
+    const t = setup();
+    const { id } = (await t.post({ p: payload, apns: apns({ la: LA }) })).body as { id: string };
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    t.advance(35_000);
+    await t.bot.tick();   // a hit and an update are queued, not sent yet
+    expect((await t.bot.web({ method: "DELETE", path: `/alerts/${id}`, body: null })).status).toBe(204);
+    await t.bot.flush();
+    expect(t.sent.map(p => (p.payload as Aps).aps.event ?? p.type)).toEqual(["end"]);
+  });
+
+  it("ends a recurring alert's Live Activity when its window closes", async () => {
+    const t = setup();
+    await t.post({ p: repPayload, apns: apns({ la: LA }) });
+    t.advance(31 * 60_000);                            // 10:31
+    await t.poll(0);
+    expect(t.cards().map(p => (p.payload as Aps).aps.event)).toEqual(["update"]);
+    await t.poll(60 * 60_000);                         // 11:31
+    expect(t.cards().map(p => (p.payload as Aps).aps.event)).toEqual(["update", "end"]);
+    expect(t.saved()?.alerts[0].apns?.la).toBeUndefined();
+    expect(t.saved()?.alerts).toHaveLength(1);         // the alert goes on
+  });
+});
+
+describe("Bot APNs alerts: gone devices", () => {
+  for (const r of [{ status: 410 }, { status: 400, reason: "BadDeviceToken" }, { status: 410, reason: "Unregistered" }])
+    it(`drops the device's alerts on ${r.status} ${r.reason ?? ""}`, async () => {
+      const t = setup();
+      await t.post({ p: payload, apns: apns() });
+      t.advance(3000);
+      await t.post({ p: payload, apns: apns() });
+      t.reply(() => r);
+      t.live.vehicles = [bus("s2", 1.5, T0 + 38_000)];
+      await t.poll();
+      expect(t.alerts()).toHaveLength(1);              // the second hit to the same device is not sent
+      expect(t.saved()?.alerts).toEqual([]);
+    });
+
+  it("clears only the Live Activity token when the card's token is gone", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    t.reply(p => (p.type === "liveactivity" ? { status: 400, reason: "BadDeviceToken" } : { status: 200 }));
+    await t.poll();
+    expect(t.cards()).toHaveLength(1);
+    const a = t.saved()!.alerts[0] as SavedAlert;
+    expect(a.apns).toEqual({ token: TOKEN, env: "sandbox", lang: "el" });
+    t.live.vehicles = [bus("s2", 1.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);                // the hit still goes
+    expect(t.cards()).toHaveLength(1);                 // no more cards
+  });
+
+  it("keeps the alert on other errors", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns() });
+    t.reply(() => ({ status: 500, reason: "InternalServerError" }));
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    expect(t.saved()?.alerts).toHaveLength(1);
+  });
+});
+
+describe("Live Activity card text", () => {
+  it("cuts a long stop name so the minutes always fit", () => {
+    expect(shortStop("ΠΛΑΤΕΙΑ ΣΥΝΤΑΓΜΑΤΟΣ ΚΑΙ ΑΚΟΜΗ ΠΙΟ ΜΑΚΡΥ")).toHaveLength(18);
+    expect(shortStop("ΠΛΑΤΕΙΑ ΣΥΝΤΑΓΜΑΤΟΣ ΚΑΙ ΑΚΟΜΗ ΠΙΟ ΜΑΚΡΥ").endsWith("…")).toBe(true);
+  });
+
+  it("says now under 45 s, the next stop for 1, and the minutes late", () => {
+    const s = cardState({ line: "040", stop: "ΣΥΝΤΑΓΜΑ", eta_s: 30, left: 1, delay_s: 240 }, { line: "040", stop: "x" }, 1_800_000_000, 80, "el");
+    expect(s).toEqual({ title: "040 · Σύνταγμα τώρα", text: "επόμενη στάση · +4′", sub: "live", progress: 80, chip: "τώρα", stale: "Δεν ενημερώνεται · άνοιξε την εφαρμογή" });
+    const en = cardState({ line: "040", stop: "ΣΥΝΤΑΓΜΑ", eta_s: 185, left: 2, delay_s: 0 }, { line: "040", stop: "x" }, 1_800_000_000, 50, "en");
+    expect(en.title).toBe("040 · Σύνταγμα in 3′");
+    expect(en.text).toMatch(/^arrives \d\d:\d\d · 2 stops · on time$/);
+  });
+
+  it("ends with the bar full and no minutes", () => {
+    expect(endState(null, { line: "040", stop: "ΣΥΝΤΑΓΜΑ" }, "en")).toEqual({ title: "040 · Σύνταγμα", text: "Alert ended", sub: null, progress: 100, chip: null, stale: null });
+  });
+});
