@@ -26,6 +26,7 @@
   let RailStopCard = $state.raw<AppComp | null>(null);
   let FavsPanel = $state.raw<AppComp | null>(null);
   let NearbyPanel = $state.raw<AppComp | null>(null);
+  let PlaceCard = $state.raw<AppComp | null>(null);
   let SearchModal = $state.raw<AppComp | null>(null);
   let MuniReport = $state.raw<AppComp | null>(null);
 
@@ -45,6 +46,7 @@
   $effect(() => { if (wantRailStop && !RailStopCard) void import("./lib/ui/RailStopCard.svelte").then(m => (RailStopCard = m.default)); });
   $effect(() => { if (app.favsOpen && !FavsPanel) void import("./lib/ui/FavsPanel.svelte").then(m => (FavsPanel = m.default)); });
   $effect(() => { if (app.nearShown && !NearbyPanel) void import("./lib/ui/NearbyPanel.svelte").then(m => (NearbyPanel = m.default)); });
+  $effect(() => { if (app.selectedPlace && !PlaceCard) void import("./lib/ui/PlaceCard.svelte").then(m => (PlaceCard = m.default)); });
   $effect(() => { if (app.finder && !SearchModal) void import("./lib/ui/SearchModal.svelte").then(m => (SearchModal = m.default)); });
   $effect(() => { if (app.muniReport && !MuniReport) void import("./lib/ui/MuniReport.svelte").then(m => (MuniReport = m.default)); });
 </script>
@@ -59,5 +61,6 @@
 {#if RailStopCard}<RailStopCard {app} />{/if}
 {#if FavsPanel}<FavsPanel {app} />{/if}
 {#if NearbyPanel}<NearbyPanel {app} />{/if}
+{#if PlaceCard}<PlaceCard {app} />{/if}
 {#if SearchModal}<SearchModal {app} />{/if}
 {#if MuniReport}<MuniReport {app} />{/if}

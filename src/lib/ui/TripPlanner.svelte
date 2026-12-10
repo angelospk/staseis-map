@@ -144,7 +144,11 @@
       locGen.to++;
       if (locating === "to") locating = null;
       const place = named(p);
-      ends = { ...ends, to: { text: place.label, place } };
+      const autoFrom = !ends.from.place && !ends.from.text.trim() && app.myPos
+        ? { text: ME, place: { label: ME, pts: [app.myPos], lines: [], kind: "me" as const } }
+        : ends.from;
+      ends = { ...ends, from: autoFrom, to: { text: place.label, place } };
+      if (!autoFrom.place && place.pts.length) app.flyTo([place.pts[0][1], place.pts[0][0]]);
       next("to");
     });
   });

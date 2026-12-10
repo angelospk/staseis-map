@@ -2,6 +2,7 @@
 // stop or vehicle, closer when it is far out.
 
 import type { LngLat } from "./glide";
+import type { Place } from "./geo";
 import type { MetroData } from "./metro";
 import type { SuburbanData } from "./suburban";
 import type { TripIndex } from "./trip";
@@ -14,10 +15,15 @@ export interface PinSource {
   metroStation: string | null; metro: MetroData | null;
   railStation: string | null; suburban: SuburbanData | null;
   muniStop: LngLat | null;   // a municipal stop's (MuniStopCard)
+  selectedPlace?: Place | null;   // a searched place (PlaceCard)
 }
 
-// The point of the open bus stop, metro/tram station or suburban station; null: none, or its data is not in.
+// The point of the open bus stop, metro/tram station, suburban station or searched place; null: none, or its data is not in.
 export function stopPin(p: PinSource): LngLat | null {
+  if (p.selectedPlace?.pts.length) {
+    const [lat, lon] = p.selectedPlace.pts[0];
+    return [lon, lat];
+  }
   if (p.busStop != null) {
     const s = p.stopIx?.s[p.busStop];
     return s ? [s[2], s[1]] : null;

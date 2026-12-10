@@ -138,6 +138,8 @@ export class AppState {
   tripTo = $state.raw<Place | null>(null);
   // The same from a stop card's «Ταξίδι από εδώ»: the planner takes it as its start.
   tripFrom = $state.raw<Place | null>(null);
+  // A searched place opened on the map (PlaceCard): pinned and centred, with «Διαδρομή προς εδώ» and nearby stops.
+  selectedPlace = $state.raw<Place | null>(null);
   // Favourites only (B7): the map shows the favourite bus lines and not the city layer. The user's own cityOn
   // choice is kept in localStorage and comes back when this is off.
   favOnly = $state(stored("favOnly", true, isBool));
@@ -463,6 +465,7 @@ export class AppState {
     if (typeof document !== "undefined") document.title = c ? `${cardTitle(c)} · ${this.baseTitle}` : this.baseTitle;
     const l = c && legacyOf(c);
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
+    if (c) this.selectedPlace = null;
     this.pendingStation = null;
     if (l?.kind !== "bus-vehicle" && l?.kind !== "route") this.clearSelection();
     if (!c || !l) return;
@@ -596,8 +599,18 @@ export class AppState {
   // ★ shows the panel: over an open card it closes the cards (the panel shows when none is open), else it toggles.
   toggleFavs() {
     this.nearOpen = false;
+    this.selectedPlace = null;
     if (this.stack.length) { this.closeCards(); this.favsOpen = true; return; }
     this.favsOpen = !this.favsOpen;
+  }
+
+  // Opens a searched place on the map: centres and pins it (stopPin), loads the stop index for nearby stops.
+  openPlace(p: Place) {
+    if (this.stack.length) this.closeCards();
+    this.favsOpen = false;
+    this.nearOpen = false;
+    this.selectedPlace = p;
+    void this.loadStops();
   }
 
   // fly: also move the map there (a hand pick); a location fix moves the map itself.
@@ -621,7 +634,7 @@ export class AppState {
     this.favsOpen = false;
     this.nearOpen = true;
   }
-  nearShown = $derived(this.nearOpen && !this.favsOpen && this.stack.length === 0);
+  nearShown = $derived(this.nearOpen && !this.favsOpen && this.stack.length === 0 && !this.selectedPlace);
   // The stop groups near the user, nearest first; the city layer keeps the lines of the nearest ones and dims the rest.
   nearGroups = $derived(this.stopIx && this.myPos ? nearbyGroups(this.stopIx, this.myPos, { max: 4 }) : []);
   nearFocus = $derived(this.nearShown && this.nearGroups.length ? focusLines(this.nearGroups) : null);
@@ -693,6 +706,7 @@ export class AppState {
     if (!keepAlert || this.alert?.lines.some(l => !ids.includes(l.line))) this.setAlert(null);   // a new trip: the old alert no longer fits
     this.closeCards();   // the trip replaces any card (its fields clear once the move lands)
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
+    this.selectedPlace = null;
     this.selection = null;
     if (this.tempLine && ids.includes(this.tempLine)) this.tempLine = null;   // now a pick
     this.dropTemp();
@@ -713,6 +727,7 @@ export class AppState {
     this.setAlert(null);
     this.closeCards();
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
+    this.selectedPlace = null;
     this.selection = null;
     this.dropTemp();
     for (const id of this.selected) this.closeLine(id);
@@ -882,6 +897,7 @@ export class AppState {
   // A vehicle clicked on the city layer: select it and show its line in detail for a while.
   selectCityVehicle(line: string, id: string) {
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
+    this.selectedPlace = null;
     if (this.tempLine !== line) {
       this.dropTemp();
       if (!this.selected.includes(line)) {
@@ -907,12 +923,14 @@ export class AppState {
 
   selectVehicle(line: string, id: string) {
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
+    this.selectedPlace = null;
     if (line !== this.tempLine) this.dropTemp();
     this.selection = { kind: "vehicle", line, id };
   }
 
   selectRoute(line: string, variant: string) {
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
+    this.selectedPlace = null;
     if (line !== this.tempLine) this.dropTemp();
     this.selection = { kind: "route", line, variant };
   }

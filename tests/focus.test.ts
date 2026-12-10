@@ -22,6 +22,9 @@ describe("stopPin", () => {
   it("the open municipal stop's point", () => {
     expect(stopPin({ ...none, muniStop: [23.78, 38.03] })).toEqual([23.78, 38.03]);
   });
+  it("a searched place's point, as [lon, lat]", () => {
+    expect(stopPin({ ...none, selectedPlace: { label: "Κολωνάκι", pts: [[37.977, 23.741]], lines: [], kind: "area" } })).toEqual([23.741, 37.977]);
+  });
   it("null with no stop open, or one whose data is not in yet or unknown", () => {
     expect(stopPin(none)).toBeNull();
     expect(stopPin({ ...none, busStop: 0, stopIx: null })).toBeNull();

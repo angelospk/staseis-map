@@ -109,7 +109,12 @@
     // A bus line frames its route once the route loads (showRoute); the other modes frame their stops.
     if (!isBusId(id)) app.fitPoints(lineStopPoints(stops, id));
   }
-  // «Οδηγίες εδώ»: the trip planner, with the place as its end.
+  // A searched place: centre and pin it on the map with «Διαδρομή προς εδώ» and nearby stops (PlaceCard).
+  function openPlace(p: Place) {
+    close(false);
+    app.openPlace(p);
+  }
+  // «Οδηγίες εδώ»: straight into the trip planner, with the place as its end.
   function planTo(p: Place) {
     close(false);
     app.tripTo = p;
@@ -155,7 +160,7 @@
       else if (s) openStop(s[0], s[1]);
       else if (foundMuniLines[0]) openMuniLine(foundMuniLines[0]);
       else if (foundMuniStops[0]) openMuniStop(foundMuniStops[0]);
-      else if (foundPlaces[0]) planTo(foundPlaces[0]);
+      else if (foundPlaces[0]) openPlace(foundPlaces[0]);
     }
   }
 </script>
@@ -193,10 +198,12 @@
 
 {#snippet placeRow(p: Place)}
   <li class="row">
-    <button type="button" class="pick" onclick={() => planTo(p)} aria-label="Οδηγίες προς {p.label}{p.hint ? `, ${p.hint}` : ''}">
+    <button type="button" class="pick" onclick={() => openPlace(p)}>
       <span class="modes"><Icon name={p.kind === "area" || p.kind === "street" ? p.kind : "pin"} /></span>
       <span class="name">{p.label}{#if p.hint}<small>{p.hint}</small>{/if}</span>
-      <span class="go">Οδηγίες εδώ ›</span>
+    </button>
+    <button type="button" class="go-btn" onclick={() => planTo(p)} title="Διαδρομή προς εδώ" aria-label="Διαδρομή προς {p.label}{p.hint ? `, ${p.hint}` : ''}">
+      <Icon name="directions" size={18} />
     </button>
   </li>
 {/snippet}
@@ -334,7 +341,9 @@
   .pill.muni { --c: #6b5b8f; --t: #fff; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .name small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
-  .go { flex: none; color: var(--accent); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .go-btn { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center;
+    border: 0; border-radius: 8px; background: none; color: var(--accent); cursor: pointer; }
+  .go-btn:hover { background: var(--control); }
   .modes { flex: none; display: inline-flex; gap: 2px; min-width: 40px; color: var(--muted); }
   .star { flex: none; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
   .star.on { color: var(--star); }

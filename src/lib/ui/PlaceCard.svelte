@@ -1,0 +1,99 @@
+<script lang="ts">
+  // A searched place on the map: pinned and centred by MapView (stopPin), with a prominent «Διαδρομή προς εδώ»
+  // button as the default action and the nearest bus stops underneath.
+  import { busId } from "../busNs";
+  import { nearbyGroups, titleCase } from "../nearby";
+  import type { AppState } from "../state.svelte";
+  import CardSheet from "./CardSheet.svelte";
+  import Icon from "./Icon.svelte";
+
+  let { app }: { app: AppState } = $props();
+
+  const place = $derived(app.selectedPlace);
+  const key = $derived(place ? `place:${place.label}:${place.pts[0]?.join(",") ?? ""}` : "");
+  const groups = $derived(place && app.stopIx && place.pts.length
+    ? nearbyGroups(app.stopIx, place.pts[0], { radiusM: 600, max: 6 })
+    : []);
+
+  function go(end: "to" | "from") {
+    if (!place) return;
+    const p = place;
+    app.selectedPlace = null;
+    if (end === "to") app.tripTo = p;
+    else app.tripFrom = p;
+  }
+
+  function openStop(id: string, name: string) {
+    app.selectedPlace = null;
+    app.open({ kind: "stop", id: busId(id), title: name });
+  }
+</script>
+
+{#if place}
+  <CardSheet {app} {key} onclose={() => (app.selectedPlace = null)}>
+    {#snippet header()}
+      <span class="pin-ic"><Icon name={place.kind === "area" || place.kind === "street" ? place.kind : "pin"} size={18} /></span>
+      <h2 class="wrap">{place.label}</h2>
+    {/snippet}
+
+    {#if place.hint}
+      <p class="hint">{place.hint}</p>
+    {/if}
+
+    <div class="actions">
+      <button type="button" class="primary" onclick={() => go("to")}>
+        <Icon name="directions" size={16} />
+        <span>Διαδρομή προς εδώ</span>
+      </button>
+      <button type="button" class="secondary" onclick={() => go("from")}>Από εδώ</button>
+    </div>
+
+    <div class="near">
+      <h3>Στάσεις κοντά</h3>
+      {#if !app.stopIx}
+        <p class="muted">Φόρτωση στάσεων…</p>
+      {:else if !groups.length}
+        <p class="muted">Δεν βρέθηκαν στάσεις σε 600 μ.</p>
+      {:else}
+        <ul>
+          {#each groups as g (g.ids[0])}
+            <li>
+              <button type="button" class="stop" onclick={() => openStop(g.ids[0], g.name)}>
+                <span class="ic"><Icon name="bus" size={16} /></span>
+                <span class="info">
+                  <span class="sname">{titleCase(g.name)}</span>
+                  <small>{g.m} μ.{g.lines.length ? ` · ${g.lines.slice(0, 6).join(" · ")}${g.lines.length > 6 ? " …" : ""}` : ""}</small>
+                </span>
+                <span class="chev" aria-hidden="true">›</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+  </CardSheet>
+{/if}
+
+<style>
+  .pin-ic { flex: none; display: inline-flex; color: var(--accent); }
+  .hint { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  .actions { display: flex; gap: 8px; margin: 4px 0 12px; }
+  .primary, .secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 44px; padding: 0 14px; border-radius: 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .primary { flex: 1; border: 0; background: var(--accent); color: var(--on-accent); }
+  .primary:hover { filter: brightness(1.06); }
+  .secondary { flex: none; border: 1px solid var(--border); background: var(--control); color: var(--fg); }
+  .secondary:hover { background: var(--border); }
+  .primary:focus-visible, .secondary:focus-visible, .stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .near h3 { margin: 4px 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .muted { margin: 6px 0 2px; color: var(--muted); font-size: 13px; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  .stop { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 4px; border: 0;
+    border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .stop:hover { background: var(--control); }
+  .ic { flex: none; display: inline-flex; color: var(--muted); }
+  .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .sname { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .info small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chev { flex: none; color: var(--muted); font-size: 18px; }
+</style>
