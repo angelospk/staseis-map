@@ -1,7 +1,7 @@
 // Favourite stops and lines of every mode (UI-SPEC-web-v2 B6), stored as localStorage `fav.v2`.
 // Ids are /v2 ids ("oasa:040", "stasy:M3", "stasy:συνταγμα-metro"). The old `favorites` (bus line ids) move
 // to `lines` once, when there is no `fav.v2` yet.
-import { BUS_NS, isBusId } from "./busNs";
+import { busNative, isBusId } from "./busNs";
 
 export interface FavStop { id: string; name: string; lat: number; lon: number }
 export interface FavLine { id: string; label: string }
@@ -35,7 +35,7 @@ export const toggleStop = (f: Favs, s: FavStop): Favs =>
 export const toggleLine = (f: Favs, l: FavLine): Favs =>
   ({ ...f, lines: f.lines.some(x => x.id === l.id) ? f.lines.filter(x => x.id !== l.id) : [...f.lines, l] });
 
-export const busFavIds = (f: Favs) => f.lines.filter(l => isBusId(l.id)).map(l => l.id.slice(BUS_NS.length + 1));
+export const busFavIds = (f: Favs) => f.lines.filter(l => isBusId(l.id)).map(l => busNative(l.id));
 
 const LATE_S = 180;
 export function lineSummary(vehicles: { delay_s: number | null }[]): string {

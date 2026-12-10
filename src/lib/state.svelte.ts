@@ -24,7 +24,7 @@ import { assignSlots, colorOf, type LineColor } from "./lineColors";
 import { retryStops, stopPush } from "./push";
 import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, Status, Vehicle } from "./types";
 import { CardNav, sameCard, type Card } from "./cards";
-import { busId, isBusId } from "./busNs";
+import { busId, busNative, isBusId } from "./busNs";
 import { busVehicleCard, cardTitle, legacyOf, routeCard, trainCard } from "./legacy";
 import { stopIndex } from "./stops";
 import { busFavIds, loadFavs, toggleLine as toggleFavLineIn, toggleStop, type FavLine, type FavStop, type Favs } from "./favs";
@@ -1066,7 +1066,7 @@ export class AppState {
     if (s?.kind === "vehicle" && s.line === id && !d.vehicles.some(v => v.id === s.id)) {
       // Its card becomes its line's (spec B9): a link to a run that ended still shows the line.
       const top = this.stack[this.stack.length - 1];
-      if (top?.kind === "vehicle" && top.id === busId(s.id)) {
+      if (top?.kind === "vehicle" && isBusId(top.id) && busNative(top.id) === s.id) {
         this.say("Το όχημα δεν είναι πια σε δρομολόγιο.");
         this.nav?.replaceTop({ kind: "line", id: busId(id), title: id });
       } else this.clearSelection();

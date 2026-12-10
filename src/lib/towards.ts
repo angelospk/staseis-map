@@ -1,7 +1,7 @@
 // Which way the buses leave a stop: the bearing to the next stop and the terminus names of the lines
 // that go through it. Built into trips.json (scripts/trips.ts), loaded with the planner only.
 
-import { BUS_NS, isBusId } from "./busNs";
+import { busNative, isBusId } from "./busNs";
 import type { TripIndex } from "./trip";
 import { bearingDeg } from "./heading";
 import { distanceM } from "./glide";
@@ -127,7 +127,7 @@ export function towardsOfId(ix: TripIndex | null, id: string): { bearing: number
     ix.s.forEach((x, k) => { if (x[3] && !m!.has(x[3])) m!.set(x[3], k); });
     byId.set(ix, m);
   }
-  const k = m.get(id.slice(BUS_NS.length + 1));
+  const k = m.get(busNative(id));
   return k == null ? null : towardsOf(ix, k);
 }
 

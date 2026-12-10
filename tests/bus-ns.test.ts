@@ -13,9 +13,18 @@ async function pageAt(path: string) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("BUS_NS (web#54)", () => {
-  it("Athens and Thessaloniki: oasa", async () => {
-    expect((await pageAt("/athens/")).BUS_NS).toBe("oasa");
-    expect((await pageAt("/thessaloniki/")).BUS_NS).toBe("oasa");
+  it("Athens: oasa; Thessaloniki accepts both oseth: and legacy oasa:", async () => {
+    const ath = await pageAt("/athens/");
+    expect(ath.BUS_NS).toBe("oasa");
+    expect(ath.isBusId("oasa:040")).toBe(true);
+    expect(ath.isBusId("oseth:040")).toBe(false);
+
+    const skg = await pageAt("/thessaloniki/");
+    expect(skg.isBusId("oseth:10")).toBe(true);
+    expect(skg.isBusId("oasa:10")).toBe(true);
+    expect(skg.busNative("oseth:10")).toBe("10");
+    expect(skg.busNative("oasa:10")).toBe("10");
+    expect(skg.isBusId("pat:10")).toBe(false);
   });
 
   it("a citybus.gr city: its backend code; busId and isBusId follow it", async () => {
