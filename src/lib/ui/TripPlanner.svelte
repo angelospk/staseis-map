@@ -851,14 +851,14 @@
 
   /* When: «Τώρα» or «Αναχώρηση στις», then the walk radius (only for the lines without times). */
   .when { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
-  .seg { display: inline-flex; align-items: center; padding: 2px; border-radius: 18px; background: var(--control); }
-  .seg button { min-height: 30px; padding: 0 12px; border: 0; border-radius: 16px; background: none; color: var(--muted);
+  .seg { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; padding: 2px; border-radius: 18px; background: var(--control); }
+  .seg button { min-height: 30px; padding: 0 10px; border: 0; border-radius: 16px; background: none; color: var(--muted);
     font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
   .seg > button[aria-checked="true"], .at.on { background: var(--surface); color: var(--fg); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
-  .at { display: inline-flex; align-items: center; border-radius: 16px; }
+  .at { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border-radius: 16px; }
   .at button { padding-right: 4px; }
   .at.on button { color: var(--fg); }
-  .at input { width: auto; min-width: 0; height: 30px; padding: 0 6px 0 0; border: 0; background: none; color: var(--muted); font: inherit;
+  .at input { width: auto; min-width: 0; max-width: 100%; height: 30px; padding: 0 4px 0 0; border: 0; background: none; color: var(--muted); font: inherit;
     font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .at.on input { color: var(--fg); }
   .radius { display: inline-flex; align-items: center; gap: 2px; min-height: 30px; padding: 0 4px 0 12px; border: 1px solid var(--border);
@@ -885,7 +885,7 @@
   .walk { display: inline-flex; align-items: center; gap: 1px; color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .mode { display: inline-flex; align-items: center; gap: 3px; min-height: 22px; padding: 0 7px; border-radius: 6px;
     background: var(--c); color: var(--t); font-size: 12px; font-weight: 700; white-space: nowrap; }
-  .meta { display: flex; flex-direction: column; gap: 1px; color: var(--muted); font-size: 12px; }
+  .meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; color: var(--muted); font-size: 12px; }
   .names { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
   .later { display: block; width: 100%; min-height: 38px; margin-top: 8px; border: 1px dashed var(--border); border-radius: 12px;
     background: none; color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; }
