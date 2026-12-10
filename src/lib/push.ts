@@ -5,7 +5,7 @@
 import type { CityId } from "./cities";
 import type { RailSpec } from "./railAlerts";
 
-export const PUSH_URL = (import.meta.env.VITE_PUSH_URL || "https://push.haroldpoi.dev").replace(/\/+$/, "");
+export const PUSH_URL = (import.meta.env.VITE_PUSH_URL || "https://push.staseis.gr").replace(/\/+$/, "");
 
 // iPhones have PushManager only in a web app opened from the Home Screen.
 export const canPush = () =>
