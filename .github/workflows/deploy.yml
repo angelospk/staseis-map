@@ -42,9 +42,15 @@ jobs:
           name: playwright-report
           path: playwright-report
           retention-days: 7
-      - uses: actions/upload-pages-artifact@v5
+      # upload-pages-artifact@v5 runs tar with --exclude=.[^/]*, which drops .well-known/ (web#86).
+      # Archive dist ourselves without that exclude and upload as the github-pages artifact.
+      - name: Archive Pages artifact (with .well-known)
+        run: tar --dereference --hard-dereference --directory dist -cvf "$RUNNER_TEMP/artifact.tar" --exclude=.git --exclude=.github .
+      - uses: actions/upload-artifact@v4
         with:
-          path: dist
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
 
   deploy:
     needs: build
