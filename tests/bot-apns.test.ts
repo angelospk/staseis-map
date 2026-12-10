@@ -285,12 +285,17 @@ describe("Bot APNs alerts: sending", () => {
     expect((t.cards()[1].payload as Aps).aps["content-state"]).toMatchObject({ progress: 50 });   // 2 left: 2 of the 4 since first seen (as the app counts)
   });
 
-  it("shows no bus yet before one comes", async () => {
+  it("shows no bus yet before one comes and refreshes stale-date before it expires", async () => {
     const t = setup();
     await t.post({ p: payload, apns: apns({ la: LA, lang: "en" }) });
     await t.poll();
     expect((t.cards()[0].payload as Aps).aps["content-state"]).toEqual({
       title: "622 · Στάση 4", text: "No bus with GPS in sight yet.", sub: "live", progress: -1, chip: null, stale: "Not updating · open the app" });
+    await t.poll(60_000);                              // unchanged and still fresh: not sent
+    expect(t.cards()).toHaveLength(1);
+    await t.poll(70_000);                              // 130 s later: refreshed before stale-date (180 s)
+    expect(t.cards()).toHaveLength(2);
+    expect((t.cards()[1].payload as Aps).aps["stale-date"]).toBe(Math.floor(t.now() / 1000) + 180);
   });
 
   it("ends the Live Activity at the alert's end", async () => {

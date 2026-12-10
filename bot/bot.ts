@@ -93,6 +93,7 @@ const BOARD_MS = 15_000;       // one stop board answers every chat this long
 const BOARD_GAP_MS = 3000;     // one 🔄 per chat this often
 const MAX_BUTTONS = 6;         // stops offered for one search or location
 const LA_STALE_S = 180;        // a Live Activity not updated this long shows itself as old
+const LA_KEEP_S = 120;         // resend an unchanged state before stale-date expires (e.g. while waiting for a bus)
 const LA_DISMISS_S = 60;       // an ended Live Activity stays on the lock screen this long
 const APNS_GONE = new Set(["BadDeviceToken", "Unregistered"]);
 // Push services of the browsers: the bot sends only there, never to any other URL it is given.
@@ -178,7 +179,7 @@ export class Bot {
   private lastBoard = new Map<number, number>();   // chat → its last 🔄
   private tasks = new Set<Promise<void>>();        // board work that runs apart from handle()
   private lastLive = new Map<string, { live: LineLive; stat: LineStatic; nowS: number }>();   // a line's last poll: the cards of alerts on several lines
-  private cards = new Map<string, { state: CardState; json: string; vehicle?: string; start?: number }>();   // alert → its Live Activity's last state
+  private cards = new Map<string, { state: CardState; json: string; at: number; vehicle?: string; start?: number }>();   // alert → its Live Activity's last state
 
   constructor(private d: BotDeps, saved?: BotState) {
     this.state = { offset: saved?.offset ?? 0, alerts: saved?.alerts ?? [], rails: saved?.rails ?? [], favs: saved?.favs ?? {} };
@@ -864,9 +865,9 @@ export class Bot {
     const progress = best && start ? Math.round(100 * (start - best.left) / start) : -1;
     const state = cardState(best, { line: a.spec.lines[0].line, stop: a.label }, nowS, progress, t.lang);
     const json = JSON.stringify(state);
-    if (prev?.json === json) return;
-    this.cards.set(a.id, { state, json, ...(best && { vehicle: best.vehicle, start: start! }) });
     const ts = Math.floor(this.d.now() / 1000);
+    if (prev?.json === json && ts - prev.at < LA_KEEP_S) return;
+    this.cards.set(a.id, { state, json, at: ts, ...(best && { vehicle: best.vehicle, start: start! }) });
     // keep: a card update changes no saved state, so a failed save of Telegram updates must not drop it
     this.queue.push({ method: "apns", keep: true, body: { alert: a.id, push: { token: t.la!, env: t.env, type: "liveactivity", priority: 5,
       payload: { aps: { timestamp: ts, event: "update", "stale-date": ts + LA_STALE_S, "content-state": state } } } satisfies ApnsPush } });
