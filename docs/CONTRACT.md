@@ -14,7 +14,13 @@ Source of truth: `athens-transit-rt/docs/CONTRACT.md`. The frontend keeps a copy
   frontend repo by whoever made it (backend thread opens the copy as a commit or
   issue on the frontend repo).
 
-Revision: 25 (2026-11-30): the `trips` of the daily statistics files (and each of its `by_line[]`)
+Revision: 27 (2026-12-08): the vehicles of the citybus.gr cities get `run_guess` (`/v2`) and
+`trip_guess` (`/v1/lines/{line}`), true when the run is a timetable match, not the bus's own code;
+absent means false;
+rev 26 (2026-12-04): `GET /v2/plan` (and `/{city}/v2/plan` of the citybus.gr cities, new) gets
+`planner`; with `planner: "motis"` the walks get `steps` and follow the streets
+([§9](#9-trip-planner-v2plan-rev-16)); everything else as before;
+rev 25 (2026-11-30): the `trips` of the daily statistics files (and each of its `by_line[]`)
 get `short_turn` and `vanished`, bus runs cut short mid-route ([API.md](API.md#daily-statistics));
 days written before have neither;
 rev 24 (2026-11-14): `/v1/status` and the citybus `/{city}/v1/status` get `rev` and
@@ -101,6 +107,7 @@ The frontend combines lines in the browser. Max 5 lines per client (enforced in 
 }
 ```
 
+- `trip_guess` (rev 27, optional): true when the run is matched from the timetable by time and place (the bus sends a device id, not its run code); show it as probable. citybus cities only; absent means false. Contract rev 27.
 - `trip_id`, `trip_label`, `delay_s`, `next_stop_id` are `null` when the vehicle is
   not matched to a scheduled trip. `bearing` may be `null`.
 - `at_terminus` (rev 9): `true` when the vehicle is matched and waiting at the first stop of
@@ -320,8 +327,9 @@ the others keep their usual rate. `stop_id` is the GTFS `stop_id`, as in
   the pass is clear (as for `speed`), else left out.
 - `at`: `position_at` plus the time to drive the `distance_m` metres along the shape: per 200 m
   the typical speed of the last 14 days at that day type and hour (as `path_speeds`), where
-  there is none the timetable's running time (matched) or 3.5 m/s (unmatched); waits at stops
-  and lights are included. A matched bus waiting at its first stop leaves at its scheduled
+  there is none the timetable's running time (matched) or 3.5 m/s (unmatched); where two or more
+  buses of any line crossed a stretch in the last 20 min, its live speed counts at 0.7 (as
+  `path_speeds`; alone where there is no typical speed); waits at stops and lights are included. A matched bus waiting at its first stop leaves at its scheduled
   departure, or now when that is past. An unmatched bus standing at its first stop has no
   time and is left out. A bus not past the stop by its last fix is never overdue: late, it is
   due now (`at` = now). `eta_s` = `at` − now.
@@ -609,6 +617,7 @@ and compare them; they never parse them.
   build time of the snapshot. `bearing` may be `null`.
 - `delay_s`: `null` when there is no live signal (always for metro/tram).
 - `run`: Run id, `null` when the Vehicle is not matched to a Run.
+- `run_guess` (rev 27, optional): true when the run is matched from the timetable by time and place (the bus sends a device id, not its run code); show it as probable. citybus cities only; absent means false. Contract rev 27.
 - `next_stop`: Stop id, `null` when unmatched.
 - `at_terminus` (rev 9): `true` when a bus or trolley is matched and waiting at the first Stop
   of its Run (the `/v1` meaning); always `false` for metro, tram and suburban. Present in tiles
@@ -1030,6 +1039,7 @@ GET /v2/plan?from=37.97527,23.73552&to=37.87390,23.75400&after=1793227800&last=t
   "to": {"lat": 37.8739, "lon": 23.754},
   "after": 1793227800,
   "last": true,
+  "planner": "raptor",
   "itineraries": [
     {
       "depart_at": 1793230200, "arrive_at": 1793233329, "duration_s": 3129,
@@ -1119,6 +1129,22 @@ Rules:
   is that Arrival's `at` − the first walk's time − now. When the user would miss it, the next
   itinerary of the list is Plan B; for a fresh list the client asks again with `after` = now.
   Local notifications ("leave now") are the app's own; the backend sends no push.
+- **Planner (rev 26)**: `planner` is `"raptor"` (the planner of rev 16, the default) or `"motis"`
+  (MOTIS 2, when the server runs with `--plan-engine motis` and MOTIS answered). When MOTIS fails,
+  is too slow (`--motis-timeout`, default 2.5 s) or finds nothing, the answer is RAPTOR's and
+  `planner` is `"raptor"`, so a client never sees an error for it. Older responses lack the key:
+  treat it as `"raptor"`. Everything above holds for both, with these additions for `"motis"`:
+  - a **walk** leg gets `steps`: `[{"turn", "street", "distance_m", "lat", "lon"}, …]`, the
+    street steps in order (`turn`: lower case, as MOTIS gives it, e.g. `continue`, `left`,
+    `stairs`; `street` may be empty; `lat`, `lon`: where the step starts). The key is missing
+    for `"raptor"` and may be missing for a walk with no steps.
+  - a walk's `shape` follows the streets (still 5 decimals, first and last point on the leg's
+    `from` and `to`), and `distance_m` is the street length, not the straight line × 1.3.
+  - walks and rides honour the same 2 min change time at a metro or suburban Stop (the §9
+    transfer rules); a ride's `source` is still `timetable`.
+  - a ride that starts or ends at a metro Stop counts the walk to or from the platform: the
+    first walk starts, and the last one ends, that many seconds earlier or later (when the
+    server knows them; else the times are MOTIS's).
 - **`walk_only`**: `{"distance_m": …, "duration_s": …}` when `from` and `to` are at most
   1000 m apart (straight line), else `null`. It is never one of the `itineraries`.
 - **`lines`, `stops`**: every Line and Stop that a leg names, so the client needs no other call.
@@ -1131,6 +1157,14 @@ Rules:
   - `proastiakos`: the schedule boards `/v2` already holds. No board: no suburban rides.
   - `sources` lists all three with the §4 states. `oasa` is `warming_up` when its GTFS is
     expired and no daily schedule of the service day is cached yet.
+- **citybus.gr cities (rev 26)**: `GET /{city}/v2/plan` answers with the same query, errors, and
+  body, with `planner: "motis"` always, when the server runs with `--motis-url` (else `404
+  not_found`, as before). The city's area is the bounding box of its stops ± 0.02°; the service
+  day is the same 03:00-03:00 Athens day. Ids are the city's own (`her:11`, `her:0114`), `lines`
+  and `stops` are the Line and Stop of the city's `/v2` answers, and `sources` is the city's.
+  There is no RAPTOR here: when MOTIS fails or is too slow the answer is `200` with
+  `itineraries: []` and one more Source, `{"id": "motis", "state": "down"}`, `max-age=5`.
+  At most 4 plans run at once, else `429 busy` with `Retry-After: 2`.
 - **Errors**: `400` `bad_from`, `bad_to`, `bad_after`, `bad_n`, `outside_area`; `429 busy` with
   `Retry-After: 2` when too many plans run at once (a plan costs CPU; the other endpoints are
   not slowed). Never `503`.
