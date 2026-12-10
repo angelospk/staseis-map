@@ -1,0 +1,29 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["T8G399L95P.gr.staseis.app"],
+        "components": [
+          { "/": "/privacy", "exclude": true },
+          { "/": "/privacy/*", "exclude": true },
+          { "/": "/terms", "exclude": true },
+          { "/": "/terms/*", "exclude": true },
+          { "/": "/support", "exclude": true },
+          { "/": "/support/*", "exclude": true },
+          { "/": "/speed", "exclude": true },
+          { "/": "/speed/*", "exclude": true },
+          { "/": "/api/*", "exclude": true },
+          { "/": "/*/stats", "exclude": true },
+          { "/": "/*/stats/*", "exclude": true },
+          { "/": "/*.json", "exclude": true },
+          { "/": "/*.webmanifest", "exclude": true },
+          { "/": "/*.png", "exclude": true },
+          { "/": "/*.svg", "exclude": true },
+          { "/": "/sw.js", "exclude": true },
+          { "/": "/" },
+          { "/": "/*" }
+        ]
+      }
+    ]
+  }
+}
