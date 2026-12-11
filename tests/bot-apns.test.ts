@@ -740,3 +740,179 @@ describe("Live Activity card text", () => {
     expect(endState(null, { line: "040", stop: "ΣΥΝΤΑΓΜΑ" }, "en")).toEqual({ title: "040 · Σύνταγμα", text: "Alert ended", sub: null, progress: 100, chip: null, stale: null });
   });
 });
+
+// ── The app's own rule (v3): minutes or stops, leave now, delay warnings, an exact window ──
+
+const msg = (p: ApnsPush) => (p.payload as { aps: { alert: { title: string; body: string } } }).aps.alert;
+const SLOW = { path_speeds: [1] };   // 1 m/s: about 1000 s a stop, so the minutes and the stops disagree
+
+describe("Bot APNs alerts: the app's rule", () => {
+  it("refuses a rule of the wrong shape, and any rule off the iPhone", async () => {
+    const t = setup();
+    const bad = [
+      null, 5, "minutes", [], {}, { mode: "hours", n: 5 }, { mode: "minutes" }, { mode: "minutes", n: 0 }, { mode: "minutes", n: 61 },
+      { mode: "minutes", n: 2.5 }, { mode: "minutes", n: "5" }, { mode: "stops", n: 31 }, { mode: "stops", n: 3, kind: "ride" },
+      { mode: "stops", n: 3, lateMin: 0 }, { mode: "stops", n: 3, lateMin: 61 }, { mode: "stops", n: 3, lateMin: "5" },
+      { mode: "stops", n: 3, window: null }, { mode: "stops", n: 3, window: { days: 0, startMin: 0, endMin: 60 } },
+      { mode: "stops", n: 3, window: { days: 128, startMin: 0, endMin: 60 } }, { mode: "stops", n: 3, window: { days: 1, startMin: 1439, endMin: 1440 } },
+      { mode: "stops", n: 3, window: { days: 1, startMin: 600, endMin: 600 } }, { mode: "stops", n: 3, window: { days: 1, startMin: 600, endMin: 1441 } },
+      { mode: "stops", n: 3, window: { days: 1, startMin: 600.5, endMin: 700 } }, { mode: "stops", n: 3, window: { days: 1, startMin: 600 } },
+    ];
+    for (const rule of bad) expect((await t.post({ p: payload, apns: apns(), rule })).status, JSON.stringify(rule)).toBe(400);
+    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } };
+    expect((await t.post({ p: payload, sub, rule: { mode: "stops", n: 3 } })).status).toBe(400);
+    expect((await t.post({ p: payload, sub })).status).toBe(201);
+    expect(t.saved()?.alerts.every(a => a.rule === undefined)).toBe(true);
+    t.advance(3000);
+    const ok = await t.post({ p: payload, apns: apns(), rule: { mode: "minutes", n: 60, kind: "arrive", lateMin: null, window: { days: 1, startMin: 0, endMin: 1440 } } });
+    expect(ok.status).toBe(201);
+    expect(t.saved()?.alerts.at(-1)?.rule).toEqual({ mode: "minutes", n: 60, kind: "arrive", window: { days: 1, startMin: 0, endMin: 1440 } });
+  });
+
+  it("keeps the link's n stops and the old wording without a rule", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns() });
+    expect(t.saved()?.alerts[0].rule).toBeUndefined();
+    t.live.vehicles = [bus("s1", 0.5, T0 + 35_000)];   // 4 stops: past the link's 3
+    await t.poll();
+    expect(t.alerts()).toEqual([]);
+    t.live.vehicles = [bus("s2", 1.5, t.now() + 35_000)];
+    await t.poll();
+    expect(msg(t.alerts()[0])).toEqual({ title: "Λεωφορείο", body: "🚌 Το 622 είναι 3 στάσεις πριν από ΣΤΑΣΗ 4 (καθυστέρηση 3′)." });
+  });
+
+  it("minutes: fires on the live time to the stop, not on the link's stops", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns(), rule: { mode: "minutes", n: 5 } });
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000)];   // 2 stops (inside the link's 3), but ~8 minutes
+    await t.poll();
+    expect(t.alerts()).toEqual([]);
+    t.live.vehicles = [bus("s4", 3.5, t.now() + 35_000)];   // ~3 minutes
+    await t.poll();
+    expect(msg(t.alerts()[0])).toEqual({ title: "622 → ΣΤΑΣΗ 4", body: "Το 622 έρχεται: επόμενη στάση ΣΤΑΣΗ 4 (καθυστέρηση 3′)." });
+    const u = setup();
+    await u.post({ p: payload, apns: apns({ lang: "en" }), rule: { mode: "minutes", n: 20 } });
+    u.live.vehicles = [bus("s1", 0.5, T0 + 35_000)];   // 4 stops (past the link's 3), ~19 minutes
+    await u.poll();
+    expect(msg(u.alerts()[0])).toEqual({ title: "622 → ΣΤΑΣΗ 4", body: "The 622 is 4 stops away from ΣΤΑΣΗ 4 (3 min late), in ~19 min." });
+  });
+
+  it("stops: fires within the rule's n stops, also more than the link's 7", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns(), rule: { mode: "stops", n: 10 } });
+    t.live.vehicles = [bus("s1", 0.5, T0 + 35_000, { delay_s: 0 })];
+    await t.poll();
+    expect(msg(t.alerts()[0])).toEqual({ title: "622 → ΣΤΑΣΗ 4", body: "Το 622 είναι 4 στάσεις πριν από ΣΤΑΣΗ 4, σε ~19′." });
+    const u = setup();
+    await u.post({ p: payload, apns: apns(), rule: { mode: "stops", n: 1 } });
+    u.live.vehicles = [bus("s3", 2.5, T0 + 35_000)];
+    await u.poll();
+    expect(u.alerts()).toEqual([]);
+    u.live.vehicles = [bus("s4", 3.5, u.now() + 35_000)];
+    await u.poll();
+    expect(u.alerts()).toHaveLength(1);
+  });
+
+  it("leave: says leave now, in Greek and in English", async () => {
+    for (const [lang, want] of [
+      ["el", { title: "Φύγε τώρα για το 622", body: "Για να είσαι στη στάση ΣΤΑΣΗ 4 πριν έρθει (σε ~8′)." }],
+      ["en", { title: "Leave now for the 622", body: "To be at ΣΤΑΣΗ 4 before it arrives (in ~8 min)." }],
+    ] as const) {
+      const t = setup();
+      await t.post({ p: payload, apns: apns({ lang }), rule: { mode: "minutes", n: 10, kind: "leave" } });
+      t.live.vehicles = [bus("s3", 2.5, T0 + 35_000)];
+      await t.poll();
+      expect(t.alerts().map(msg)).toEqual([want]);
+    }
+  });
+
+  it("lateMin: warns once within the hour, neither ends nor locks the first bus, and stops once locked", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }), rule: { mode: "stops", n: 1, lateMin: 3 } });
+    t.live.vehicles = [bus("s1", 0.5, T0 + 35_000, SLOW)];   // 3 min late, but over an hour away
+    await t.poll();
+    expect(t.alerts()).toEqual([]);
+    t.live.vehicles = [bus("s1", 0.5, t.now() + 35_000)];    // ~19 minutes away
+    await t.poll();
+    expect(t.alerts().map(msg)).toEqual([{ title: "622 αργεί 3′", body: "Για τη στάση ΣΤΑΣΗ 4: φτάνει σε ~19′ (4 στάσεις)." }]);
+    expect(t.saved()?.alerts[0].hit).toBeUndefined();        // a warning: no bus followed
+    t.live.vehicles = [bus("s2", 1.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);                      // once per trip
+    t.live.vehicles = [bus("s4", 3.5, t.now() + 35_000)];
+    await t.poll();
+    expect(msg(t.alerts()[1]).title).toBe("622 → ΣΤΑΣΗ 4");
+    expect(t.saved()?.alerts[0].hit?.vehicle).toBe("v1");
+    t.live.vehicles = [bus("s4", 3.5, t.now() + 35_000), v2("s2", 1.5, t.now() + 35_000, { delay_s: 600 })];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(2);                      // locked: no more warnings
+    // Without a card, a warning does not end the alert either; in English.
+    const u = setup();
+    await u.post({ p: payload, apns: apns({ lang: "en" }), rule: { mode: "stops", n: 1, lateMin: 2 } });
+    u.live.vehicles = [bus("s3", 2.5, T0 + 35_000)];
+    await u.poll();
+    expect(u.alerts().map(msg)).toEqual([{ title: "622 is running 3 min late", body: "For ΣΤΑΣΗ 4: arrives in ~8 min (2 stops)." }]);
+    expect(u.saved()?.alerts).toHaveLength(1);
+    const again = setup({ saved: u.saved(), t0: u.now() });   // the warning stays sent across a restart
+    again.live.vehicles = [bus("s3", 2.5, again.now() + 35_000)];
+    await again.poll();
+    expect(again.alerts()).toEqual([]);
+  });
+
+  it("first bus in minutes picks the soonest, in stops the fewest stops", async () => {
+    for (const [mode, n, want] of [["minutes", 30, "v1"], ["stops", 5, "v2"]] as const) {
+      const t = setup();
+      await t.post({ p: payload, apns: apns({ la: LA }), rule: { mode, n } });
+      t.live.vehicles = [v2("s3", 2.5, T0 + 35_000, SLOW), bus("s2", 1.5, T0 + 35_000)];   // v2: 2 stops, ~28′; v1: 3 stops, ~13′
+      await t.poll();
+      expect(t.alerts().map(opened), mode).toEqual([want]);
+      expect(t.saved()?.alerts[0].hit?.vehicle).toBe(want);
+    }
+  });
+});
+
+describe("Bot APNs alerts: the rule's exact window", () => {
+  const rule = (startMin: number, endMin: number) => ({ mode: "stops", n: 3, window: { days: 127, startMin, endMin } });
+
+  it("makes a one-off link recurring on a 16-hour window, fires in it, sleeps outside, and survives new data and a restart", async () => {
+    const t = setup();
+    const r = await t.post({ p: payload, apns: apns(), rule: rule(360, 1320) });   // 06:00-22:00
+    expect(r).toEqual({ status: 201, body: { id: expect.stringMatching(/^[0-9a-f]{32}$/), until: null } });
+    const a = t.saved()!.alerts[0];
+    expect(a.rep).toEqual({ days: 127, start: 360, len: 960 });
+    expect(a.spec.until).toBe(T0 / 1000 + 12 * 3600);         // 22:00 today
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);                       // in the window: fires, and rests (no card)
+    expect(t.saved()?.alerts).toHaveLength(1);
+    // New stop data with the same stops: the alert is carried over, then the bot restarts.
+    const saved = structuredClone(t.saved()!);
+    saved.alerts[0].ver = "2026-01-01";
+    const again = setup({ saved, t0: T0 + 13 * 3600_000 });   // 23:00: outside
+    again.live.vehicles = [bus("s2", 1.5, again.now())];
+    await again.poll(0);
+    expect(again.alerts()).toEqual([]);
+    expect(again.saved()?.alerts[0]).toMatchObject({ ver: ix.v, rule: rule(360, 1320), rep: { days: 127, start: 360, len: 960 } });
+    const next = T0 + 21 * 3600_000;                          // Friday 07:00
+    again.live.vehicles = [bus("s2", 1.5, next)];
+    await again.poll(next - again.now());
+    expect(again.alerts().map(msg)).toEqual([{ title: "622 → ΣΤΑΣΗ 4", body: "Το 622 είναι 3 στάσεις πριν από ΣΤΑΣΗ 4 (καθυστέρηση 3′), σε ~13′." }]);
+  });
+
+  it("keeps a 23:55-23:59 window that a link cannot carry", async () => {
+    const t0 = T0 + (13 * 60 + 56) * 60_000;                  // Thursday 23:56
+    const t = setup({ t0 });
+    expect(((await t.post({ p: payload, apns: apns(), rule: rule(1435, 1439), everyBus: true })).body as { until: unknown }).until).toBeNull();
+    expect(t.saved()?.alerts[0]).toMatchObject({ rep: { days: 127, start: 1435, len: 4 }, spec: { until: t0 / 1000 + 3 * 60 } });
+    t.live.vehicles = [bus("s2", 1.5, t0 + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);
+    t.live.vehicles = [v2("s2", 1.5, t0 + 3.5 * 60_000)];
+    await t.poll(3.5 * 60_000 - 35_000);                      // 23:59:30: the window is over
+    expect(t.alerts()).toHaveLength(1);
+    const again = setup({ saved: t.saved(), t0: t0 + 24 * 3600_000 });   // Friday 23:56
+    again.live.vehicles = [v2("s2", 1.5, again.now())];
+    await again.poll(0);
+    expect(again.alerts().map(opened)).toEqual(["v2"]);
+  });
+});

@@ -37,6 +37,29 @@ export function hitAlert(h: AlertHit, stop: string, lang: Lang): { title: string
   return { title: T.en.title, body: h.left === 1 ? `🚌 The ${h.line} is coming: its next stop is ${stop}${d}.` : `🚌 The ${h.line} is ${h.left} stops before ${stop}${d}.` };
 }
 
+// A hit of an alert with the app's own rule (v3): seconds to the stop, and late: a delay warning on the way.
+export type RuleHit = AlertHit & { eta_s?: number | null; late?: boolean };
+
+// The alert of a rule's hit, word for word the app's (ruleHitText and hitText in lib/core/rules.dart, app_*.arb).
+export function ruleHitAlert(h: RuleHit, kind: "arrive" | "leave" | undefined, stop: string, lang: Lang): { title: string; body: string } {
+  const em = h.eta_s != null && Math.round(h.eta_s / 60) > 0 ? Math.round(h.eta_s / 60) : null;   // none under half a minute
+  const stops = T[lang].stops, el = lang === "el";
+  if (h.late) {
+    const d = Math.round((h.delay_s ?? 0) / 60), left = h.left != null ? ` (${stops(h.left)})` : "";
+    return el ? { title: `${h.line} αργεί ${d}′`, body: `Για τη στάση ${stop}${em ? `: φτάνει σε ~${em}′` : ""}${left}.` }
+      : { title: `${h.line} is running ${d} min late`, body: `For ${stop}${em ? `: arrives in ~${em} min` : ""}${left}.` };
+  }
+  if (kind === "leave") return el
+    ? { title: `Φύγε τώρα για το ${h.line}`, body: `Για να είσαι στη στάση ${stop} πριν έρθει${em ? ` (σε ~${em}′)` : ""}.` }
+    : { title: `Leave now for the ${h.line}`, body: `To be at ${stop} before it arrives${em ? ` (in ~${em} min)` : ""}.` };
+  const dm = h.delay_s != null && h.delay_s >= 60 ? Math.round(h.delay_s / 60) : null;
+  const late = dm == null ? "" : el ? ` (καθυστέρηση ${dm}′)` : ` (${dm} min late)`;
+  const title = `${h.line} → ${stop}`;
+  if (h.left === 1) return { title, body: el ? `Το ${h.line} έρχεται: επόμενη στάση ${stop}${late}.` : `The ${h.line} is coming: next stop ${stop}${late}.` };
+  return { title, body: el ? `Το ${h.line} είναι ${stops(h.left)} πριν από ${stop}${late}${em ? `, σε ~${em}′` : ""}.`
+    : `The ${h.line} is ${stops(h.left)} away from ${stop}${late}${em ? `, in ~${em} min` : ""}.` };
+}
+
 // The live card: "040 · Σύνταγμα σε 3′" / "φτάνει 20:15 · 2 στάσεις · στην ώρα του", or no bus yet.
 // nowS: Unix s; progress: 0..100 of the way since the bus was first seen, or -1.
 export function cardState(bus: CardBus | null, fallback: { line: string; stop: string }, nowS: number, progress: number, lang: Lang): CardState {

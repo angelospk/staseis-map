@@ -11,6 +11,8 @@
 // a Live Activity the alert is then done, with one the card follows that bus only (hit) until it passes the stop,
 // is not seen coming for 3 minutes, or 20 minutes went by. Then a one-off alert goes, and a recurring one rests
 // until the end of today's window (doneUntil). The app may also send until (Unix s, 1 minute to 4 hours away).
+// The app (v3) may send its own rule: n minutes or n stops, "leave now", delay warnings, and an exact window that makes
+// the alert recurring (ApnsRule, ruleCheck); without it the link's n stops and wording hold, as before.
 // Rail alerts (metro, tram, suburban, src/lib/railAlerts.ts): the same endpoint with {rail, sub}; they watch a
 // stop's /v2 board instead of the lines, and are kept apart from the bus alerts. In Telegram: the page posts
 // {rail, tg: true} and gets a start payload ("r" + a random code, 15 minutes, in memory only); /start with it
@@ -22,10 +24,10 @@
 // and nothing goes out when the save fails. The update offset is saved only with what the updates
 // changed: a crash in between gets the updates again from Telegram.
 
-import { AlertWatch, approaching, hitText, MAX_FIX_AGE_S, type AlertHit, type AlertSpec } from "../src/lib/alerts";
+import { AlertWatch, approaching, hitText, MAX_FIX_AGE_S, type AlertSpec } from "../src/lib/alerts";
 import { upcomingStops } from "../src/lib/eta";
 import type { ApnsEnv, ApnsPush, ApnsSend } from "./apns";
-import { cardState, changedText, endState, hitAlert, passedState, pushTitle, type CardBus, type CardState, type Lang } from "./apnsCard";
+import { cardState, changedText, endState, hitAlert, passedState, pushTitle, ruleHitAlert, type CardBus, type CardState, type Lang, type RuleHit } from "./apnsCard";
 import { clock } from "../src/lib/format";
 import { walkUrl } from "../src/lib/maps";
 import { railCheck, railHitText, railNoneText, type RailSpec } from "../src/lib/railAlerts";
@@ -63,6 +65,14 @@ export interface SavedAlert {
   everyBus?: boolean;   // iPhone: true fires for every bus; else the first bus ends the alert (hit)
   hit?: TrackedBus;      // iPhone, first bus: the bus that fired, followed until it passes (times Unix s)
   doneUntil?: number;   // recurring: done for the window that ends then (its spec.until)
+  rule?: ApnsRule;      // iPhone v3: the app's own rule (minutes or stops, leave, delay, window); none: the link's n stops
+}
+// The app's alert rule (lib/core/rules.dart): fire n minutes or n stops before the stop, as "arrive" or "leave now",
+// and a delay warning when the bus runs lateMin minutes late. window: its exact recurring window (Athens), which
+// replaces the link's rounded one. Its fired trips are kept in watch, as AlertWatch keeps them.
+export interface ApnsRule {
+  mode: "minutes" | "stops"; n: number; kind?: "arrive" | "leave"; lateMin?: number | null;
+  window?: { days: number; startMin: number; endMin: number };
 }
 // The bus an alert fired for: seenAt is when it was last seen coming to the stop.
 export interface TrackedBus { vehicle: string; line: string; at: number; seenAt: number }
@@ -108,6 +118,7 @@ const LA_PASSED_S = 90;        // "the bus passed" stays this long
 const HIT_LOST_S = 180;        // a tracked bus not seen coming this long has passed (or its GPS dropped at the stop)
 const HIT_MAX_S = 20 * 60;     // a tracked bus is followed at most this long after its push
 const UNTIL_MIN_S = 60, UNTIL_MAX_S = 4 * 3600;   // an iPhone one-off alert's own end, from now
+const RULE_KEEP_S = 2 * 3600;  // a rule's fired trip is not fired again for this long (as AlertWatch's)
 const APNS_GONE = new Set(["BadDeviceToken", "Unregistered"]);
 const APNS_RETRY_MS = [2000, 6000, 15_000];   // an alert push that met no answer, 429 or 5xx goes again this long after
 const APNS_RETRY_MAX_MS = 5 * 60_000;         // never later than this after its first try
@@ -600,14 +611,17 @@ export class Bot {
   // The id is random and is the only way to stop an alert from outside.
   async web(req: { method: string; path: string; body: unknown }): Promise<{ status: number; body?: unknown }> {
     if (req.method === "POST" && req.path === "/alerts") {
-      const b = req.body as { p?: unknown; rail?: unknown; sub?: unknown; tg?: unknown; apns?: unknown; everyBus?: unknown; until?: unknown } | null;
+      const b = req.body as { p?: unknown; rail?: unknown; sub?: unknown; tg?: unknown; apns?: unknown; everyBus?: unknown; until?: unknown; rule?: unknown } | null;
+      if (b?.rule !== undefined && b.apns === undefined) return { status: 400, body: { error: "bad" } };   // the app's rule is for the iPhone only
       if (b?.apns !== undefined) {
         if (!this.d.apns) return { status: 503, body: { error: "apns_disabled" } };
         const apns = apnsTarget(b.apns);
         if (!apns || typeof b.p !== "string" || b.sub !== undefined || b.rail !== undefined || b.tg !== undefined) return { status: 400, body: { error: "bad" } };
         if ((b.everyBus !== undefined && typeof b.everyBus !== "boolean") || (b.until !== undefined && !(typeof b.until === "number" && Number.isFinite(b.until))))
           return { status: 400, body: { error: "bad" } };
-        const m = await this.create(b.p, `apns:${apns.token}`, { apns }, { everyBus: b.everyBus === true, until: b.until as number | undefined });
+        const rule = b.rule === undefined ? undefined : apnsRule(b.rule);
+        if (rule === null) return { status: 400, body: { error: "bad" } };
+        const m = await this.create(b.p, `apns:${apns.token}`, { apns }, { everyBus: b.everyBus === true, until: b.until as number | undefined, rule });
         if (!m.ok) return { status: { data: 503, updating: 503, bad: 400, old: 409, soon: 429, busy: 503, full: 409 }[m.why], body: { error: m.why } };
         // A recurring alert does not end: its spec.until is only the current window's end (or the last one's).
         return { status: 201, body: { id: m.a.id, until: m.a.rep ? null : m.a.spec.until } };
@@ -723,9 +737,10 @@ export class Bot {
   }
 
   // A new alert from a link payload, for one chat or push subscription (owner: what the limits count).
-  // opts (iPhone): everyBus, and a one-off alert's own end (Unix s, kept 1 minute to 4 hours away).
+  // opts (iPhone): everyBus, a one-off alert's own end (Unix s, kept 1 minute to 4 hours away), and the app's rule,
+  // whose window makes the alert recurring on its exact times (also from a one-off link: a "2" link has 5-minute steps).
   private async create(payload: string, owner: number | string, to: { chat: number } | { push: PushSub } | { apns: ApnsTarget },
-    opts?: { everyBus: boolean; until?: number }): Promise<Made> {
+    opts?: { everyBus: boolean; until?: number; rule?: ApnsRule }): Promise<Made> {
     await this.loadData();
     if (!this.ix) return { ok: false, why: "data" };
     let d = decodeAlert(this.ix, payload);
@@ -735,6 +750,8 @@ export class Bot {
       d = decodeAlert(this.ix, payload);
     }
     if (!d.ok) return { ok: false, why: d.why };
+    const w = opts?.rule?.window;
+    if (w) d = { ...d, rep: { days: w.days, start: w.startMin, len: w.endMin - w.startMin } };
     if (d.rep && "push" in to) return { ok: false, why: "bad" };   // recurring is for Telegram only
     const ix = this.ix;
     if (this.staticVer !== ix.v) return { ok: false, why: "updating" };
@@ -761,7 +778,7 @@ export class Bot {
     };
     const id = "chat" in to ? Math.random().toString(36).slice(2, 10) : crypto.randomUUID().replaceAll("-", "");
     const a: SavedAlert = { id, ...to, ver: ix.v, spec, label: spec.lines[0].variants[0].name!, ...(d.rep && { rep: d.rep }), watch: new AlertWatch().snapshot(),
-      ...("apns" in to && { everyBus: opts?.everyBus === true }) };
+      ...("apns" in to && { everyBus: opts?.everyBus === true }), ...(opts?.rule && { rule: opts.rule }) };
     this.state.alerts.push(a);
     this.watches.set(a.id, new AlertWatch());
     // Telegram saves it with the update offset (handle()); a push alert is answered now, so saved now.
@@ -860,7 +877,7 @@ export class Bot {
 
   private check(line: string, live: LineLive, stat: LineStatic, nowS: number) {
     this.lastLive.set(line, { live, stat, nowS });
-    const out: { a: SavedAlert; h: AlertHit; name: string; text: string; url?: string }[] = [];
+    const out: { a: SavedAlert; h: RuleHit; name: string; text: string; url?: string }[] = [];
     const cards: SavedAlert[] = [];
     const done: { a: SavedAlert; passed: boolean }[] = [];
     let seen = false;   // a tracked bus seen coming: saved, so a restart does not count it lost
@@ -874,13 +891,23 @@ export class Bot {
         if (a.apns?.la) cards.push(a);
         continue;
       }
-      const w = this.watches.get(a.id) ?? new AlertWatch(a.watch);
-      this.watches.set(a.id, w);
-      let hits = w.check(a.spec, { [line]: live }, { [line]: stat }, nowS);
-      a.watch = w.snapshot();
-      if (first && hits.length) {   // the first bus: the nearest one alone; without a card the alert is done
-        const h = hits.reduce((b, x) => (x.left < b.left ? x : b));
-        hits = [h];
+      let hits: (RuleHit & { key?: string })[];
+      if (a.rule) hits = this.ruleCheck(a, a.rule, line, live, stat, nowS);
+      else {
+        const w = this.watches.get(a.id) ?? new AlertWatch(a.watch);
+        this.watches.set(a.id, w);
+        hits = w.check(a.spec, { [line]: live }, { [line]: stat }, nowS);
+        a.watch = w.snapshot();
+      }
+      // The first bus: the nearest arrival alone; without a card the alert is done. A delay warning is not the
+      // bus's arrival: it goes out, and neither ends the alert nor follows a bus (endsRule in the app's rules.dart).
+      const arrivals = hits.filter(x => !x.late);
+      if (first && arrivals.length) {
+        const r = a.rule;
+        const h = r ? arrivals.reduce((b, x) => (nearer(r.mode, x, b) ? x : b)) : arrivals.reduce((b, x) => (x.left < b.left ? x : b));
+        const dropped = new Set(arrivals.filter(x => x !== h).map(x => x.key));
+        if (r && dropped.size) a.watch = { ...a.watch, fired: a.watch.fired.filter(([k]) => !dropped.has(k)) };   // those buses may alert later
+        hits = hits.filter(x => x.late || x === h);
         if (a.apns!.la) a.hit = { vehicle: h.vehicle, line: h.line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
         else done.push({ a, passed: false });
       }
@@ -897,6 +924,35 @@ export class Bot {
     }
     ends();
     for (const a of cards) this.updateCard(a, nowS);
+  }
+
+  // The hits of an alert with the app's rule on a poll of its line (RuleWatcher.check in the app's rules.dart):
+  // each trip fires once as an arrival (n minutes or n stops before the stop) and once as a delay warning. The
+  // fired trips live in a.watch, saved with the alert, and clear with a new spec.until as AlertWatch's do.
+  private ruleCheck(a: SavedAlert, r: ApnsRule, line: string, live: LineLive, stat: LineStatic, nowS: number): (RuleHit & { key: string })[] {
+    const fired = new Map(a.watch.until === a.spec.until ? a.watch.fired : []);
+    for (const [k, t] of fired) if (nowS - t > RULE_KEEP_S) fired.delete(k);
+    const hits: (RuleHit & { key: string })[] = [];
+    if (nowS <= a.spec.until) for (const l of a.spec.lines) if (l.line === line) for (const v of live.vehicles) {
+      const at = l.variants.find(x => x.id === v.variant), variant = at && stat.variants[at.id], stops = variant?.stops;
+      if (!at || !variant || !stops || !(nowS - v.position_at <= MAX_FIX_AGE_S) || (at.name != null && stat.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
+      const left = approaching(stops, at.i, v, nowS);
+      if (left == null) continue;
+      const eta_s = etaTo(variant, stat, v, at.i, nowS, this.citybus);
+      const key = `${line}|${v.trip_id ?? `${v.id}|${v.variant}`}|${at.i}`;
+      const h = { line, vehicle: v.id, left, stop: stops[at.i], delay_s: v.delay_s, eta_s };
+      // Within the hour only: a bus waiting at its start grows a delay long before it matters.
+      if (r.lateMin != null && eta_s != null && eta_s <= 3600 && (v.delay_s ?? 0) >= r.lateMin * 60 && !fired.has(`late|${key}`)) {
+        fired.set(`late|${key}`, nowS);
+        hits.push({ ...h, late: true, key: `late|${key}` });
+      }
+      const fire = r.mode === "minutes" ? eta_s != null && eta_s <= r.n * 60 : left >= 1 && left <= r.n;
+      if (!fire || fired.has(key)) continue;
+      fired.set(key, nowS);
+      hits.push({ ...h, key });
+    }
+    a.watch = { until: a.spec.until, fired: [...fired] };
+    return hits;
   }
 
   // The tracked bus on a poll of its line: true when it passed the stop (on another variant, or its next stop
@@ -936,9 +992,9 @@ export class Bot {
   }
 
   // An alert push of a hit, with what the app opens on a tap (parseOpen in the app's background/service.dart).
-  private apnsHit(a: SavedAlert, h: AlertHit, name: string, live: LineLive, stat: LineStatic) {
+  private apnsHit(a: SavedAlert, h: RuleHit, name: string, live: LineLive, stat: LineStatic) {
     const stop = stat.stops[h.stop], v = live.vehicles.find(x => x.id === h.vehicle);
-    const { title, body } = hitAlert(h, name, a.apns!.lang);
+    const { title, body } = a.rule ? ruleHitAlert(h, a.rule.kind, name, a.apns!.lang) : hitAlert(h, name, a.apns!.lang);
     const open = { line: h.line, vehicle: h.vehicle, stop: name, lat: stop?.lat ?? 0, lon: stop?.lon ?? 0,
       busLat: v?.lat ?? null, busLon: v?.lon ?? null, variant: v?.variant ?? null, city: this.d.city ?? "athens" };
     this.apnsAlert(a, title, body, open);
@@ -1146,11 +1202,43 @@ function nearBuses(l: AlertSpec["lines"][number], live: LineLive, stat: LineStat
     if (!at || !variant || !stops || (at.name != null && stat.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
     const left = approaching(stops, at.i, v, nowS);
     if (left == null || left < 1) continue;
-    const up = upcomingStops(variant, stat.stops, v, citybus).find(x => x.i === at.i);
     out.push({ vehicle: v.id, line: l.line, stop: stat.stops[stops[at.i]]?.name ?? at.name ?? "", left, delay_s: v.delay_s,
-      eta_s: up ? Math.max(0, up.at - nowS) : null });
+      eta_s: etaTo(variant, stat, v, at.i, nowS, citybus) });
   }
   return out;
+}
+
+// Seconds from nowS until the vehicle reaches stop i of its variant, or null when the shape gives no time.
+function etaTo(variant: LineStatic["variants"][string], stat: LineStatic, v: LineLive["vehicles"][number], i: number, nowS: number, citybus: boolean): number | null {
+  const up = upcomingStops(variant, stat.stops, v, citybus).find(x => x.i === i);
+  return up ? Math.max(0, up.at - nowS) : null;
+}
+
+// A rule's first bus (firstHits in the app's rules.dart): by the rule's own measure first, then the other; a
+// missing time counts as far.
+const nearer = (mode: ApnsRule["mode"], a: RuleHit, b: RuleHit) => {
+  const s = a.left - b.left, e = (a.eta_s ?? Infinity) - (b.eta_s ?? Infinity);
+  const [first, then] = mode === "stops" ? [s, e] : [e, s];
+  return first !== 0 && !Number.isNaN(first) ? first < 0 : then < 0;
+};
+
+// The app's rule as the bot keeps it, or null: whole numbers in range (minutes 1..60, stops 1..30, late 1..60
+// minutes), and a window of weekdays (bit 0 Monday) and Athens minutes, at least one minute long.
+function apnsRule(x: unknown): ApnsRule | null {
+  const r = x as Record<string, unknown> | null;
+  if (!r || typeof r !== "object" || Array.isArray(r)) return null;
+  const int = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
+  const { mode, n, kind, lateMin } = r;
+  if ((mode !== "minutes" && mode !== "stops") || !int(n, 1, mode === "minutes" ? 60 : 30)) return null;
+  if (kind !== undefined && kind !== "arrive" && kind !== "leave") return null;
+  if (lateMin !== undefined && lateMin !== null && !int(lateMin, 1, 60)) return null;
+  let window: ApnsRule["window"];
+  if (r.window !== undefined) {
+    const w = r.window as Record<string, unknown> | null;
+    if (!w || typeof w !== "object" || Array.isArray(w) || !int(w.days, 1, 127) || !int(w.startMin, 0, 1438) || !int(w.endMin, w.startMin + 1, 1440)) return null;
+    window = { days: w.days, startMin: w.startMin, endMin: w.endMin };
+  }
+  return { mode, n, ...(kind !== undefined && { kind }), ...(lateMin != null && { lateMin }), ...(window && { window }) };
 }
 
 // A subscription the bot may send to: https, a known push service, keys of the right size.
