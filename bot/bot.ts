@@ -109,9 +109,12 @@ const HIT_LOST_S = 180;        // a tracked bus not seen coming this long has pa
 const HIT_MAX_S = 20 * 60;     // a tracked bus is followed at most this long after its push
 const UNTIL_MIN_S = 60, UNTIL_MAX_S = 4 * 3600;   // an iPhone one-off alert's own end, from now
 const APNS_GONE = new Set(["BadDeviceToken", "Unregistered"]);
+const APNS_RETRY_MS = [2000, 6000, 15_000];   // an alert push that met no answer, 429 or 5xx goes again this long after
+const APNS_RETRY_MAX_MS = 5 * 60_000;         // never later than this after its first try
 // Push services of the browsers: the bot sends only there, never to any other URL it is given.
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
 
+type Queued = { method: string; body: Record<string, unknown>; keep?: boolean };
 type Made = { ok: true; a: SavedAlert; n: number } | { ok: false; why: "data" | "bad" | "old" | "updating" | "soon" | "busy" | "full" };
 
 // The bot's menu (setMyCommands, bot/main.ts calls init()) and the reply keyboard that comes with HELP.
@@ -184,7 +187,8 @@ export class Bot {
   private lines = new Map<string, { next: number; busy: boolean; errors: number }>();
   private stops = new Map<string, { next: number; busy: boolean; errors: number }>();
   private lastStart = new Map<number | string, number>();
-  private queue: { method: string; body: Record<string, unknown>; keep?: boolean }[] = [];   // keep: goes out although the batch's save fails
+  private queue: Queued[] = [];   // keep: goes out although the batch's save fails
+  private retries: { at: number; m: Queued }[] = [];   // alert pushes to try again (apnsOne), queued by tick() once due
   private mark: ReturnType<Bot["snap"]> | null = null;
   private draining: Promise<void> | null = null;
   private railLinks = new Map<string, { spec: Omit<RailSpec, "until">; at: number }>();
@@ -301,6 +305,11 @@ export class Bot {
   // Once a second: end old alerts, ask the due lines.
   async tick() {
     const now = this.d.now(), nowS = now / 1000;
+    if (this.retries.length) {
+      const due = this.retries.filter(r => now >= r.at);
+      this.retries = this.retries.filter(r => now < r.at);
+      for (const r of due) if (now - (r.m.body.first as number) < APNS_RETRY_MAX_MS) this.queue.push(r.m);
+    }
     // A tracked bus not seen coming for 3 minutes, 20 minutes after its push, or past the alert's end: done,
     // also when no poll answers.
     const lost = this.state.alerts.filter(a => a.hit && (nowS - a.hit.seenAt >= HIT_LOST_S || nowS - a.hit.at >= HIT_MAX_S || nowS > a.spec.until));
@@ -363,7 +372,7 @@ export class Bot {
     while (this.queue.length) {
       const m = this.queue.shift()!;
       if (m.method === "push") { await this.pushOne(m.body.sub as PushSub, m.body.data as string); continue; }
-      if (m.method === "apns") { await this.apnsOne(m.body.push as ApnsPush); continue; }
+      if (m.method === "apns") { await this.apnsOne(m); continue; }
       let r = await this.d.tg(m.method, m.body);
       if (!r.ok && r.error_code === 429) {   // too fast: wait as told, try once more
         await this.d.sleep((r.parameters?.retry_after ?? 5) * 1000);
@@ -600,7 +609,8 @@ export class Bot {
           return { status: 400, body: { error: "bad" } };
         const m = await this.create(b.p, `apns:${apns.token}`, { apns }, { everyBus: b.everyBus === true, until: b.until as number | undefined });
         if (!m.ok) return { status: { data: 503, updating: 503, bad: 400, old: 409, soon: 429, busy: 503, full: 409 }[m.why], body: { error: m.why } };
-        return { status: 201, body: { id: m.a.id, until: m.a.spec.until } };
+        // A recurring alert does not end: its spec.until is only the current window's end (or the last one's).
+        return { status: 201, body: { id: m.a.id, until: m.a.rep ? null : m.a.spec.until } };
       }
       if (b?.tg === true && b.rail !== undefined && b.sub === undefined) return await this.railLink(b.rail);
       const sub = pushSub(b?.sub);
@@ -622,7 +632,8 @@ export class Bot {
         if (!this.save()) { this.state.alerts = buses; this.state.rails = rails; return { status: 503, body: { error: "save" } }; }
         this.watches.delete(id);
         this.queue = this.queue.filter(q => q.body.alert !== id);   // its pushes not sent yet
-        if (gone) this.endCard(gone);
+        this.retries = this.retries.filter(r => r.m.body.alert !== id);
+        if (gone) this.endOwnCard(gone);
       }
       return { status: 204 };
     }
@@ -756,7 +767,7 @@ export class Bot {
     // Telegram saves it with the update offset (handle()); a push alert is answered now, so saved now.
     // On a failed save all is as before (the dropped alerts' watches come back from their snapshots).
     if (!("chat" in to) && !this.save()) { this.watches.delete(a.id); this.state.alerts = before; return { ok: false, why: "busy" }; }
-    for (const x of drop) this.endCard(x);
+    for (const x of drop) this.endOwnCard(x);
     return { ok: true, a, n: d.n };
   }
 
@@ -976,6 +987,14 @@ export class Bot {
       payload: { aps: { timestamp: ts, event: "end", "dismissal-date": ts + (passed ? LA_PASSED_S : LA_DISMISS_S), "content-state": state } } } satisfies ApnsPush } });
   }
 
+  // A stopped alert's Live Activity ends, unless an alert left still drives it (the app made a new alert for the
+  // same card): then only this alert's last state goes.
+  private endOwnCard(a: SavedAlert) {
+    const la = a.apns?.la;
+    if (la && this.state.alerts.some(x => x !== a && x.apns?.la === la)) this.cards.delete(a.id);
+    else this.endCard(a);
+  }
+
   // One rail stop's board: one request at a time, never within 20 s. On an error, back off as poll() does.
   private async pollStop(stop: string) {
     const now = this.d.now();
@@ -1050,20 +1069,29 @@ export class Bot {
 
   // 410, BadDeviceToken or Unregistered: the device token's alerts go (as a web push 404/410); the same of a
   // Live Activity token ends only the card: the alerts go on as pushes.
-  private async apnsOne(p: ApnsPush) {
+  // An alert push that met no answer, 429 or 5xx goes again, at most 3 times (APNS_RETRY_MS). A card update
+  // does not: the next poll sends a newer one.
+  private async apnsOne(m: Queued) {
     if (!this.d.apns) return;
+    const p = m.body.push as ApnsPush;
     const r = await this.d.apns(p);
     if (r.status === 410 || (r.reason && APNS_GONE.has(r.reason))) {
       if (p.type === "alert") {
         for (const a of this.state.alerts) if (a.apns?.token === p.token) this.cards.delete(a.id);
         this.remove(a => a.apns?.token === p.token);
         this.queue = this.queue.filter(q => (q.body.push as ApnsPush | undefined)?.token !== p.token);
+        this.retries = this.retries.filter(x => (x.m.body.push as ApnsPush).token !== p.token);
       } else {
         for (const a of this.state.alerts) if (a.apns?.la === p.token) { delete a.apns.la; this.cards.delete(a.id); }
         this.queue = this.queue.filter(q => (q.body.push as ApnsPush | undefined)?.token !== p.token);
       }
       this.save();
-    } else if (r.status < 200 || r.status >= 300) console.error(`apns ${p.type}: ${r.status || "network"} ${r.reason ?? ""}`);
+    } else if (r.status < 200 || r.status >= 300) {
+      console.error(`apns ${p.type}: ${r.status || "network"} ${r.reason ?? ""}`);
+      const tries = (m.body.tries as number | undefined) ?? 0, now = this.d.now();
+      if (p.type === "alert" && (r.status === 0 || r.status === 429 || r.status >= 500) && tries < APNS_RETRY_MS.length)
+        this.retries.push({ at: now + APNS_RETRY_MS[tries], m: { method: "apns", keep: true, body: { ...m.body, tries: tries + 1, first: m.body.first ?? now } } });
+    }
   }
 
   private send(chat: number, text: string, alertId?: string, url?: string) {

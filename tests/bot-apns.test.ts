@@ -229,6 +229,34 @@ describe("Bot APNs alerts: POST /alerts", () => {
     expect((await t.post({ p: payload, sub })).status).toBe(201);   // web push works on
   });
 
+  it("does not end a Live Activity that a newer alert of the device still uses", async () => {
+    const t = setup();
+    const { id: first } = (await t.post({ p: payload, apns: apns({ la: LA }) })).body as { id: string };
+    t.advance(3000);
+    await t.post({ p: payload, apns: apns({ la: LA }) });   // the app replaced the alert, same Live Activity
+    expect((await t.bot.web({ method: "DELETE", path: `/alerts/${first}`, body: null })).status).toBe(204);
+    await t.bot.flush();
+    expect(t.cards()).toEqual([]);                          // no "end" to the card the new alert drives
+    expect(t.saved()?.alerts).toHaveLength(1);
+    const { id: other } = (await t.post({ p: payload, apns: apns({ token: "c3".repeat(32), la: "d4".repeat(40) }) })).body as { id: string };
+    expect((await t.bot.web({ method: "DELETE", path: `/alerts/${other}`, body: null })).status).toBe(204);
+    await t.bot.flush();
+    expect(t.cards().map(p => [p.token, (p.payload as Aps).aps.event])).toEqual([["d4".repeat(40), "end"]]);   // its own card ends
+  });
+
+  it("does not end a dropped alert's Live Activity that a kept alert still uses", async () => {
+    const t = setup();
+    for (let k = 0; k < 6; k++) { await t.post({ p: payload, apns: apns({ la: LA }) }); t.advance(3000); }   // the 6th drops the 1st
+    await t.bot.flush();
+    expect(t.saved()?.alerts).toHaveLength(5);
+    expect(t.cards()).toEqual([]);
+    const t2 = setup();
+    await t2.post({ p: payload, apns: apns({ la: "d4".repeat(40) }) });
+    for (let k = 0; k < 5; k++) { t2.advance(3000); await t2.post({ p: payload, apns: apns({ la: LA }) }); }
+    await t2.bot.flush();
+    expect(t2.cards().map(p => [p.token, (p.payload as Aps).aps.event])).toEqual([["d4".repeat(40), "end"]]);
+  });
+
   it("keeps 5 one-off alerts per device and stops one by its id", async () => {
     const t = setup();
     const ids: string[] = [];
@@ -365,6 +393,69 @@ describe("Bot APNs alerts: gone devices", () => {
     expect(t.cards()).toHaveLength(1);                 // no more cards
   });
 
+  it("tries an alert push again on 503 or no answer, 2 s, 6 s and 15 s later, then gives up", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns() });
+    const fails = [{ status: 503, reason: "ServiceUnavailable" }, { status: 0 }];
+    t.reply(p => (p.type === "alert" ? fails.shift() ?? { status: 200 } : { status: 200 }));
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);
+    await t.poll(1000);
+    expect(t.alerts()).toHaveLength(1);                // not before 2 s
+    await t.poll(1000);
+    expect(t.alerts()).toHaveLength(2);                // 2 s: no answer
+    await t.poll(5000);
+    expect(t.alerts()).toHaveLength(2);
+    await t.poll(1000);
+    expect(t.alerts()).toHaveLength(3);                // 6 s: sent
+    await t.poll(60_000);
+    expect(t.alerts()).toHaveLength(3);                // nothing more
+    expect(new Set(t.alerts().map(p => JSON.stringify(p))).size).toBe(1);   // the same push each time
+    const u = setup();
+    await u.post({ p: payload, apns: apns() });
+    u.reply(() => ({ status: 429, reason: "TooManyRequests" }));
+    u.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await u.poll();
+    for (let k = 0; k < 30; k++) await u.poll(1000);
+    expect(u.alerts()).toHaveLength(4);                // the first try and 3 more
+  });
+
+  it("never tries an alert push again on a permanent error", async () => {
+    for (const r of [{ status: 400, reason: "BadDeviceToken" }, { status: 403, reason: "InvalidProviderToken" }, { status: 410, reason: "Unregistered" }, { status: 413, reason: "PayloadTooLarge" }]) {
+      const t = setup();
+      await t.post({ p: payload, apns: apns() });
+      t.reply(() => r);
+      t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+      await t.poll();
+      for (let k = 0; k < 30; k++) await t.poll(1000);
+      expect(t.alerts()).toHaveLength(1);
+    }
+  });
+
+  it("does not try again a push older than 5 minutes, nor one of a device that is gone", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns() });
+    t.reply(() => ({ status: 503 }));
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    await t.poll(5 * 60_000);                          // the retry was due long ago: too late now
+    expect(t.alerts()).toHaveLength(1);
+    const g = setup();
+    await g.post({ p: payload, apns: apns(), everyBus: true });
+    g.reply(() => ({ status: 503 }));
+    g.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await g.poll();
+    g.reply(() => ({ status: 410, reason: "Unregistered" }));
+    await g.poll(1000);
+    g.live.vehicles = [v2("s2", 1.5, g.now() + 1000)];
+    await g.poll(1000);                                // a new hit fails 410 before the retry: the device is gone
+    const n = g.alerts().length;
+    for (let k = 0; k < 30; k++) await g.poll(1000);
+    expect(g.alerts()).toHaveLength(n);
+    expect(g.saved()?.alerts).toEqual([]);
+  });
+
   it("keeps the alert on other errors", async () => {
     const t = setup();
     await t.post({ p: payload, apns: apns(), everyBus: true });
@@ -422,7 +513,16 @@ describe("Bot APNs alerts: everyBus and until", () => {
     const t = setup();
     const r = await t.post({ p: repPayload, apns: apns(), until: T0 / 1000 + 600 });
     expect(r.status).toBe(201);
-    expect((r.body as { until: number }).until).toBe(T0 / 1000);   // 10:00: before the window (10:30), as without until
+    expect((r.body as { until: number | null }).until).toBeNull();   // a recurring alert does not end: no end to show
+    expect(t.saved()?.alerts[0].spec.until).toBe(T0 / 1000);        // 10:00: before the window (10:30), as without until
+  });
+
+  it("answers until null for a recurring alert, inside its window and outside it", async () => {
+    const t = setup({ t0: T0 + 45 * 60_000 });                        // 10:45: inside the window
+    expect(((await t.post({ p: repPayload, apns: apns() })).body as { until: unknown }).until).toBeNull();
+    const out = setup({ t0: T0 + 2 * 3600_000 });                     // 12:00: after it
+    const r = await out.post({ p: repPayload, apns: apns() });
+    expect(r).toEqual({ status: 201, body: { id: expect.stringMatching(/^[0-9a-f]{32}$/), until: null } });
   });
 
   it("ends a one-off alert at its own end", async () => {

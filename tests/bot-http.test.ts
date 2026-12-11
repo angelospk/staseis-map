@@ -86,6 +86,35 @@ describe("push HTTP API", () => {
   });
 });
 
+describe("push HTTP API with APNs alone (no VAPID keys)", () => {
+  let srv: Server, url = "";
+  const seen: unknown[] = [];
+  beforeAll(async () => {
+    const web = async (req: { method: string; path: string; body: unknown }) => { seen.push(req.body); return { status: 201, body: { id: "x", until: 1 } }; };
+    srv = createServer(pushApi({ web }, { origins: [ORIGIN] }));
+    await new Promise<void>(r => srv.listen(0, "127.0.0.1", r));
+    url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  });
+  afterAll(() => new Promise<void>(r => srv.close(() => r())));
+  const send = (body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${url}/alerts`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+
+  it("serves the app's APNs alerts and Telegram rail links, and refuses web push", async () => {
+    const apns = { token: "a1".repeat(32), env: "prod" };
+    expect((await send({ p: "1abc", apns }, { "cf-connecting-ip": "1.0.0.1" })).status).toBe(201);
+    expect((await send({ rail: {}, tg: true }, { origin: ORIGIN, "cf-connecting-ip": "1.0.0.2" })).status).toBe(201);
+    const r = await send({ p: "1abc", sub: {} }, { origin: ORIGIN, "cf-connecting-ip": "1.0.0.3" });
+    expect(r.status).toBe(503);
+    expect(await r.json()).toEqual({ error: "push_disabled" });
+    expect((await send({ rail: {}, sub: {} }, { origin: ORIGIN, "cf-connecting-ip": "1.0.0.4" })).status).toBe(503);
+    expect(seen).toEqual([{ p: "1abc", apns }, { rail: {}, tg: true }]);
+    const k = await fetch(`${url}/key`);
+    expect(k.status).toBe(503);
+    expect(await k.json()).toEqual({ error: "push_disabled" });
+    expect((await fetch(`${url}/alerts/abc`, { method: "DELETE" })).status).toBe(201);
+  });
+});
+
 describe("push API of several cities", () => {
   type Req = { method: string; path: string; body: unknown };
   const city = (name: string, del = 204) => {

@@ -12,7 +12,7 @@
 // Web push (off without the keys): VAPID_PUBLIC, VAPID_PRIVATE (`npx web-push generate-vapid-keys`),
 // PUSH_PORT (default 8188, on 127.0.0.1 behind the Cloudflare tunnel), ORIGINS (default the map's: staseis.gr and the old bus.haroldpoi.dev).
 // APNs for the iPhone app (web#82, bot/apns.ts; off without them): APNS_KEY_PATH (the .p8 file) or APNS_KEY_P8,
-// APNS_KEY_ID, APNS_TEAM_ID. It is served on the same port, so it needs the VAPID keys too.
+// APNS_KEY_ID, APNS_TEAM_ID. It is served on the same port; the port is up when either web push or APNs is set up.
 
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -131,10 +131,11 @@ const router = new Router({
 }, load<RouterState>(routerFile), bot.offset);   // the first start: on from the Athens bot's offset
 
 const ORIGINS = (process.env.ORIGINS || "https://staseis.gr,https://bus.haroldpoi.dev").split(",").map(s => s.trim());
-if (vapid.pub && vapid.priv)
-  createServer(pushApi(byCity(Object.fromEntries(cities), "athens"), { key: vapid.pub, origins: ORIGINS }, flushAll))
+const webPush = !!(vapid.pub && vapid.priv);
+if (!webPush) console.log("web push off: no VAPID keys");
+if (webPush || apns)
+  createServer(pushApi(byCity(Object.fromEntries(cities), "athens"), { key: webPush ? vapid.pub : undefined, origins: ORIGINS }, flushAll))
     .listen(Number(process.env.PUSH_PORT) || 8188, "127.0.0.1");
-else console.log("web push off: no VAPID keys");
 
 async function updates() {
   for (;;) {

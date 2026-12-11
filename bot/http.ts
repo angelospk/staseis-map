@@ -2,11 +2,12 @@
 // GET /key, and the bot's web() for /alerts. A browser's request (it has an Origin) must come from the map;
 // one without an Origin (the iPhone app, web#82) may only start an APNs alert ({apns}) or stop an alert by its
 // id. Small JSON bodies; a few new alerts per IP (Cloudflare's CF-Connecting-IP) in 10 minutes.
+// Without a VAPID key (APNs alone, bot/main.ts) web push is off: GET /key and a subscription ({sub}) get 503.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 type Web = (req: { method: string; path: string; body: unknown }) => Promise<{ status: number; body?: unknown }>;
-export interface ApiOpts { key: string; origins: string[]; rate?: number; rateMs?: number; maxBody?: number }
+export interface ApiOpts { key?: string; origins: string[]; rate?: number; rateMs?: number; maxBody?: number }
 
 export function pushApi(bot: { web: Web }, o: ApiOpts, after: () => void = () => {}) {
   const rate = o.rate ?? 20, rateMs = o.rateMs ?? 600_000, maxBody = o.maxBody ?? 4096;
@@ -26,7 +27,7 @@ export function pushApi(bot: { web: Web }, o: ApiOpts, after: () => void = () =>
     const path = (req.url ?? "/").split("?")[0];
     if (req.method === "OPTIONS")
       return send(204, undefined, { "access-control-allow-methods": "GET, POST, DELETE", "access-control-allow-headers": "content-type", "access-control-max-age": "86400" });
-    if (req.method === "GET" && path === "/key") return send(200, { key: o.key });
+    if (req.method === "GET" && path === "/key") return o.key ? send(200, { key: o.key }) : send(503, { error: "push_disabled" });
     if (req.method !== "POST" && req.method !== "DELETE") return send(405, { error: "method" });
     // No Origin: not a browser's page. A web push subscription still needs the map's own (below, once parsed).
     if (origin ? !allowed : req.method === "DELETE" && !/^\/alerts\/[^/]+$/.test(path)) return send(403, { error: "origin" });
@@ -48,6 +49,7 @@ export function pushApi(bot: { web: Web }, o: ApiOpts, after: () => void = () =>
       let body: unknown = null;
       try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : null; } catch { return send(400, { error: "json" }); }
       if (!origin && req.method === "POST" && (body as { apns?: unknown } | null)?.apns === undefined) return send(403, { error: "origin" });
+      if (!o.key && req.method === "POST" && (body as { sub?: unknown } | null)?.sub !== undefined) return send(503, { error: "push_disabled" });
       bot.web({ method: req.method!, path, body }).then(r => { send(r.status, r.body); after(); },
         e => { console.error("web:", (e as Error).message); send(500, { error: "server" }); });
     });
