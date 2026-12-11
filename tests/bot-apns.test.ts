@@ -3,7 +3,7 @@ import { createServer, type Http2Session, type IncomingHttpHeaders, type ServerH
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { apnsClient, apnsFromEnv, apnsJwt, apnsRequest, JwtCache, type ApnsPush, type ApnsResult } from "../bot/apns";
-import { cardState, endState, shortStop } from "../bot/apnsCard";
+import { cardState, endState, passedState, shortStop } from "../bot/apnsCard";
 import { Bot, type BotDeps, type BotState, type Fetched, type SavedAlert } from "../bot/bot";
 import { loadAccents } from "../src/lib/nearby";
 import { encodeAlert } from "../src/lib/tglink";
@@ -137,8 +137,8 @@ const payload = encodeAlert(ix, 3, [{ line: "622", variants: [{ id: "A", i: 4 }]
 const repPayload = encodeAlert(ix, 3, [{ line: "622", variants: [{ id: "A", i: 4 }] }], { days: 31, start: 630, len: 60 })!;   // weekdays 10:30-11:30
 const TOKEN = "a1".repeat(32), LA = "b2".repeat(40);
 
-function setup(o: { apns?: boolean; saved?: BotState; failSave?: () => boolean } = {}) {
-  let now = T0;
+function setup(o: { apns?: boolean; saved?: BotState; failSave?: () => boolean; t0?: number } = {}) {
+  let now = o.t0 ?? T0;
   let saved: BotState | undefined = o.saved;
   const live: { vehicles: object[] } = { vehicles: [] };
   const sent: ApnsPush[] = [];
@@ -367,11 +367,253 @@ describe("Bot APNs alerts: gone devices", () => {
 
   it("keeps the alert on other errors", async () => {
     const t = setup();
-    await t.post({ p: payload, apns: apns() });
+    await t.post({ p: payload, apns: apns(), everyBus: true });
     t.reply(() => ({ status: 500, reason: "InternalServerError" }));
     t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
     await t.poll();
     expect(t.saved()?.alerts).toHaveLength(1);
+  });
+});
+
+// ── The first bus: one push, the card follows that bus, then the alert ends (web#…, "fine line") ──
+
+const states = (t: ReturnType<typeof setup>) => t.cards().map(p => (p.payload as Aps).aps);
+const opened = (p: ApnsPush) => (p.payload as { open: { vehicle: string } }).open.vehicle;
+const v2 = (next: string, k: number, tm: number, o: object = {}) => bus(next, k, tm, { id: "v2", trip_id: "t2", ...o });
+
+describe("Bot APNs alerts: everyBus and until", () => {
+  it("takes everyBus false when the app leaves it out, and keeps it", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns() });
+    expect(t.saved()?.alerts[0].everyBus).toBe(false);
+    t.advance(3000);
+    await t.post({ p: payload, apns: apns({ token: "c3".repeat(32) }), everyBus: true });
+    expect(t.saved()?.alerts[1].everyBus).toBe(true);
+  });
+
+  it("sends every bus with everyBus true, as before", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }), everyBus: true });
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    t.live.vehicles = [bus("s5", 4.5, t.now() + 35_000), v2("s2", 1.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.alerts().map(opened)).toEqual(["v1", "v2"]);
+    expect(t.saved()?.alerts).toHaveLength(1);
+    expect(t.saved()?.alerts[0].hit).toBeUndefined();
+  });
+
+  it("refuses an everyBus or until of the wrong type", async () => {
+    const t = setup();
+    for (const x of [{ everyBus: "yes" }, { everyBus: 1 }, { until: "1800000000" }, { until: Infinity }, { until: NaN }])
+      expect((await t.post({ p: payload, apns: apns(), ...x })).status).toBe(400);
+  });
+
+  it("keeps a one-off alert's own end between 1 minute and 4 hours away", async () => {
+    const t = setup(), nowS = T0 / 1000;
+    const until = async (u: number) => { t.advance(3000); return ((await t.post({ p: payload, apns: apns(), until: u + (t.now() - T0) / 1000 })).body as { until: number }).until - (t.now() - T0) / 1000; };
+    expect(await until(nowS + 30)).toBe(nowS + 60);
+    expect(await until(nowS + 1800)).toBe(nowS + 1800);
+    expect(await until(nowS + 10 * 3600)).toBe(nowS + 4 * 3600);
+    expect(await until(nowS - 500)).toBe(nowS + 60);
+  });
+
+  it("keeps a recurring alert's window, whatever until says", async () => {
+    const t = setup();
+    const r = await t.post({ p: repPayload, apns: apns(), until: T0 / 1000 + 600 });
+    expect(r.status).toBe(201);
+    expect((r.body as { until: number }).until).toBe(T0 / 1000);   // 10:00: before the window (10:30), as without until
+  });
+
+  it("ends a one-off alert at its own end", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }), until: T0 / 1000 + 600 });
+    await t.poll(599_000);
+    expect(t.saved()?.alerts).toHaveLength(1);
+    await t.poll(2000);
+    expect(t.saved()?.alerts).toEqual([]);
+    expect(states(t).at(-1)?.event).toBe("end");
+  });
+});
+
+describe("Bot APNs alerts: the first bus", () => {
+  it("without a Live Activity: one push, then the alert is gone", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns() });
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);
+    expect(t.saved()?.alerts).toEqual([]);
+    t.live.vehicles = [v2("s2", 1.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);
+    expect(t.cards()).toEqual([]);
+  });
+
+  it("sends one push for the nearest of the buses that hit on the same poll", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    t.live.vehicles = [v2("s2", 1.5, T0 + 35_000), bus("s3", 2.5, T0 + 35_000)];
+    await t.poll();
+    expect(t.alerts().map(opened)).toEqual(["v1"]);
+    expect(t.saved()?.alerts[0].hit).toEqual({ vehicle: "v1", line: "622", at: (T0 + 35_000) / 1000, seenAt: (T0 + 35_000) / 1000 });
+    expect(states(t).at(-1)!["content-state"].text).toMatch(/2 στάσεις/);
+  });
+
+  it("follows that bus alone to the stop, then says it passed and ends the alert", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    expect(t.alerts().map(opened)).toEqual(["v1"]);
+    // A second bus comes nearer than the first: no push, and the card stays on v1.
+    t.live.vehicles = [bus("s3", 2.5, t.now() + 35_000), v2("s4", 3.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);
+    expect(states(t).at(-1)!["content-state"].text).toMatch(/2 στάσεις/);
+    t.live.vehicles = [bus("s4", 3.5, t.now() + 35_000), v2("s5", 4.5, t.now() + 35_000)];
+    await t.poll();
+    expect(states(t).at(-1)!["content-state"].text).toMatch(/επόμενη στάση/);
+    expect(t.saved()?.alerts[0].hit?.seenAt).toBe(t.now() / 1000);
+    // v1 is past the stop: the card ends as "passed", 90 s on the lock screen, and the alert is gone.
+    t.live.vehicles = [bus("s5", 4.5, t.now() + 35_000), v2("s2", 1.5, t.now() + 35_000)];
+    await t.poll();
+    const ts = Math.floor(t.now() / 1000);
+    expect(states(t).at(-1)).toEqual({ timestamp: ts, event: "end", "dismissal-date": ts + 90,
+      "content-state": { title: "622 · Στάση 4", text: "Το λεωφορείο πέρασε", sub: null, progress: 100, chip: null, stale: null } });
+    expect(t.saved()?.alerts).toEqual([]);
+    const n = t.sent.length;
+    await t.poll();
+    expect(t.sent).toHaveLength(n);                    // nothing more, ever
+    expect(t.alerts()).toHaveLength(1);
+  });
+
+  it("says the bus passed in English, and when it turned to another variant", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA, lang: "en" }) });
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000)];
+    await t.poll();
+    t.live.vehicles = [bus("s0", 0, t.now() + 35_000, { variant: "B" })];
+    await t.poll();
+    expect(states(t).at(-1)!["content-state"]).toMatchObject({ title: "622 · Στάση 4", text: "The bus passed" });
+    expect(t.saved()?.alerts).toEqual([]);
+  });
+
+  it("keeps the card while the bus is out of sight, and ends it 3 minutes after it was last seen coming", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    t.live.vehicles = [bus("s4", 3.5, T0 + 35_000)];
+    await t.poll();
+    const n = t.cards().length;
+    t.live.vehicles = [bus("s4", 3.5, T0 + 35_000)];   // the same fix, too old to say where it is
+    await t.poll(130_000);
+    t.live.vehicles = [];                               // gone from the feed
+    await t.poll(49_000);                               // 179 s
+    expect(t.cards()).toHaveLength(n);                  // no update to "no bus", no end yet
+    expect(t.saved()?.alerts).toHaveLength(1);
+    t.live.vehicles = [v2("s2", 1.5, t.now() + 1000)];  // another bus: no push
+    await t.poll(1000);                                 // 180 s
+    expect(t.alerts()).toHaveLength(1);
+    expect(states(t).at(-1)).toMatchObject({ event: "end", "dismissal-date": Math.floor(t.now() / 1000) + 60 });
+    expect(t.saved()?.alerts).toEqual([]);
+  });
+
+  it("ends 3 minutes after the bus was last seen even when no poll answers", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000)];
+    await t.poll();
+    t.live.vehicles = [];
+    t.advance(180_000);
+    await t.bot.tick();                                 // the line's poll is not due: tick alone ends it
+    await t.bot.flush();
+    expect(states(t).at(-1)?.event).toBe("end");
+    expect(t.saved()?.alerts).toEqual([]);
+  });
+
+  it("ends 20 minutes after the push although the bus still seems to come", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000)];
+    await t.poll();
+    const hitAt = t.now();
+    while (t.now() + 35_000 < hitAt + 1200_000) {
+      t.live.vehicles = [bus("s3", 2.5, t.now() + 35_000)];
+      await t.poll();
+    }
+    expect(t.saved()?.alerts).toHaveLength(1);
+    t.live.vehicles = [bus("s3", 2.5, hitAt + 1200_000)];
+    await t.poll(hitAt + 1200_000 - t.now());
+    expect(states(t).at(-1)?.event).toBe("end");
+    expect(t.saved()?.alerts).toEqual([]);
+    expect(t.alerts()).toHaveLength(1);
+  });
+
+  it("keeps the followed bus across a restart and sends no second push", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    const saved = t.saved()!;
+    expect(saved.alerts[0]).toMatchObject({ everyBus: false, hit: { vehicle: "v1", line: "622" } });
+    const again = setup({ saved, t0: t.now() });
+    again.live.vehicles = [bus("s3", 2.5, again.now() + 35_000), v2("s4", 3.5, again.now() + 35_000)];
+    await again.poll();
+    expect(again.alerts()).toEqual([]);
+    expect((again.cards()[0].payload as Aps).aps["content-state"].text).toMatch(/2 στάσεις/);
+    again.live.vehicles = [bus("s5", 4.5, again.now() + 35_000)];
+    await again.poll();
+    expect((again.cards().at(-1)!.payload as Aps).aps["content-state"].text).toBe("Το λεωφορείο πέρασε");
+    expect(again.saved()?.alerts).toEqual([]);
+  });
+
+  it("saves when the followed bus was last seen, so a restart does not count it lost", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    t.live.vehicles = [bus("s3", 2.5, t.now() + 150_000)];
+    await t.poll(150_000);                              // seen coming 150 s after the push
+    const again = setup({ saved: t.saved(), t0: t.now() + 100_000 });   // back 250 s after the push
+    again.live.vehicles = [bus("s3", 2.5, again.now())];
+    await again.poll(0);
+    expect(again.saved()?.alerts).toHaveLength(1);
+    expect(again.cards().map(p => (p.payload as Aps).aps.event)).toEqual(["update"]);
+  });
+});
+
+describe("Bot APNs alerts: a recurring alert's first bus", () => {
+  it("rests for the rest of today's window after its bus passed, and fires again the next day", async () => {
+    const t = setup();
+    await t.post({ p: repPayload, apns: apns({ la: LA }) });
+    t.advance(31 * 60_000);                             // 10:31
+    t.live.vehicles = [bus("s2", 1.5, t.now())];
+    await t.poll(0);
+    expect(t.alerts().map(opened)).toEqual(["v1"]);
+    t.live.vehicles = [bus("s5", 4.5, t.now() + 35_000)];
+    await t.poll();
+    expect(states(t).at(-1)!["content-state"].text).toBe("Το λεωφορείο πέρασε");
+    const a = structuredClone(t.saved()!.alerts[0]);
+    expect(a.doneUntil).toBe(a.spec.until);
+    expect(a.hit).toBeUndefined();
+    expect(a.apns?.la).toBeUndefined();
+    // A second bus today: no push, no poll.
+    t.live.vehicles = [v2("s2", 1.5, t.now() + 35_000)];
+    await t.poll();
+    await t.poll(10 * 60_000);
+    expect(t.alerts()).toHaveLength(1);
+    // A restart keeps it resting.
+    const again = setup({ saved: t.saved(), t0: t.now() + 35_000 });
+    again.live.vehicles = [v2("s2", 1.5, again.now())];
+    await again.poll(0);
+    expect(again.alerts()).toEqual([]);
+    // The next day's window (Friday 10:31): a new alert for the watch, which fires again.
+    again.live.vehicles = [v2("s2", 1.5, T0 + 24 * 3600_000 + 31 * 60_000)];
+    await again.poll(T0 + 24 * 3600_000 + 31 * 60_000 - again.now());
+    expect(again.alerts().map(opened)).toEqual(["v2"]);
+    const b = again.saved()!.alerts[0];
+    expect(b.spec.until).toBe(a.spec.until + 24 * 3600);
+    expect(b.doneUntil).toBe(b.spec.until);             // no card now: done right after the push
   });
 });
 
@@ -387,6 +629,11 @@ describe("Live Activity card text", () => {
     const en = cardState({ line: "040", stop: "ΣΥΝΤΑΓΜΑ", eta_s: 185, left: 2, delay_s: 0 }, { line: "040", stop: "x" }, 1_800_000_000, 50, "en");
     expect(en.title).toBe("040 · Σύνταγμα in 3′");
     expect(en.text).toMatch(/^arrives \d\d:\d\d · 2 stops · on time$/);
+  });
+
+  it("says the bus passed, the bar full", () => {
+    expect(passedState({ line: "040", stop: "ΣΥΝΤΑΓΜΑ" }, "en")).toEqual({ title: "040 · Σύνταγμα", text: "The bus passed", sub: null, progress: 100, chip: null, stale: null });
+    expect(passedState({ line: "040", stop: "ΣΥΝΤΑΓΜΑ" }, "el").text).toBe("Το λεωφορείο πέρασε");
   });
 
   it("ends with the bar full and no minutes", () => {

@@ -15,9 +15,9 @@ const STOP_MAX = 18;   // the lock screen's line: a longer stop name is cut, so 
 
 const T = {
   el: { title: "Λεωφορείο", now: "τώρα", in: "σε", arrives: "φτάνει", next: "επόμενη στάση", stops: (n: number) => n === 1 ? "1 στάση" : `${n} στάσεις`,
-    onTime: "στην ώρα του", none: "Δεν φαίνεται ακόμη λεωφορείο με GPS.", stale: "Δεν ενημερώνεται · άνοιξε την εφαρμογή", ended: "Τέλος ειδοποίησης" },
+    onTime: "στην ώρα του", none: "Δεν φαίνεται ακόμη λεωφορείο με GPS.", stale: "Δεν ενημερώνεται · άνοιξε την εφαρμογή", ended: "Τέλος ειδοποίησης", passed: "Το λεωφορείο πέρασε" },
   en: { title: "Bus", now: "now", in: "in", arrives: "arrives", next: "next stop", stops: (n: number) => n === 1 ? "1 stop" : `${n} stops`,
-    onTime: "on time", none: "No bus with GPS in sight yet.", stale: "Not updating · open the app", ended: "Alert ended" },
+    onTime: "on time", none: "No bus with GPS in sight yet.", stale: "Not updating · open the app", ended: "Alert ended", passed: "The bus passed" },
 };
 
 export const pushTitle = (lang: Lang) => T[lang].title;
@@ -55,6 +55,11 @@ export function cardState(bus: CardBus | null, fallback: { line: string; stop: s
 // The last state, sent with the end: the bar full, no minutes.
 export function endState(last: CardState | null, fallback: { line: string; stop: string }, lang: Lang): CardState {
   return { title: last?.title ?? `${fallback.line} · ${shortStop(fallback.stop)}`, text: last?.text ?? T[lang].ended, sub: null, progress: 100, chip: null, stale: null };
+}
+
+// The last state when the tracked bus passed the stop: no minutes, the bar full.
+export function passedState(fallback: { line: string; stop: string }, lang: Lang): CardState {
+  return { title: `${fallback.line} · ${shortStop(fallback.stop)}`, text: T[lang].passed, sub: null, progress: 100, chip: null, stale: null };
 }
 
 // The text of an alert that ended because the stop data changed.

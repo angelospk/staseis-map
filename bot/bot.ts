@@ -7,6 +7,10 @@
 // Web push: the page sends the same link with its push subscription (POST /alerts, see web()).
 // APNs (web#82): the iPhone app sends the same link with its device token ({apns}); a hit goes out as an alert
 // push, and with a Live Activity token (apns.la) every poll of the line updates the lock screen card (bot/apns.ts).
+// An iPhone alert is for the first bus unless the app sends everyBus: true. Its first hit sends one push; without
+// a Live Activity the alert is then done, with one the card follows that bus only (hit) until it passes the stop,
+// is not seen coming for 3 minutes, or 20 minutes went by. Then a one-off alert goes, and a recurring one rests
+// until the end of today's window (doneUntil). The app may also send until (Unix s, 1 minute to 4 hours away).
 // Rail alerts (metro, tram, suburban, src/lib/railAlerts.ts): the same endpoint with {rail, sub}; they watch a
 // stop's /v2 board instead of the lines, and are kept apart from the bus alerts. In Telegram: the page posts
 // {rail, tg: true} and gets a start payload ("r" + a random code, 15 minutes, in memory only); /start with it
@@ -18,10 +22,10 @@
 // and nothing goes out when the save fails. The update offset is saved only with what the updates
 // changed: a crash in between gets the updates again from Telegram.
 
-import { AlertWatch, approaching, hitText, type AlertHit, type AlertSpec } from "../src/lib/alerts";
+import { AlertWatch, approaching, hitText, MAX_FIX_AGE_S, type AlertHit, type AlertSpec } from "../src/lib/alerts";
 import { upcomingStops } from "../src/lib/eta";
 import type { ApnsEnv, ApnsPush, ApnsSend } from "./apns";
-import { cardState, changedText, endState, hitAlert, pushTitle, type CardBus, type CardState, type Lang } from "./apnsCard";
+import { cardState, changedText, endState, hitAlert, passedState, pushTitle, type CardBus, type CardState, type Lang } from "./apnsCard";
 import { clock } from "../src/lib/format";
 import { walkUrl } from "../src/lib/maps";
 import { railCheck, railHitText, railNoneText, type RailSpec } from "../src/lib/railAlerts";
@@ -56,7 +60,12 @@ export interface SavedAlert {
   id: string; chat?: number; push?: PushSub; apns?: ApnsTarget; ver: string; spec: AlertSpec; label: string;
   rep?: Rep;   // recurring: spec.until is the end of the current window (or of the last one)
   watch: ReturnType<AlertWatch["snapshot"]>;
+  everyBus?: boolean;   // iPhone: true fires for every bus; else the first bus ends the alert (hit)
+  hit?: TrackedBus;      // iPhone, first bus: the bus that fired, followed until it passes (times Unix s)
+  doneUntil?: number;   // recurring: done for the window that ends then (its spec.until)
 }
+// The bus an alert fired for: seenAt is when it was last seen coming to the stop.
+export interface TrackedBus { vehicle: string; line: string; at: number; seenAt: number }
 // A rail alert: one stop and one line and direction (railAlerts.ts), to one push subscription or one chat.
 export interface SavedRail {
   id: string; push?: PushSub; chat?: number; spec: RailSpec;
@@ -95,6 +104,10 @@ const MAX_BUTTONS = 6;         // stops offered for one search or location
 const LA_STALE_S = 180;        // a Live Activity not updated this long shows itself as old
 const LA_KEEP_S = 120;         // resend an unchanged state before stale-date expires (e.g. while waiting for a bus)
 const LA_DISMISS_S = 60;       // an ended Live Activity stays on the lock screen this long
+const LA_PASSED_S = 90;        // "the bus passed" stays this long
+const HIT_LOST_S = 180;        // a tracked bus not seen coming this long has passed (or its GPS dropped at the stop)
+const HIT_MAX_S = 20 * 60;     // a tracked bus is followed at most this long after its push
+const UNTIL_MIN_S = 60, UNTIL_MAX_S = 4 * 3600;   // an iPhone one-off alert's own end, from now
 const APNS_GONE = new Set(["BadDeviceToken", "Unregistered"]);
 // Push services of the browsers: the bot sends only there, never to any other URL it is given.
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
@@ -287,11 +300,24 @@ export class Bot {
 
   // Once a second: end old alerts, ask the due lines.
   async tick() {
-    const now = this.d.now();
+    const now = this.d.now(), nowS = now / 1000;
+    // A tracked bus not seen coming for 3 minutes, 20 minutes after its push, or past the alert's end: done,
+    // also when no poll answers.
+    const lost = this.state.alerts.filter(a => a.hit && (nowS - a.hit.seenAt >= HIT_LOST_S || nowS - a.hit.at >= HIT_MAX_S || nowS > a.spec.until));
+    if (lost.length) {
+      const ends = this.close(lost.map(a => ({ a, passed: false })));
+      this.save();
+      ends();
+    }
+    let rested = false;
     for (const a of this.state.alerts) if (a.rep) {   // a new window is a new alert for the watch: each day fires again
       const end = windowEnd(a.rep, now);
-      if (end != null && a.spec.until !== end) a.spec.until = end;
+      if (end != null && a.spec.until !== end) {
+        a.spec.until = end;
+        if (a.doneUntil != null) { delete a.doneUntil; rested = true; }
+      }
     }
+    if (rested) this.save();
     const over = this.state.alerts.filter(a => !a.rep && now > a.spec.until * 1000);
     if (over.length) {
       this.remove(a => over.includes(a));
@@ -310,7 +336,7 @@ export class Bot {
     }
     if (!this.state.alerts.length) return;
     await this.loadData();
-    const needed = new Set(this.state.alerts.filter(a => this.live(a, now)).flatMap(a => a.spec.lines.map(l => l.line)));
+    const needed = new Set(this.state.alerts.filter(a => this.live(a, now)).flatMap(a => a.hit ? [a.hit.line] : a.spec.lines.map(l => l.line)));
     await Promise.all([...needed].map(l => this.poll(l)));
   }
 
@@ -383,6 +409,7 @@ export class Bot {
 
   // One-off alerts, and recurring ones inside their window, are polled; the data must be the alert's own.
   private live(a: SavedAlert, now: number) {
+    if (a.doneUntil != null && a.doneUntil === a.spec.until) return false;   // done for this window
     if (!a.rep) return true;
     return this.staticVer === this.ix?.v && windowEnd(a.rep, now) != null;
   }
@@ -564,12 +591,14 @@ export class Bot {
   // The id is random and is the only way to stop an alert from outside.
   async web(req: { method: string; path: string; body: unknown }): Promise<{ status: number; body?: unknown }> {
     if (req.method === "POST" && req.path === "/alerts") {
-      const b = req.body as { p?: unknown; rail?: unknown; sub?: unknown; tg?: unknown; apns?: unknown } | null;
+      const b = req.body as { p?: unknown; rail?: unknown; sub?: unknown; tg?: unknown; apns?: unknown; everyBus?: unknown; until?: unknown } | null;
       if (b?.apns !== undefined) {
         if (!this.d.apns) return { status: 503, body: { error: "apns_disabled" } };
         const apns = apnsTarget(b.apns);
         if (!apns || typeof b.p !== "string" || b.sub !== undefined || b.rail !== undefined || b.tg !== undefined) return { status: 400, body: { error: "bad" } };
-        const m = await this.create(b.p, `apns:${apns.token}`, { apns });
+        if ((b.everyBus !== undefined && typeof b.everyBus !== "boolean") || (b.until !== undefined && !(typeof b.until === "number" && Number.isFinite(b.until))))
+          return { status: 400, body: { error: "bad" } };
+        const m = await this.create(b.p, `apns:${apns.token}`, { apns }, { everyBus: b.everyBus === true, until: b.until as number | undefined });
         if (!m.ok) return { status: { data: 503, updating: 503, bad: 400, old: 409, soon: 429, busy: 503, full: 409 }[m.why], body: { error: m.why } };
         return { status: 201, body: { id: m.a.id, until: m.a.spec.until } };
       }
@@ -683,7 +712,9 @@ export class Bot {
   }
 
   // A new alert from a link payload, for one chat or push subscription (owner: what the limits count).
-  private async create(payload: string, owner: number | string, to: { chat: number } | { push: PushSub } | { apns: ApnsTarget }): Promise<Made> {
+  // opts (iPhone): everyBus, and a one-off alert's own end (Unix s, kept 1 minute to 4 hours away).
+  private async create(payload: string, owner: number | string, to: { chat: number } | { push: PushSub } | { apns: ApnsTarget },
+    opts?: { everyBus: boolean; until?: number }): Promise<Made> {
     await this.loadData();
     if (!this.ix) return { ok: false, why: "data" };
     let d = decodeAlert(this.ix, payload);
@@ -710,12 +741,16 @@ export class Bot {
     const before = this.state.alerts;
     this.remove(a => drop.has(a));
     const name = (line: string, id: string, i: number) => ix.s[ix.l[line][id][i]][0];
+    const nowS = Math.floor(now / 1000);
+    const until = d.rep ? windowEnd(d.rep, now) ?? nowS
+      : opts?.until != null ? Math.floor(Math.min(Math.max(opts.until, nowS + UNTIL_MIN_S), nowS + UNTIL_MAX_S)) : Math.floor((now + ALERT_MS) / 1000);
     const spec: AlertSpec = {
-      n: d.n, until: d.rep ? windowEnd(d.rep, now) ?? Math.floor(now / 1000) : Math.floor((now + ALERT_MS) / 1000),
+      n: d.n, until,
       lines: d.lines.map(l => ({ line: l.line, variants: l.variants.map(v => ({ ...v, name: name(l.line, v.id, v.i) })) })),
     };
     const id = "chat" in to ? Math.random().toString(36).slice(2, 10) : crypto.randomUUID().replaceAll("-", "");
-    const a: SavedAlert = { id, ...to, ver: ix.v, spec, label: spec.lines[0].variants[0].name!, ...(d.rep && { rep: d.rep }), watch: new AlertWatch().snapshot() };
+    const a: SavedAlert = { id, ...to, ver: ix.v, spec, label: spec.lines[0].variants[0].name!, ...(d.rep && { rep: d.rep }), watch: new AlertWatch().snapshot(),
+      ...("apns" in to && { everyBus: opts?.everyBus === true }) };
     this.state.alerts.push(a);
     this.watches.set(a.id, new AlertWatch());
     // Telegram saves it with the update offset (handle()); a push alert is answered now, so saved now.
@@ -816,22 +851,77 @@ export class Bot {
     this.lastLive.set(line, { live, stat, nowS });
     const out: { a: SavedAlert; h: AlertHit; name: string; text: string; url?: string }[] = [];
     const cards: SavedAlert[] = [];
+    const done: { a: SavedAlert; passed: boolean }[] = [];
+    let seen = false;   // a tracked bus seen coming: saved, so a restart does not count it lost
     for (const a of this.state.alerts) {   // read now: alerts stopped during the request are gone
       if (!a.spec.lines.some(l => l.line === line) || !this.live(a, this.d.now())) continue;
+      const first = !!a.apns && !a.everyBus;
+      if (first && a.hit) {   // its bus fired already: no more pushes, only that bus on the card
+        const was = a.hit.seenAt;
+        if (a.hit.line === line && this.follow(a, live, stat, nowS)) { done.push({ a, passed: true }); continue; }
+        seen ||= a.hit.seenAt !== was;
+        if (a.apns?.la) cards.push(a);
+        continue;
+      }
       const w = this.watches.get(a.id) ?? new AlertWatch(a.watch);
       this.watches.set(a.id, w);
-      for (const h of w.check(a.spec, { [line]: live }, { [line]: stat }, nowS)) {
+      let hits = w.check(a.spec, { [line]: live }, { [line]: stat }, nowS);
+      a.watch = w.snapshot();
+      if (first && hits.length) {   // the first bus: the nearest one alone; without a card the alert is done
+        const h = hits.reduce((b, x) => (x.left < b.left ? x : b));
+        hits = [h];
+        if (a.apns!.la) a.hit = { vehicle: h.vehicle, line: h.line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
+        else done.push({ a, passed: false });
+      }
+      for (const h of hits) {
         const stop = stat.stops[h.stop], name = stop?.name.trim() ?? a.label;
         out.push({ a, h, name, text: `🚌 ${hitText(h, name)}`, url: stop ? walkUrl([stop.lat, stop.lon]) : undefined });
       }
-      a.watch = w.snapshot();
       if (a.apns?.la) cards.push(a);
     }
-    if (out.length && this.save()) for (const m of out) {
+    const ends = this.close(done);
+    if ((out.length || done.length || seen) && this.save()) for (const m of out) {
       if (m.a.apns) this.apnsHit(m.a, m.h, m.name, live, stat);
       else this.tell(m.a, m.text, m.url);
     }
+    ends();
     for (const a of cards) this.updateCard(a, nowS);
+  }
+
+  // The tracked bus on a poll of its line: true when it passed the stop (on another variant, or its next stop
+  // is past the boarding stop on the alert's variant); seenAt moves on while it is still coming.
+  private follow(a: SavedAlert, live: LineLive, stat: LineStatic, nowS: number): boolean {
+    const hit = a.hit!, v = live.vehicles.find(x => x.id === hit.vehicle);
+    const l = a.spec.lines.find(x => x.line === hit.line);
+    if (!v || !l || !(nowS - v.position_at <= MAX_FIX_AGE_S)) return false;
+    const mine = l.variants.filter(x => x.id === v.variant);
+    if (v.variant && !mine.length) return true;
+    for (const at of mine) {
+      const stops = stat.variants[at.id]?.stops;
+      if (!stops) continue;
+      if (approaching(stops, at.i, v, nowS) != null) { hit.seenAt = Math.max(hit.seenAt, Math.floor(nowS)); return false; }
+      const k = v.next_stop_id ? stops.indexOf(v.next_stop_id) : -1;
+      if (k > at.i && stops.lastIndexOf(v.next_stop_id!) === k) return true;   // a stop the variant passes twice says nothing
+    }
+    return false;
+  }
+
+  // Ends alerts whose bus came: a one-off alert goes, a recurring one rests until its window's end (and its Live
+  // Activity goes). Changes the state only: the caller saves, then calls what this returns to end the cards.
+  private close(done: { a: SavedAlert; passed: boolean }[]): () => void {
+    if (!done.length) return () => {};
+    const ends = done.map(({ a, passed }) => {
+      const t = a.apns && { ...a.apns }, line = a.hit?.line;
+      return () => this.endCard(a, passed, t, line);
+    });
+    const gone = new Set(done.filter(x => !x.a.rep).map(x => x.a));
+    this.remove(a => gone.has(a));
+    for (const { a } of done) if (a.rep) {
+      a.doneUntil = a.spec.until;
+      delete a.hit;
+      if (a.apns) delete a.apns.la;
+    }
+    return () => { for (const f of ends) f(); };
   }
 
   // An alert push of a hit, with what the app opens on a tap (parseOpen in the app's background/service.dart).
@@ -853,13 +943,14 @@ export class Bot {
   // The Live Activity's state now: the bus nearest the boarding stop on any of the alert's lines (each from
   // its last poll). Sent only when it changed.
   private updateCard(a: SavedAlert, nowS: number) {
-    const t = a.apns!;
+    const t = a.apns!, hit = a.hit;
     let best: (CardBus & { vehicle: string }) | null = null;
     for (const l of a.spec.lines) {
       const got = this.lastLive.get(l.line);
-      if (got) for (const b of nearBuses(l, got.live, got.stat, got.nowS, this.citybus))
-        if (!best || (b.eta_s ?? Infinity) < (best.eta_s ?? Infinity) || (b.eta_s == null && best.eta_s == null && b.left < best.left)) best = b;
+      if (got && (!hit || hit.line === l.line)) for (const b of nearBuses(l, got.live, got.stat, got.nowS, this.citybus))
+        if (hit ? b.vehicle === hit.vehicle : !best || (b.eta_s ?? Infinity) < (best.eta_s ?? Infinity) || (b.eta_s == null && best.eta_s == null && b.left < best.left)) best = b;
     }
+    if (hit && !best) return;   // the bus that fired is out of sight for now: the card stays as it was
     const prev = this.cards.get(a.id);
     const start = best && (prev?.vehicle === best.vehicle && prev.start ? prev.start : best.left + 1);
     const progress = best && start ? Math.round(100 * (start - best.left) / start) : -1;
@@ -873,15 +964,16 @@ export class Bot {
       payload: { aps: { timestamp: ts, event: "update", "stale-date": ts + LA_STALE_S, "content-state": state } } } satisfies ApnsPush } });
   }
 
-  // The Live Activity's end: its last state, the bar full; it leaves the lock screen a minute later.
-  private endCard(a: SavedAlert) {
-    const t = a.apns, prev = this.cards.get(a.id);
+  // The Live Activity's end: its last state, the bar full; it leaves the lock screen a minute later. passed:
+  // "the bus passed", for 90 s. t, line: the device and the tracked line as they were (close() drops them).
+  private endCard(a: SavedAlert, passed = false, t = a.apns, line = a.hit?.line ?? a.spec.lines[0].line) {
+    const prev = this.cards.get(a.id);
     this.cards.delete(a.id);
     if (!t?.la) return;
     const ts = Math.floor(this.d.now() / 1000);
-    const state = endState(prev?.state ?? null, { line: a.spec.lines[0].line, stop: a.label }, t.lang);
+    const state = passed ? passedState({ line, stop: a.label }, t.lang) : endState(prev?.state ?? null, { line, stop: a.label }, t.lang);
     this.queue.push({ method: "apns", keep: true, body: { push: { token: t.la, env: t.env, type: "liveactivity", priority: 10,
-      payload: { aps: { timestamp: ts, event: "end", "dismissal-date": ts + LA_DISMISS_S, "content-state": state } } } satisfies ApnsPush } });
+      payload: { aps: { timestamp: ts, event: "end", "dismissal-date": ts + (passed ? LA_PASSED_S : LA_DISMISS_S), "content-state": state } } } satisfies ApnsPush } });
   }
 
   // One rail stop's board: one request at a time, never within 20 s. On an error, back off as poll() does.
