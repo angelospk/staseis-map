@@ -333,7 +333,7 @@ export class Bot {
       if (this.save()) for (const a of over) {
         if (a.chat != null)   // a push alert ends quietly: the page shows its end
           this.send(a.chat, `⌛ Τέλος ειδοποίησης για ${lineList(a)} (2 ώρες). Για νέα, πάτα πάλι 🔔 στον χάρτη.`);
-        this.endCard(a);
+        this.endOwnCard(a);
       }
     }
     // A recurring alert's window is over: its Live Activity ends with it (the next window needs a new one).
@@ -821,7 +821,7 @@ export class Bot {
         if (this.save()) for (const a of old) {
           if (a.apns) this.apnsAlert(a, pushTitle(a.apns.lang), changedText(lineList(a), this.agency, a.apns.lang));
           else this.tell(a, `Τα δρομολόγια του ${this.agency} άλλαξαν: η ειδοποίηση για ${lineList(a)} σταμάτησε. Φτιάξε νέα από τον χάρτη.`);
-          this.endCard(a);
+          this.endOwnCard(a);
         }
       }
     })().catch(e => console.error("data:", (e as Error).message)).finally(() => (this.loading = null));
@@ -923,7 +923,7 @@ export class Bot {
     if (!done.length) return () => {};
     const ends = done.map(({ a, passed }) => {
       const t = a.apns && { ...a.apns }, line = a.hit?.line;
-      return () => this.endCard(a, passed, t, line);
+      return () => this.endOwnCard(a, passed, t, line);
     });
     const gone = new Set(done.filter(x => !x.a.rep).map(x => x.a));
     this.remove(a => gone.has(a));
@@ -989,10 +989,10 @@ export class Bot {
 
   // A stopped alert's Live Activity ends, unless an alert left still drives it (the app made a new alert for the
   // same card): then only this alert's last state goes.
-  private endOwnCard(a: SavedAlert) {
-    const la = a.apns?.la;
+  private endOwnCard(a: SavedAlert, passed = false, t = a.apns, line = a.hit?.line ?? a.spec.lines[0].line) {
+    const la = t?.la;
     if (la && this.state.alerts.some(x => x !== a && x.apns?.la === la)) this.cards.delete(a.id);
-    else this.endCard(a);
+    else this.endCard(a, passed, t, line);
   }
 
   // One rail stop's board: one request at a time, never within 20 s. On an error, back off as poll() does.
