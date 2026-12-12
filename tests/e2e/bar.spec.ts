@@ -20,6 +20,12 @@ test("the bar opens and folds «Κοντά σου» and «Αγαπημένα», 
   const [s, b] = [await sheet.boundingBox(), await bar.boundingBox()];
   expect(s!.y + s!.height).toBeLessThanOrEqual(b!.y);   // the sheet stands above the bar
 
+  // Long (every city) it rests half open and reaches the screen's foot: the bar stays on top of it, tappable.
+  await sheet.getByRole("button", { name: /Όλες οι πόλεις/ }).click();
+  await page.waitForTimeout(600);   // the sheet's spring
+  const hit = await page.evaluate(() => { const r = document.querySelector("nav.bar")!.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 4, r.y + r.height / 2)?.closest("nav.bar") != null; });
+  expect(hit).toBe(true);
   await near.click();   // tapped again: the bare map
   await expect(sheet).toHaveCount(0);
   await expect(near).toHaveAttribute("aria-pressed", "false");

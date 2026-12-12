@@ -21,8 +21,9 @@
 </nav>
 
 <style>
-  /* Over the sheets (z-index 6), under the menus and the planner. */
-  .bar { position: fixed; z-index: 6; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); translate: -50% 0;
+  /* Over the sheets (z-index 6: a half-open sheet reaches the screen's foot, its rows scroll behind the glass), at the
+     planner's level (7, never both: Panel hides the bar while a map menu is open), under the menus (8). */
+  .bar { position: fixed; z-index: 7; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); translate: -50% 0;
     display: flex; gap: 4px; width: min(300px, calc(100% - 32px)); padding: 5px; box-sizing: border-box; border-radius: 999px;
     background: var(--panel); -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
     box-shadow: 0 6px 16px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--border); }
