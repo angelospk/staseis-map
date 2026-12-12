@@ -42,6 +42,15 @@ export const test = base.extend<{ net: Net }>({
     const errors: string[] = [], missing: string[] = [], rules: Rule[] = [];
     page.on("pageerror", e => errors.push(String(e)));
     page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+    // «Υπάρχει και εφαρμογή» shows once per browser (appPromo.ts): seen already at the first load, so it covers no other
+    // test. Only the first load of the tab: a test of it removes the key and reloads (tests/e2e/promo.spec.ts).
+    await context.addInitScript(() => {
+      try {
+        if (sessionStorage.getItem("e2e")) return;
+        sessionStorage.setItem("e2e", "1");
+        localStorage.setItem("appPromoSeen", "1");
+      } catch { /* no storage */ }
+    });
     let file = "";
     let rec: Recording = { recordedAt: Date.now(), answers: {} };
     await context.route(u => u.hostname !== "localhost", async r => {
