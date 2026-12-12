@@ -45,6 +45,7 @@ test("timed trips show as cards, then «Άλλες διαδρομές» without 
   const steps = page.getByRole("list", { name: "Βήματα" });
   await expect(steps).toBeVisible();
   await expect(steps.locator(".st.ride").first()).toContainText(/M[123]/);
+  await expect(steps.locator(".st.ride").first()).toContainText("Αποβίβαση");
   await expect(steps.locator(".st.ride").first()).toContainText(/\d+ στάσ(η|εις) · \d+′/);
   await page.getByRole("button", { name: "Όλες οι διαδρομές" }).click();
   await expect(steps).toHaveCount(0);
@@ -105,4 +106,49 @@ test("a line picked under «Άλλες διαδρομές» stays on the map as 
   await other.locator(".chip").click();
   await page.clock.runFor(5000);
   await expect(page.locator(".cards .card.on")).toHaveCount(0);
+});
+
+
+test("a past departure time requests tomorrow and names the day", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  await expect(page.locator(".cards .card").first()).toBeVisible();
+  const expected = await page.evaluate(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 1);
+    date.setHours(0, 1, 0, 0);
+    return date.getTime() / 1000;
+  });
+  net.answer(/\/v2\/plan\?.*&after=\d+$/, { service_day: "", from: {}, to: {}, after: 0, last: true, itineraries: [], walk_only: null, lines: {}, stops: {}, sources: [] });
+  const asked = page.waitForRequest(r => /\/v2\/plan\?/.test(r.url()) && new URL(r.url()).searchParams.get("after") === String(expected));
+  await page.getByLabel("Ώρα αναχώρησης").fill("00:01");
+  await page.getByLabel("Ώρα αναχώρησης").blur();
+  await asked;
+  await expect(page.getByText("Αύριο", { exact: true })).toBeVisible();
+});
+
+
+test("departure day stays attached to the requested instant when the minute passes", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  await expect(page.locator(".cards .card").first()).toBeVisible();
+  const time = await page.evaluate(() => {
+    const d = new Date(Date.now() + 2 * 60_000);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  });
+  const initial = await page.evaluate(() => Date.now() / 1000);
+  let requests = 0;
+  page.on('request', r => { if (/\/v2\/plan\?.*&after=\d+$/.test(r.url())) requests++; });
+  net.edit(/\/v2\/plan\?.*&after=\d+$/, b => ({ ...b, after: initial + 120,
+    itineraries: [{ ...b.itineraries[0], depart_at: initial + 120, arrive_at: initial + 600 }] }));
+  const asked = page.waitForRequest(/\/v2\/plan\?.*&after=\d+$/);
+  await page.getByLabel("Ώρα αναχώρησης").fill(time);
+  await page.getByLabel("Ώρα αναχώρησης").blur();
+  const request = await asked;
+  expect(new Date(Number(new URL(request.url()).searchParams.get('after')) * 1000).getTime()).toBeGreaterThan(await page.evaluate(() => Date.now()));
+  await expect(page.getByText("Σήμερα", { exact: true })).toBeVisible();
+  await page.clock.fastForward(15 * 60_000);
+  await expect(page.getByText("Σήμερα", { exact: true })).toBeVisible();
+  await expect(page.getByText("Αύριο", { exact: true })).toHaveCount(0);
+  expect(requests).toBe(1);
 });

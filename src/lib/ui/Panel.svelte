@@ -322,6 +322,10 @@
                 <small>μετρό και τραμ από το πρόγραμμα· Προαστιακός με GPS</small></span>
               <input type="checkbox" class="tog" checked={app.trainsOn} onchange={e => app.setTrainsOn(e.currentTarget.checked)} />
             </label>
+            <label class="row">
+              <span class="txt"><span class="name">Γραμμές στον χάρτη</span><small>Μετρό, τραμ και Προαστιακός</small></span>
+              <input type="checkbox" class="tog" checked={app.railTracks} onchange={e => app.setRailTracks(e.currentTarget.checked)} />
+            </label>
           {/if}
           {#if app.municipal}
             {@const places = muniPlaces(app.municipal.routes)}

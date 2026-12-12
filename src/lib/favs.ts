@@ -1,6 +1,7 @@
 // Favourite stops and lines of every mode (UI-SPEC-web-v2 B6), stored as localStorage `fav.v2`.
 // Ids are /v2 ids ("oasa:040", "stasy:M3", "stasy:συνταγμα-metro"). The old `favorites` (bus line ids) move
 // to `lines` once, when there is no `fav.v2` yet.
+import { stopRows } from "./v2";
 import { busNative, isBusId } from "./busNs";
 
 export interface FavStop { id: string; name: string; lat: number; lon: number }
@@ -43,4 +44,14 @@ export function lineSummary(vehicles: { delay_s: number | null }[]): string {
   const late = vehicles.filter(v => (v.delay_s ?? 0) > LATE_S).length;
   const tail = !late ? "όλα στην ώρα τους" : late === 1 ? "1 αργεί" : `${late} αργούν`;
   return `${vehicles.length} στον δρόμο · ${tail}`;
+}
+
+// Bus favourites use the stop card's /v1 board, not the independent /v2 projection.
+export function favBusRows(board: import('./stops').StopBoard, nowMs: number, ns: string): import('./v2').StopRow[] {
+  return stopRows(board.arrivals.filter(a => a.source !== 'schedule').map(a => ({
+    line: `${ns}:${a.line}`, stop: `${ns}:${board.stop.id}`, headsign: a.headsign, at: a.at,
+    scheduled_at: a.scheduled ?? null, delay_s: a.delay_s, source: 'live' as const,
+    run: a.trip_id ?? null, vehicle: a.vehicle ? `${ns}:${a.vehicle}` : null,
+    vehicle_label: null, platform: null, status: '',
+  })), nowMs / 1000);
 }

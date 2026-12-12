@@ -259,9 +259,9 @@ describe("later trips (`after`)", () => {
 describe("departAfter", () => {
   // 1791185350 = Mon 2026-10-05 10:29:10 in Athens (EEST, UTC+3).
   const now = 1791185350;
-  it("is today's Athens time when still ahead (or just past)", () => {
+  it("is today's Athens time when still ahead", () => {
     expect(departAfter("11:00", now)).toBe(Date.UTC(2026, 9, 5, 8, 0) / 1000);
-    expect(departAfter("10:20", now)).toBe(Date.UTC(2026, 9, 5, 7, 20) / 1000);
+    expect(departAfter("10:20", now)).toBe(Date.UTC(2026, 9, 6, 7, 20) / 1000);
   });
   it("is tomorrow when the time has passed", () => {
     expect(departAfter("09:00", now)).toBe(Date.UTC(2026, 9, 6, 6, 0) / 1000);

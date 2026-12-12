@@ -57,4 +57,11 @@ describe("geocode", () => {
     expect(urls[0].searchParams.get("lat")).toBe("37.96");
     expect(urls[0].searchParams.get("lon")).toBe("23.75");
   });
+
+  it("rejects out-of-city answers even if Photon ignores the bbox", async () => {
+    stubFetch(() => [street("Valid local"), { ...street("Wrong city"), geometry: { type: "Point", coordinates: [22.94, 40.64] } }]);
+    const found = await geocode("mixed city regression");
+    expect(found.map(p => p.label)).toEqual(["Valid local"]);
+  });
+
 });

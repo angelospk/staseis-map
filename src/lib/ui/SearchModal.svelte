@@ -9,6 +9,7 @@
   import { recentKey } from "../cityBases";
   import { fetchV2Lines, fetchV2Stops } from "../api";
   import { placeSearch, type PlaceAnswer } from "../placeSearch";
+  import { savedSuggestions } from "../savedPlaces";
   import { geocode } from "../geocode";
   import type { Place } from "../geo";
   import { towardsOfId } from "../towards";
@@ -53,7 +54,9 @@
   const wantPlaces = $derived(isOpen && (kind === "all" || kind === "places") && !chips.length);
   $effect(() => { if (wantPlaces) places.set(query); else places.stop(); });
   $effect(() => () => places.stop());
-  const foundPlaces = $derived(wantPlaces && geo.q === query.trim() ? geo.places : []);
+  const saved = $derived(savedSuggestions(app.savedPlaces, query));
+  const foundPlaces = $derived(wantPlaces ? [...saved, ...(geo.q === query.trim() ? geo.places : [])]
+    .filter((p, i, all) => all.findIndex(x => x.pts[0]?.join() === p.pts[0]?.join()) === i) : []);
   const placesBusy = $derived(wantPlaces && geo.busy && geo.q === query.trim());
   const cap = $derived(kind === "all" ? GROUP : shown);
   const chipOk = (modes: string[]) => !chips.length || modes.some(m => { const c = chipOf(m); return !!c && chips.includes(c); });
@@ -241,6 +244,10 @@
         {/if}
 
         {#if empty}
+          {#if app.savedPlaces.length && (kind === "all" || kind === "places") && !chips.length}
+            <h3>Αποθηκευμένα μέρη</h3>
+            <ul>{#each saved as p}{@render placeRow(p)}{/each}</ul>
+          {/if}
           {@const favLines = app.favs.lines.filter(l => chipOk([byId.get(l.id)?.mode ?? ""]))}
           {@const favStops = app.favs.stops.filter(s => chipOk(stopById.get(s.id)?.[4] ?? []))}
           {#if favLines.length && (kind === "all" || kind === "lines")}

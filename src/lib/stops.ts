@@ -327,6 +327,12 @@ export function scheduleRows(arrivals: StopArrival[], groups: ArrivalGroup[], no
     text: `Κατά πρόγραμμα ${r.times.map(t => clock.format(new Date(t * 1000))).join(", ")} · όχι live` }));
 }
 
+// The same fallback in the stop card and favourites: scheduled departures stay explicitly non-live.
+export function boardFallback(board: StopBoard, citybus: boolean, nowMs: number) {
+  const groups = arrivalGroups(board.arrivals, nowMs);
+  return citybus ? scheduleRows(board.arrivals, groups, nowMs) : usualRows(board.usual, groups, nowMs);
+}
+
 // The code on the stop sign, so a rider can find the stop: OASA's stop_code from the server (rev 21;
 // it differs from the stop id for a third of the stops, «040054» for 40054), elsewhere the stop id.
 export function signCode(code: string | undefined, id: string | null | undefined, athens: boolean): string | null {

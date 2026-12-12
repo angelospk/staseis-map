@@ -1,6 +1,7 @@
 <script lang="ts">
   // A searched place on the map: pinned and centred by MapView (stopPin), with a prominent «Διαδρομή προς εδώ»
   // button as the default action and the nearest bus stops underneath.
+  import { placeKey, placeKindLabel, type PlaceKind } from "../savedPlaces";
   import { busId } from "../busNs";
   import { nearbyGroups, titleCase } from "../nearby";
   import type { AppState } from "../state.svelte";
@@ -10,6 +11,9 @@
   let { app }: { app: AppState } = $props();
 
   const place = $derived(app.selectedPlace);
+  let saving = $state(false);
+  const saved = $derived(place && app.savedPlaces.find(s => placeKey(s.place) === placeKey(place)));
+  function save(kind: PlaceKind) { if (place) app.savePlace(place, kind); saving = false; }
   const key = $derived(place ? `place:${place.label}:${place.pts[0]?.join(",") ?? ""}` : "");
   const groups = $derived(place && app.stopIx && place.pts.length
     ? nearbyGroups(app.stopIx, place.pts[0], { radiusM: 600, max: 6 })
@@ -46,6 +50,18 @@
         <span>Διαδρομή προς εδώ</span>
       </button>
       <button type="button" class="secondary" onclick={() => go("from")}>Από εδώ</button>
+    </div>
+
+    <div class="save">
+      {#if saved}
+        <button type="button" class="secondary" aria-label="Αφαίρεση αποθηκευμένου μέρους" onclick={() => place && app.removePlace(place)}><Icon name="star-filled" size={16} /> {placeKindLabel(saved.kind)} · Αποθηκεύτηκε</button>
+      {:else if saving}
+        {#each ["home", "work", "other"] as kind}
+          <button type="button" class="secondary" onclick={() => save(kind as PlaceKind)}>{placeKindLabel(kind as PlaceKind)}</button>
+        {/each}
+      {:else}
+        <button type="button" class="secondary" onclick={() => (saving = true)}><Icon name="star" size={16} /> Αποθήκευση μέρους</button>
+      {/if}
     </div>
 
     <div class="near">
@@ -85,6 +101,7 @@
   .secondary { flex: none; border: 1px solid var(--border); background: var(--control); color: var(--fg); }
   .secondary:hover { background: var(--border); }
   .primary:focus-visible, .secondary:focus-visible, .stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .save { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .near h3 { margin: 4px 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
   .muted { margin: 6px 0 2px; color: var(--muted); font-size: 13px; }
   ul { margin: 0; padding: 0; list-style: none; }

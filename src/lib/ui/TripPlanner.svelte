@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { savedSuggestions } from "../savedPlaces";
   import { tick, untrack } from "svelte";
   import { fetchLines, getJSON } from "../api";
   import { API_BASE } from "../config";
@@ -77,8 +78,8 @@
     if (!openField) return [];
     const text = ends[openField].text.trim();
     if (!text || text === ME || text === anyM?.label)
-      return [{ key: "me", me: true }, ...(openField === "to" && anyM ? [{ key: keyOf(anyM), place: anyM }] : [])];
-    const own = data ? searchPlaces([...stations, ...data.places], text, 6) : [];
+      return [...savedSuggestions(app.savedPlaces, "").map(place => ({ key: keyOf(place), place })), { key: "me", me: true }, ...(openField === "to" && anyM ? [{ key: keyOf(anyM), place: anyM }] : [])];
+    const own = [...savedSuggestions(app.savedPlaces, text), ...(data ? searchPlaces([...stations, ...data.places], text, 6) : [])];
     return suggest(own, geo?.text === text ? geo.places : []).map(place => ({ key: keyOf(place), place }));
   });
   const active = $derived(Math.max(0, opts.findIndex(o => o.key === activeKey)));
@@ -241,6 +242,17 @@
   // When to leave: now (null), or «Αναχώρηση στις HH:MM» (/v2/plan?after=).
   let departAt = $state<string | null>(null);
   const nowS = $derived(app.serverNow / 1000);
+  let departure = $state<number | null>(null);
+  function setDeparture(time: string | null) {
+    departAt = time;
+    departure = time ? departAfter(time, nowS) : null;
+  }
+  const departureDay = $derived.by(() => {
+    const at = departure;
+    if (at == null) return null;
+    const date = (s: number) => new Date(s * 1000).toLocaleDateString("el-GR", { timeZone: "Europe/Athens" });
+    return date(at) === date(nowS) ? "Σήμερα" : "Αύριο";
+  });
   const soonHHMM = () => {   // the time picker's first value: the next quarter of an hour
     const t = new Date((Math.ceil(nowS / 900) * 900 + 900) * 1000).toLocaleTimeString("el-GR", { timeZone: "Europe/Athens", hourCycle: "h23" });
     return t.slice(0, 5);
@@ -257,7 +269,7 @@
   $effect(() => { memo.plan = planSel; });
   // The trip whose steps show (its key); null: the list.
   let detail = $state<string | null>(null);
-  const planKey = $derived(from && to && !anyEnd && !tooClose ? JSON.stringify([centre(from.pts), centre(to.pts), departAt]) : null);
+  const planKey = $derived(from && to && !anyEnd && !tooClose ? JSON.stringify([centre(from.pts), centre(to.pts), departure]) : null);
   // A line instead of the timed trip on the map: planSel stays, so the first trip does not come back as a preview.
   function leavePlan() {
     if (app.tripPlan) { app.tripPlan = null; app.tripStops = []; }
@@ -274,8 +286,8 @@
       if (plan?.key !== key) { plan = null; detail = null; later = { busy: false, failed: false }; }
     });
     if (!key) return;
-    const [a, b, at] = JSON.parse(key) as [Pt, Pt, string | null];
-    const after = at ? departAfter(at, untrack(() => nowS)) ?? undefined : undefined;
+    const [a, b, at] = JSON.parse(key) as [Pt, Pt, number | null];
+    const after = at ?? undefined;
     const ctl = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
     if (planTry.key !== key) planTry = { key, n: 0 };
@@ -297,7 +309,7 @@
     return plan ? plan.r.itineraries.filter(it => it.depart_at > nowS - 60).map(it => ({ at: itKey(it), ...planSummary(it, plan!.r, nowS) })) : [];
   });
   $effect(() => {
-    if (plan && !planRows.length && !detail && plan.r.itineraries.length && plan.r.after < nowS - 60) untrack(() => { plan = null; planGen++; });   // one request, not one a second
+    if (departure == null && plan && !planRows.length && !detail && plan.r.itineraries.length && plan.r.after < nowS - 60) untrack(() => { plan = null; planGen++; });   // one request, not one a second
   });
   // loading: asked, no answer yet; ok: timed trips to show; none: the backend has none (or failed): the lines show.
   const planState = $derived<"off" | "loading" | "ok" | "none">(
@@ -605,7 +617,7 @@
               <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′</small>
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
-              <button type="button" class="sname" title="Η στάση στον χάρτη" onclick={() => focusStop(st.toAt)}>{st.ride.to}</button></span>
+              <button type="button" class="sname" title="Η στάση στον χάρτη" onclick={() => focusStop(st.toAt)}>Αποβίβαση: {st.ride.to}</button></span>
           </li>
         {/if}
       {/each}
@@ -688,13 +700,14 @@
     {#if from && to}
       <div class="when">
         <div class="seg" role="radiogroup" aria-label="Πότε φεύγεις">
-          <button type="button" role="radio" aria-checked={!departAt} onclick={() => (departAt = null)}>Τώρα</button>
+          <button type="button" role="radio" aria-checked={!departAt} onclick={() => setDeparture(null)}>Τώρα</button>
           <span class="at" class:on={!!departAt}>
-            <button type="button" role="radio" aria-checked={!!departAt} onclick={() => { if (!departAt) departAt = soonHHMM(); }}>Αναχώρηση στις</button>
+            <button type="button" role="radio" aria-checked={!!departAt} onclick={() => { if (!departAt) setDeparture(soonHHMM()); }}>Αναχώρηση στις</button>
             <input type="time" aria-label="Ώρα αναχώρησης" value={departAt ?? soonHHMM()} step="300"
-              onchange={ev => { departAt = ev.currentTarget.value || null; }} />
+              onchange={ev => { setDeparture(ev.currentTarget.value || null); }} />
           </span>
         </div>
+        {#if departureDay}<span class="note" aria-live="polite">{departureDay}</span>{/if}
         {#if fallback}
           <label class="radius" title="Πόσο περπάτημα ως τη στάση">Περπάτημα ≤
             <select bind:value={radius}>{#each RADII as r (r)}<option value={r}>{r} μ.</option>{/each}</select>

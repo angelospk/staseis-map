@@ -42,3 +42,18 @@ describe("lineSummary", () => {
     expect(lineSummary([{ delay_s: 180 }])).toBe("1 στον δρόμο · όλα στην ώρα τους");
   });
 });
+
+describe('bus favourites board parity', () => {
+  it('keeps GPS rows live and leaves schedule-only arrivals to the separate fallback', async () => {
+    const { favBusRows } = await import('../src/lib/favs');
+    const { boardFallback } = await import('../src/lib/stops');
+    const b = { stop: { id: 's1', name: 'Δημαρχείο', lat: 37.98, lon: 23.73 }, lines: ['1', '2'], updated_at: 1000,
+      arrivals: [
+        { line: '1', headsign: 'Κέντρο', variant: 'v', vehicle: 'b1', at: 1300, eta_s: 300, position_at: 1000, delay_s: 0 },
+        { line: '2', headsign: 'Λιμάνι', variant: 'v', vehicle: '', at: 1400, eta_s: 400, position_at: 1000, delay_s: 0, source: 'schedule' as const },
+      ] };
+    const rows = favBusRows(b, 1000000, 'vol');
+    expect(rows.map(r => [r.line, r.times[0].live, r.vehicle])).toEqual([['vol:1', true, 'vol:b1']]);
+    expect(boardFallback(b, true, 1000000)).toEqual([expect.objectContaining({ line: '2', text: expect.stringContaining('όχι live') })]);
+  });
+});

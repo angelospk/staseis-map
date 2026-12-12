@@ -33,6 +33,7 @@ import { parseAlerts, type Disruption } from "./disruptions";
 import { focusLines, loadAccents, nearbyGroups } from "./nearby";
 import type { LocState } from "./locate";
 import { CITIES, type CityId } from "./cities";
+import { loadSavedPlaces, placeKey, savePlace, savedPlacesKey, type PlaceKind } from "./savedPlaces";
 import { cityUrl, favKey } from "./cityBases";
 import { cardFromUrl, cityInUrl, pageCityOf, pageUrl } from "./paths";
 
@@ -140,6 +141,15 @@ export class AppState {
   tripFrom = $state.raw<Place | null>(null);
   // A searched place opened on the map (PlaceCard): pinned and centred, with «Διαδρομή προς εδώ» and nearby stops.
   selectedPlace = $state.raw<Place | null>(null);
+  savedPlaces = $state.raw(loadSavedPlaces(stored(savedPlacesKey(this.cityId), [], Array.isArray)));
+  savePlace(place: Place, kind: PlaceKind) {
+    this.savedPlaces = savePlace(this.savedPlaces, place, kind);
+    store(savedPlacesKey(this.cityId), this.savedPlaces);
+  }
+  removePlace(place: Place) {
+    this.savedPlaces = this.savedPlaces.filter(s => placeKey(s.place) !== placeKey(place));
+    store(savedPlacesKey(this.cityId), this.savedPlaces);
+  }
   // Favourites only (B7): the map shows the favourite bus lines and not the city layer. The user's own cityOn
   // choice is kept in localStorage and comes back when this is off.
   favOnly = $state(stored("favOnly", true, isBool));
@@ -185,6 +195,8 @@ export class AppState {
   // whose line is drawn. railLine: a metro/tram line or a suburban corridor shown on its own, as a bus
   // route is: its track drawn, its card listing its trains.
   trainsOn = $state(stored("trainsOn", true, isBool));
+  railTracks = $state(stored("railTracks", false, isBool));
+  setRailTracks(on: boolean) { this.railTracks = on; store("railTracks", on); }
   railLine = $state.raw<RailLine | null>(null);
   stasyTrains = $state.raw<StasyVehicle[]>([]);
   // Each metro/tram trip's /v2 track and knots, by trip number: it runs on past its /v1 pair's stop.
@@ -612,7 +624,8 @@ export class AppState {
     if (this.stack.length) this.closeCards();
     this.favsOpen = false;
     this.nearOpen = false;
-    this.selectedPlace = p;
+    // Search suggestions add the category to the hint; retain the stored address itself.
+    this.selectedPlace = this.savedPlaces.find(s => placeKey(s.place) === placeKey(p))?.place ?? p;
     void this.loadStops();
   }
 

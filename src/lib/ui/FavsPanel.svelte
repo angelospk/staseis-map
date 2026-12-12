@@ -1,13 +1,13 @@
 <script lang="ts">
   // The favourites panel (★ in the top bar, B6): the favourite stops first, in the order they were added, each with
   // the user's lines there and what else passes; then the favourite lines.
-  // Shown while no card is open (a card pushed from here covers it). Data from /v2, asked again every 30 s
+  // Shown while no card is open (a card pushed from here covers it). Bus boards from /v1 as in StopCard, other modes from /v2, asked again every 30 s
   // while it is open, at most 8 requests at a time.
   import { untrack } from "svelte";
-  import { fetchV2LineVehicles, fetchV2Stop } from "../api";
-  import { lineSummary, type FavStop } from "../favs";
+  import { fetchStop, fetchV2LineVehicles, fetchV2Stop } from "../api";
+  import { favBusRows, lineSummary, type FavStop } from "../favs";
   import { forLine } from "../disruptions";
-  import { isBusId } from "../busNs";
+  import { BUS_NS, isBusId } from "../busNs";
   import { busVehicleCard } from "../legacy";
   import { stopRows, type StopRow, type V2Arrival, type V2Line, type V2Stop, type V2Vehicle } from "../v2";
   import type { AppState } from "../state.svelte";
@@ -15,6 +15,7 @@
   import Icon from "./Icon.svelte";
   import Toward from "./Toward.svelte";
   import { towardsOfId } from "../towards";
+  import { boardFallback, signCode, type StopBoard } from "../stops";
   import { firstEta } from "../etaPing";
 
   let { app }: { app: AppState } = $props();
@@ -25,7 +26,7 @@
   const open = $derived(app.favsOpen && app.stack.length === 0);
   const native = (id: string) => id.slice(id.indexOf(":") + 1);
 
-  type Board = { stop: V2Stop; lines: V2Line[]; arrivals: V2Arrival[] };
+  type Board = { stop: Pick<V2Stop, "lines">; lines: (Pick<V2Line, "id"> & Partial<V2Line>)[]; arrivals: V2Arrival[]; bus?: StopBoard };
   let boards = $state.raw<Record<string, Board>>({});
   let vehicles = $state.raw<Record<string, V2Vehicle[]>>({});
 
@@ -50,6 +51,16 @@
         let next = 0;
         const batchJobs: (() => Promise<void>)[] = [
           ...stops.map(id => async () => {
+            if (isBusId(id)) {
+              const r = await fetchStop(native(id));
+              if (ac.signal.aborted) return;
+              const b = r.body as StopBoard | null;
+              const ok = r.status === 200 && !!b?.stop && Array.isArray(b.arrivals) && Array.isArray(b.lines);
+              if (ok) nextBoards[id] = { stop: { lines: b.lines.map(l => `${BUS_NS}:${l}`) },
+                lines: b.lines.map(l => ({ id: `${BUS_NS}:${l}`, label: l })), arrivals: [], bus: b };
+              nextFailed["s:" + id] = !ok;
+              return;
+            }
             const r = await fetchV2Stop(id);
             if (ac.signal.aborted) return;
             const b = r.body as (Partial<Board> & { stop?: V2Stop }) | null;
@@ -94,7 +105,7 @@
     const m: Record<string, StopRow[]> = {};
     for (const s of app.favs.stops) {
       const b = boards[s.id];
-      m[s.id] = b ? stopRows(b.arrivals, nowS) : [];
+      m[s.id] = b?.bus ? favBusRows(b.bus, app.serverTick, BUS_NS) : b ? stopRows(b.arrivals, nowS) : [];
     }
     return m;
   });
@@ -125,13 +136,17 @@
         {@const rows = rowsOf(s)}
         {@const mine = rows.filter(r => favLines.has(r.line))}
         {@const others = rows.filter(r => !favLines.has(r.line)).slice(0, OTHERS)}
-        {@const quiet = (boards[s.id]?.lines ?? []).filter(l => favLines.has(l.id) && !rows.some(r => r.line === l.id))}
+        {@const bus = boards[s.id]?.bus}
+        {@const fallback = bus ? boardFallback(bus, app.cityInfo.gtfsHost === "citybus.gr", app.serverTick) : []}
+        {@const quiet = (boards[s.id]?.lines ?? []).filter(l => favLines.has(l.id) && !rows.some(r => r.line === l.id) && !fallback.some(f => `${BUS_NS}:${f.line}` === l.id))}
+        {@const code = bus ? signCode(bus.stop.code, bus.stop.id, app.cityId === "athens") : null}
         <section class="stop" aria-label="Στάση {s.name}">
           <div class="shead">
             <button type="button" class="name" onclick={() => app.push({ kind: "stop", id: s.id, title: s.name })}>{s.name}<Toward dir={towardsOfId(app.stopIx, s.id)} sep /></button>
             <button type="button" class="unstar" title="Αφαίρεση από τα αγαπημένα" aria-label="Αφαίρεση της στάσης {s.name} από τα αγαπημένα"
               onclick={() => app.toggleFavStop(s)}><Icon name="star-filled" size={20} /></button>
           </div>
+          {#if code}<p class="muted">Κωδ. {code}</p>{/if}
           {#if !boards[s.id]}
             {#if failed["s:" + s.id]}<p class="muted">Δεν φόρτωσε. Δοκιμάζω ξανά.</p>{:else}<div role="status" aria-label="Φόρτωση"><div class="skel"><i></i><span><i></i><i></i></span><i></i></div></div>{/if}
           {:else}
@@ -151,7 +166,12 @@
                 <span class="head">→ {r.headsign} {whenText(r.times[0].at, app.serverNow)}</span>
               </button>
             {/each}
-            {#if !rows.length}<p class="muted">Καμία άφιξη τώρα.</p>{/if}
+            {#each fallback as f}
+              <button type="button" class="row other" onclick={() => app.push({ kind: "line", id: `${BUS_NS}:${f.line}` })}>
+                <span class="head">{f.line} → {f.headsign}<br />{f.text}</span>
+              </button>
+            {/each}
+            {#if !rows.length && !fallback.length}<p class="muted">Καμία άφιξη τώρα.</p>{/if}
             {#if quiet.length}<p class="muted">Χωρίς λεωφορείο κοντά τώρα: {quiet.map(l => l.label ?? l.name ?? native(l.id)).join(", ")}</p>{/if}
             <button type="button" class="all" onclick={() => app.push({ kind: "stop", id: s.id, title: s.name, ...(isBusId(s.id) ? { ref: "all" } : {}) })}>Όλες οι γραμμές εδώ ({boards[s.id].stop.lines.length}) ›</button>
           {/if}

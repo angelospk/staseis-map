@@ -225,14 +225,14 @@ function athensWall(t: number): number {
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) / 1000;
 }
 
-// «Αναχώρηση στις HH:MM» as `after`: that time today in Athens, or tomorrow once it is over 15 minutes past.
+// «Αναχώρηση στις HH:MM» as `after`: that time today in Athens, or tomorrow once it has passed.
 export function departAfter(hhmm: string, nowS: number): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
   if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
   const off = athensWall(nowS) - nowS;
   const day = Math.floor(athensWall(nowS) / 86400) * 86400;
   let t = day + Number(m[1]) * 3600 + Number(m[2]) * 60 - off;
-  if (t < nowS - 15 * 60) t += 86400;
+  if (t < nowS) t += 86400;
   return t + off - (athensWall(t) - t);   // the summer/winter change between now and then
 }
 

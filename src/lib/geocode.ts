@@ -58,7 +58,9 @@ export async function geocode(query: string, signal?: AbortSignal, near?: Pt): P
     }
     const r = await fetch(u, { signal });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return parsePhoton(await r.json());
+    const [west, south, east, north] = GEOCODE_BOX[PAGE_CITY].split(",").map(Number);
+    // Keep the city boundary even if an upstream geocoder ignores bbox.
+    return parsePhoton(await r.json()).filter(p => p.pts.every(([lat, lon]) => lat >= south && lat <= north && lon >= west && lon <= east));
   };
   let found = await ask(q);
   const num = /\s+\d+(?:\s*-\s*\d+)?(?:\s*[α-ωa-z])?$/i;   // "30", "30-32", "30Α", "30 Α"

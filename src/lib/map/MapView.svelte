@@ -337,7 +337,7 @@
     const byZoom = (stops: unknown[]) => ["interpolate", ["linear"], ["zoom"], ...stops] as ExpressionSpecification;
     m.addSource("metro", { type: "geojson", data: EMPTY });
     m.addLayer({ id: "metro-line", type: "line", source: "metro", filter: ["==", ["get", "kind"], "line"],
-      layout: { "line-join": "round", "line-cap": "round" },
+      layout: { "line-join": "round", "line-cap": "round", visibility: app.railTracks && !app.railAside ? "visible" : "none" },
       paint: { "line-color": ["get", "color"], "line-width": byZoom([10, 2, 14, 4, 17, 6]), "line-opacity": 0.85 } });
     const stationVis = app.railShown ? "visible" : "none";
     m.addLayer({ id: "metro-station", type: "circle", source: "metro", filter: ["==", ["get", "kind"], "station"], minzoom: RAIL_ZOOM,
@@ -364,6 +364,9 @@
     const byZoom = (stops: unknown[]) => ["interpolate", ["linear"], ["zoom"], ...stops] as ExpressionSpecification;
     const vis = app.railShown ? "visible" : "none";
     m.addSource("suburban", { type: "geojson", data: EMPTY });
+    m.addLayer({ id: "suburban-line", type: "line", source: "suburban", filter: ["==", ["get", "kind"], "line"],
+      layout: { "line-join": "round", "line-cap": "round", visibility: app.railTracks && !app.railAside ? "visible" : "none" },
+      paint: { "line-color": ["get", "color"], "line-width": byZoom([10, 2, 14, 4, 17, 6]), "line-opacity": 0.85 } });
     m.addLayer({ id: "suburban-station", type: "circle", source: "suburban", filter: ["==", ["get", "kind"], "station"], minzoom: SUBURBAN_ZOOM,
       layout: { visibility: vis },
       paint: { "circle-radius": byZoom([SUBURBAN_ZOOM, sel(5, 3), 17, sel(8, 6)]), "circle-color": ["get", "color"],
@@ -1223,6 +1226,7 @@
 
   $effect(() => {
     if (!loaded) return;
+    if (app.railTracks) app.loadSuburban(); // tracks also work with train vehicles switched off
     const data = app.suburban;
     (map!.getSource("suburban") as GeoJSONSource).setData(data ? suburbanFC(data, app.railStation) : EMPTY);
   });
@@ -1231,8 +1235,8 @@
     const vis = app.railShown ? "visible" : "none";
     if (loaded) for (const id of ["train-sel", "train-edge", "train-dot", "train-hole", "train-heading", "train-age", "train-route", "train-route-2", "train-route-casing", "metro-station", "metro-station-glyph", "metro-label",
       "suburban-station", "suburban-label"]) map!.setLayoutProperty(id, "visibility", vis);
-    // The tracks are drawn with the trains off too; only an open bus or bus line hides them.
-    if (loaded) map!.setLayoutProperty("metro-line", "visibility", app.railAside ? "none" : "visible");
+    // Tracks have their own opt-in. Stations, vehicles and selected routes keep their current visibility.
+    if (loaded) for (const id of ["metro-line", "suburban-line"]) map!.setLayoutProperty(id, "visibility", app.railTracks && !app.railAside ? "visible" : "none");
   });
 
   $effect(() => { const f = ageFilter(app.ageMode); if (loaded) map!.setFilter("train-age", f); });
@@ -1393,7 +1397,7 @@
   $effect(() => {
     if (!loaded) return;
     const data = app.metro;
-    (map!.getSource("metro") as GeoJSONSource).setData(data ? metroFC(data, [], app.metroStation) : EMPTY);
+    (map!.getSource("metro") as GeoJSONSource).setData(data ? metroFC(data, app.railTracks ? data.lines.map(l => l.id) : [], app.metroStation) : EMPTY);
   });
 
   // The trip planner's start (A) and end (B).

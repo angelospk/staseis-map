@@ -3,7 +3,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import { bottomSheet, type Place } from "../sheetDrag";
   import { boardPending, fetchLineStatic, fetchStop, peekStop, stopDelay } from "../api";
-  import { alertLinesAt, arrivalGroups, arrivalNote, boardLines, headTo, lineTowardAt, linesAt, linesToWarm, mineFirst, timeText, toward, twins, usualRows, scheduleRows, signCode, type ArrivalGroup, type ArrivalTime, type StopBoard } from "../stops";
+  import { alertLinesAt, arrivalGroups, arrivalNote, boardLines, headTo, lineTowardAt, linesAt, linesToWarm, mineFirst, timeText, toward, twins, boardFallback, signCode, type ArrivalGroup, type ArrivalTime, type StopBoard } from "../stops";
   import Bell from "./Bell.svelte";
   import type { AppState } from "../state.svelte";
   import type { FetchResult } from "../poller";
@@ -104,7 +104,7 @@
 
   // The lines shown with no bus on its way: how often they usually pass now (backend rev 18, map#24), grey,
   // never mixed with the live rows; the rest as chips. citybus.gr cities have no "usual": their timetable times.
-  const usual = $derived(board ? (app.cityInfo.gtfsHost === "citybus.gr" ? scheduleRows(board.arrivals, groups, now) : usualRows(board.usual, groups, now))
+  const usual = $derived(board ? boardFallback(board, app.cityInfo.gtfsHost === "citybus.gr", now)
     .filter(u => showAll || mine.includes(u.line)) : []);
   // The first arrival time on screen (etaPing.ts): a live row, or a timetable time where the city has only those.
   $effect(() => {
