@@ -258,6 +258,10 @@
   // The trip whose steps show (its key); null: the list.
   let detail = $state<string | null>(null);
   const planKey = $derived(from && to && !anyEnd && !tooClose ? JSON.stringify([centre(from.pts), centre(to.pts), departAt]) : null);
+  // A line instead of the timed trip on the map: planSel stays, so the first trip does not come back as a preview.
+  function leavePlan() {
+    if (app.tripPlan) { app.tripPlan = null; app.tripStops = []; }
+  }
   function dropPlan() {
     if (app.tripPlan) { app.tripPlan = null; app.tripStops = []; }
     planSel = null;
@@ -366,15 +370,13 @@
   let picked = $state<string | null>(null);
   const stopAt = (k: number) => ({ at: ptOf(k), name: stop(k) });
   const xkey = (x: TripTransfer) => `${x.legs[0].line}>${x.legs[1].line}`;
-  function solo(t: TripLine) {   // shown alone: a timed trip on the map gives way
-    dropPlan();
+  function solo(t: TripLine) {   // shown alone (showTrip takes a timed trip off the map; planSel stays, so no preview comes back)
     const v = t.variants[0];
     app.showTrip([{ id: t.line, variants: t.variants.map(x => x.id) }], true);
     app.tripStops = [stopAt(v.from), stopAt(v.to)];
     picked = t.line;
   }
   function pickXfer(x: TripTransfer) {   // another trip than the alert's: the alert ends
-    dropPlan();
     const [a, b] = x.legs;
     app.showTrip([{ id: a.line, variants: [a.id] }, { id: b.line, variants: [b.id] }]);
     app.tripStops = [stopAt(a.from), stopAt(a.to), ...(stop(b.from) === stop(a.to) ? [] : [stopAt(b.from)]), stopAt(b.to)];
@@ -506,7 +508,7 @@
   <li class:out={k >= MAX_LINES} class:picked={picked === t.line}>
     <button type="button" class="chip" style:--c={app.lineColor(t.line).bg} style:--t={app.lineColor(t.line).fg}
       aria-pressed={app.selected.includes(t.line)} title={info?.name}
-      onclick={() => { dropPlan(); toggleTripLine(app, t); }}>{t.line}</button>
+      onclick={() => { leavePlan(); toggleTripLine(app, t); }}>{t.line}</button>
     <button type="button" class="pick" aria-pressed={picked === t.line} title="Μόνο αυτή στον χάρτη, με τις στάσεις της" onclick={() => solo(t)}>
       <span><b>{mins(t.min)}</b> {stop(v.from)} → {offAt(v.to)}</span>
       <small>{going(t) ? `προς ${going(t)} · ` : ""}{t.stops} {t.stops === 1 ? "στάση" : "στάσεις"} · περπάτημα {metres(t.walk)}{#if k >= MAX_LINES} · εκτός χάρτη (έως {MAX_LINES}){/if}</small>
