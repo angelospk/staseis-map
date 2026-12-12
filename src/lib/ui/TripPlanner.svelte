@@ -12,7 +12,7 @@
   import { API_BASE } from "../config";
   import { loadAccents, titleCase } from "../nearby";
   import { PLAN_RETRY_MS, changesText, departAfter, hasRail, laterAfter, leaveText, mergePlan, parsePlan, planFC, planRetry, planSteps, planStops,
-    planSummary, planUrl, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
+    otherRoutes, planSummary, planUrl, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
   import { MAX_LINES } from "../selection";
   import type { AppState } from "../state.svelte";
   import AlertForm from "./AlertForm.svelte";
@@ -298,6 +298,8 @@
   // loading: asked, no answer yet; ok: timed trips to show; none: the backend has none (or failed): the lines show.
   const planState = $derived<"off" | "loading" | "ok" | "none">(
     !planKey ? "off" : plan?.key === planKey ? (planRows.length ? "ok" : "none") : planFail === planKey ? "none" : "loading");
+  // Under the timed trips, the lines that go there too (the stop index), without those a timed trip already rides.
+  const others = $derived(planState === "ok" && trips ? otherRoutes(planRows, trips, xfers) : null);
   const fallback = $derived(planState === "off" || planState === "none");
 
   // The key of the timed trip on the map; null once a line replaced it (app.showTrip clears app.tripPlan).
@@ -364,13 +366,15 @@
   let picked = $state<string | null>(null);
   const stopAt = (k: number) => ({ at: ptOf(k), name: stop(k) });
   const xkey = (x: TripTransfer) => `${x.legs[0].line}>${x.legs[1].line}`;
-  function solo(t: TripLine) {
+  function solo(t: TripLine) {   // shown alone: a timed trip on the map gives way
+    dropPlan();
     const v = t.variants[0];
     app.showTrip([{ id: t.line, variants: t.variants.map(x => x.id) }], true);
     app.tripStops = [stopAt(v.from), stopAt(v.to)];
     picked = t.line;
   }
   function pickXfer(x: TripTransfer) {   // another trip than the alert's: the alert ends
+    dropPlan();
     const [a, b] = x.legs;
     app.showTrip([{ id: a.line, variants: [a.id] }, { id: b.line, variants: [b.id] }]);
     app.tripStops = [stopAt(a.from), stopAt(a.to), ...(stop(b.from) === stop(a.to) ? [] : [stopAt(b.from)]), stopAt(b.to)];
@@ -494,6 +498,41 @@
   }
   const canFold = $derived(planState === "ok" || !!trips?.length || xfers.length > 0);
 </script>
+
+<!-- A line from the stop index, and a change of two: the rows of the list without times and of «Άλλες διαδρομές». -->
+{#snippet tripRow(t: TripLine, k: number)}
+  {@const info = app.lineInfo.get(t.line)}
+  {@const v = t.variants[0]}
+  <li class:out={k >= MAX_LINES} class:picked={picked === t.line}>
+    <button type="button" class="chip" style:--c={app.lineColor(t.line).bg} style:--t={app.lineColor(t.line).fg}
+      aria-pressed={app.selected.includes(t.line)} title={info?.name}
+      onclick={() => { dropPlan(); toggleTripLine(app, t); }}>{t.line}</button>
+    <button type="button" class="pick" aria-pressed={picked === t.line} title="Μόνο αυτή στον χάρτη, με τις στάσεις της" onclick={() => solo(t)}>
+      <span><b>{mins(t.min)}</b> {stop(v.from)} → {offAt(v.to)}</span>
+      <small>{going(t) ? `προς ${going(t)} · ` : ""}{t.stops} {t.stops === 1 ? "στάση" : "στάσεις"} · περπάτημα {metres(t.walk)}{#if k >= MAX_LINES} · εκτός χάρτη (έως {MAX_LINES}){/if}</small>
+    </button>
+    <a class="maps" href={mapsTo(v.from)} target="_blank" rel="noopener" title="Με τα πόδια ως τη στάση {stop(v.from)}, στο Google Maps"
+      aria-label="Με τα πόδια ως τη στάση {stop(v.from)}, στο Google Maps"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg></a>
+  </li>
+{/snippet}
+
+{#snippet xferRow(x: TripTransfer)}
+  {@const [a, b] = x.legs}
+  <li class:picked={picked === xkey(x)}>
+    <span class="pair">
+      <b class="chip on" style:--c={app.lineColor(a.line).bg} style:--t={app.lineColor(a.line).fg}>{a.line}</b>
+      <b class="chip on" style:--c={app.lineColor(b.line).bg} style:--t={app.lineColor(b.line).fg}>{b.line}</b>
+    </span>
+    <button type="button" class="pick" aria-pressed={picked === xkey(x)} title="Αυτές οι δύο στον χάρτη, με τις στάσεις" onclick={() => pickXfer(x)}>
+      <span><b>{mins(x.min)}</b> {stop(a.from)} → {stop(a.to)}, αλλαγή: {stop(b.from)} → {offAt(b.to)}</span>
+      <small>{a.stops + b.stops} στάσεις · περπάτημα {metres(x.walk)}{#if x.xfer >= 50} και {metres(x.xfer)} στην αλλαγή{/if} · με ~5′ αναμονή</small>
+    </button>
+    <a class="maps" href={mapsTo(a.from)} target="_blank" rel="noopener" title="Με τα πόδια ως τη στάση {stop(a.from)}, στο Google Maps"
+      aria-label="Με τα πόδια ως τη στάση {stop(a.from)}, στο Google Maps"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg></a>
+  </li>
+{/snippet}
 
 <svelte:document onpointerdown={e => { if (openField && !(e.target as Element).closest?.(".ends")) openField = null; }} />
 
@@ -700,6 +739,13 @@
       {#if !plan?.r.last}
         <button type="button" class="later" disabled={later.busy} onclick={loadLater}>{later.busy ? "Αναζήτηση…" : later.failed ? "Αργότερα · δοκίμασε ξανά" : "Αργότερα"}</button>
       {/if}
+      {#if others && (others.trips.length || others.xfers.length)}
+        <h4 class="sub">Άλλες διαδρομές</h4>
+        <ol class="results other">
+          {#each others.trips as t (t.line)}{@render tripRow(t, 0)}{/each}
+          {#each others.xfers as x (xkey(x))}{@render xferRow(x)}{/each}
+        </ol>
+      {/if}
     {:else if failed}
       <p class="warn">Δεν φόρτωσαν οι στάσεις. <button type="button" class="link" onclick={load}>Ξανά</button></p>
     {:else if !data}
@@ -712,42 +758,12 @@
       {#if planState === "none"}<p class="note">Χωρίς ώρες αυτή τη στιγμή: οι γραμμές που σε πάνε.</p>{/if}
       {#if !trips.length}<p class="note">Καμία γραμμή λεωφορείου δεν πάει χωρίς αλλαγή.</p>{/if}
       <ol class="results" bind:this={resultsEl}>
-        {#each trips as t, k (t.line)}
-          {@const info = app.lineInfo.get(t.line)}
-          {@const v = t.variants[0]}
-          <li class:out={k >= MAX_LINES} class:picked={picked === t.line}>
-            <button type="button" class="chip" style:--c={app.lineColor(t.line).bg} style:--t={app.lineColor(t.line).fg}
-              aria-pressed={app.selected.includes(t.line)} title={info?.name}
-              onclick={() => { dropPlan(); toggleTripLine(app, t); }}>{t.line}</button>
-            <button type="button" class="pick" aria-pressed={picked === t.line} title="Μόνο αυτή στον χάρτη, με τις στάσεις της" onclick={() => solo(t)}>
-              <span><b>{mins(t.min)}</b> {stop(v.from)} → {offAt(v.to)}</span>
-              <small>{going(t) ? `προς ${going(t)} · ` : ""}{t.stops} {t.stops === 1 ? "στάση" : "στάσεις"} · περπάτημα {metres(t.walk)}{#if k >= MAX_LINES} · εκτός χάρτη (έως {MAX_LINES}){/if}</small>
-            </button>
-            <a class="maps" href={mapsTo(v.from)} target="_blank" rel="noopener" title="Με τα πόδια ως τη στάση {stop(v.from)}, στο Google Maps"
-              aria-label="Με τα πόδια ως τη στάση {stop(v.from)}, στο Google Maps"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-              <path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg></a>
-          </li>
-        {/each}
+        {#each trips as t, k (t.line)}{@render tripRow(t, k)}{/each}
       </ol>
       {#if xfers.length}
         <h4 class="sub">Με μία αλλαγή</h4>
         <ol class="results">
-          {#each xfers as x (xkey(x))}
-            {@const [a, b] = x.legs}
-            <li class:picked={picked === xkey(x)}>
-              <span class="pair">
-                <b class="chip on" style:--c={app.lineColor(a.line).bg} style:--t={app.lineColor(a.line).fg}>{a.line}</b>
-                <b class="chip on" style:--c={app.lineColor(b.line).bg} style:--t={app.lineColor(b.line).fg}>{b.line}</b>
-              </span>
-              <button type="button" class="pick" aria-pressed={picked === xkey(x)} title="Αυτές οι δύο στον χάρτη, με τις στάσεις" onclick={() => pickXfer(x)}>
-                <span><b>{mins(x.min)}</b> {stop(a.from)} → {stop(a.to)}, αλλαγή: {stop(b.from)} → {offAt(b.to)}</span>
-                <small>{a.stops + b.stops} στάσεις · περπάτημα {metres(x.walk)}{#if x.xfer >= 50} και {metres(x.xfer)} στην αλλαγή{/if} · με ~5′ αναμονή</small>
-              </button>
-              <a class="maps" href={mapsTo(a.from)} target="_blank" rel="noopener" title="Με τα πόδια ως τη στάση {stop(a.from)}, στο Google Maps"
-                aria-label="Με τα πόδια ως τη στάση {stop(a.from)}, στο Google Maps"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                <path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg></a>
-            </li>
-          {/each}
+          {#each xfers as x (xkey(x))}{@render xferRow(x)}{/each}
         </ol>
       {/if}
       {#if picked && trips.length}<button type="button" class="link all" onclick={showAll}>Όλες οι γραμμές στον χάρτη</button>{/if}

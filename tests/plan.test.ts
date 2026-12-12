@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planRetry, planFC, planSteps, planStops, planSummary, planUrl, hasRail, rideKind, walkText,
+import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planRetry, planFC, planSteps, planStops, planSummary, planUrl, hasRail, otherRoutes, rideKind, walkText,
   type Itinerary, type PlanResponse } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
@@ -274,5 +274,26 @@ describe("departAfter", () => {
     expect(departAfter("", now)).toBeNull();
     expect(departAfter("25:00", now)).toBeNull();
     expect(departAfter("ab:cd", now)).toBeNull();
+  });
+});
+
+describe("otherRoutes", () => {
+  const row = (...rides: [string, "bus" | "metro"][]) => ({ rides: rides.map(([label, kind]) => ({ label, kind })) });
+  const trips = [{ line: "040" }, { line: "550" }];
+  const xfers = [{ legs: [{ line: "A1" }, { line: "B2" }] }, { legs: [{ line: "A1" }, { line: "C3" }] }];
+  it("drops a bus line a timed trip rides alone, keeps the others", () => {
+    expect(otherRoutes([row(["040", "bus"])], trips, []).trips).toEqual([{ line: "550" }]);
+  });
+  it("keeps a line that a timed trip rides only as part of a change", () => {
+    expect(otherRoutes([row(["040", "bus"], ["B2", "bus"])], trips, []).trips).toEqual(trips);
+  });
+  it("drops a change a timed trip makes with the same two bus lines", () => {
+    expect(otherRoutes([row(["A1", "bus"], ["B2", "bus"])], [], xfers).xfers).toEqual([xfers[1]]);
+  });
+  it("a timed trip by metro hides no bus line", () => {
+    expect(otherRoutes([row(["040", "metro"])], trips, xfers)).toEqual({ trips, xfers });
+  });
+  it("every line timed: nothing left", () => {
+    expect(otherRoutes([row(["040", "bus"]), row(["550", "bus"])], trips, []).trips).toEqual([]);
   });
 });

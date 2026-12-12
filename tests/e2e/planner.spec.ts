@@ -20,7 +20,7 @@ async function plan(page: Page) {
   }
 }
 
-test("timed trips show as cards, without the lines below or the old notes", async ({ page, net }) => {
+test("timed trips show as cards, then «Άλλες διαδρομές» without the old notes", async ({ page, net }) => {
   await net.replay("athens-trip");
   await plan(page);
   await expect(page.getByRole("heading", { name: "Επόμενες διαδρομές" })).toBeVisible();
@@ -33,6 +33,10 @@ test("timed trips show as cards, without the lines below or the old notes", asyn
   await expect(cards.first()).toContainText(/χωρίς αλλαγή|1 αλλαγή|\d αλλαγές/);
   for (const gone of ["Γραμμές κοντά, χωρίς ώρες", "Ώρες από το πρόγραμμα", "Χρόνοι κατά προσέγγιση", "Περιοχές: © OpenStreetMap"])
     await expect(page.getByText(gone)).toHaveCount(0);
+  // One list, as on the app: under the timed trips the bus lines that go there too, the ones no timed trip rides.
+  await expect(page.getByRole("heading", { name: "Άλλες διαδρομές" })).toBeVisible();
+  await expect(page.locator(".results.other li").first()).toContainText("Χ14");
+  await expect(page.getByRole("heading", { name: "Με μία αλλαγή" })).toHaveCount(0);
   // Fits a phone: nothing wider than the planner.
   expect(await page.locator(".trip").evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
 

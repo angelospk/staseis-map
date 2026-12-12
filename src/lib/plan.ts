@@ -240,6 +240,18 @@ export function departAfter(hhmm: string, nowS: number): number | null {
 export const hasRail = (rows: { rides: { mode: string }[] }[]) =>
   rows.some(p => p.rides.some(r => r.mode === "metro" || r.mode === "tram"));
 
+/** «Άλλες διαδρομές» under the timed trips (as on the app): the lines from the stop index, without a bus line a
+ *  timed trip already rides alone, and without a change a timed trip already makes (the same two bus lines). */
+export function otherRoutes<T extends { line: string }, X extends { legs: { line: string }[] }>(
+  rows: { rides: { label: string; kind: RideKind }[] }[], trips: readonly T[], xfers: readonly X[]): { trips: T[]; xfers: X[] } {
+  const buses = (p: (typeof rows)[number]) => (p.rides.every(r => r.kind === "bus") ? p.rides.map(r => r.label).join(">") : "");
+  const timed = new Set(rows.map(buses).filter(Boolean));
+  return {
+    trips: trips.filter(t => !timed.has(t.line)),
+    xfers: xfers.filter(x => !timed.has(x.legs.map(l => l.line).join(">"))),
+  };
+}
+
 export function planFC(it: Itinerary, r: PlanResponse): FeatureCollection<LineString> {
   return {
     type: "FeatureCollection",
