@@ -138,7 +138,7 @@
 {/snippet}
 
 {#if app.nearShown}
-  <CardSheet {app} key="near" onclose={() => (app.nearOpen = false)}>
+  <CardSheet {app} key="near" bar onclose={() => (app.nearOpen = false)}>
     {#snippet header()}
       <h2 class="title">Κοντά σου</h2>
     {/snippet}

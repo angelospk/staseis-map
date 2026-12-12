@@ -1,0 +1,36 @@
+<script lang="ts">
+  // The phone's floating bar at the foot of the map (as the app's, iOS Find My style): «Κοντά σου» and «Αγαπημένα».
+  // A tab opens its sheet over the map; the open one, tapped again, folds back to the bare map. Only over the bare map
+  // or a home sheet: a card, a place, the search or a map menu take its place (Panel.svelte hides it).
+  import type { AppState } from "../state.svelte";
+  import Icon from "./Icon.svelte";
+
+  let { app }: { app: AppState } = $props();
+  const near = $derived(app.nearShown);
+  const favs = $derived(app.favsOpen);
+</script>
+
+<nav class="bar" aria-label="Κύρια">
+  <button type="button" class="tab" class:on={near} aria-pressed={near}
+    onclick={() => { if (near) app.nearOpen = false; else app.showNear(); }}>
+    <Icon name="near" size={22} /><span>Κοντά σου</span>
+  </button>
+  <button type="button" class="tab" class:on={favs} aria-pressed={favs} onclick={() => app.toggleFavs()}>
+    <Icon name={favs ? "star-filled" : "star"} size={22} /><span>Αγαπημένα</span>
+  </button>
+</nav>
+
+<style>
+  /* Over the sheets (z-index 6: a half-open sheet reaches the screen's foot, its rows scroll behind the glass), at the
+     planner's level (7, never both: Panel hides the bar while a map menu is open), under the menus (8). */
+  .bar { position: fixed; z-index: 7; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); translate: -50% 0;
+    display: flex; gap: 4px; width: min(300px, calc(100% - 32px)); padding: 5px; box-sizing: border-box; border-radius: 999px;
+    background: var(--panel); -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--border); }
+  .tab { flex: 1; display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 56px; padding: 0;
+    border: 0; border-radius: 999px; background: none; color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .tab.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  @media (hover: hover) { .tab:not(.on):hover { background: var(--control); } }
+</style>

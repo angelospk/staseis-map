@@ -19,7 +19,7 @@
   import Back from "./Back.svelte";
   import Icon from "./Icon.svelte";
 
-  let { app, key, header, children, starred, onstar, starLabel, closeOnEscape = true, onclose }: {
+  let { app, key, header, children, starred, onstar, starLabel, closeOnEscape = true, onclose, bar = false }: {
     app: AppState;
     key: string;                       // a new key opens the sheet again
     header: Snippet;
@@ -29,6 +29,7 @@
     starLabel?: string;
     closeOnEscape?: boolean;
     onclose?: () => void;              // × and Escape; default: close the cards
+    bar?: boolean;                     // a home sheet: on a phone it stands above the bar at the foot (BottomBar)
   } = $props();
   const close = () => (onclose ?? (() => app.closeCards()))();
 
@@ -39,7 +40,7 @@
 
 <svelte:window onkeydown={e => { if (e.key === "Escape" && closeOnEscape) close(); }} />
 
-<section class="card" class:peek aria-label="Λεπτομέρειες"
+<section class="card" class:peek class:bar aria-label="Λεπτομέρειες"
   use:bottomSheet={{ handle: ".top", scroll: ".body", on: narrow.current, key, onplace: p => (place = p) }}>
   <div class="top">
     <!-- Taps and drags are the sheet's (sheetDrag.ts); a click with no pointer (Enter, Space) steps it too. -->
@@ -99,5 +100,8 @@
     .top { flex: none; }
     .body { flex: 1 1 auto; min-height: 0; max-height: none; padding-bottom: var(--sheet-room, 0px); }
     .grab { display: block; }
+    /* Above the bar: its foot (16 px), its height (66) and 8 px of air. */
+    .card.bar { bottom: calc(90px + env(safe-area-inset-bottom));
+      max-height: calc(100dvh - 98px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   }
 </style>
