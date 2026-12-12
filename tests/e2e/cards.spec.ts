@@ -50,6 +50,19 @@ test.describe("bus card (citybus.gr)", () => {
     expect(await dest.evaluate(e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1)).toBe(true);
   });
 
+  test("the line's number in the header opens the line, in the bus's direction (as on the app)", async ({ page, net }) => {
+    await net.replay("patras-line");
+    await page.goto(bus);
+    await expect(page.getByText("Πιθανό δρομολόγιο 19:35")).toBeVisible();
+    await expect(page.locator("button.foot")).toHaveCount(0);   // no second way at the card's foot
+    await page.getByRole("button", { name: "Η γραμμή 609" }).click();
+    await expect(page.getByText(/Οχήματα τώρα · [1-9]/)).toBeVisible();
+    await expect(page).toHaveURL(/\/patras\/line\/pat-609/);
+    await expect(page).not.toHaveURL(/vehicle=/);
+    // The line framed moves the map onto city tiles the recording lacks: only those may be missing.
+    expect(net.missing.filter(u => !/\/vehicles\/tiles\//.test(u))).toEqual([]);
+  });
+
   test("a run the bus's own code names reads «Δρομολόγιο»", async ({ page, net }) => {
     await net.replay("patras-line");
     net.edit(/staseis-rt\.haroldpoi\.dev\/pat\/v1\/lines\/609$/, b => ({

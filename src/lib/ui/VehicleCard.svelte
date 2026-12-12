@@ -160,15 +160,16 @@
   const key = $derived(card ? `${card.id}` : "");
 </script>
 
-{#snippet label(text: string, bg: string, fg: string)}
-  <span class="pill" style:--c={bg} style:--t={fg}>{text}</span>
+<!-- The line's number opens the line, in this vehicle's direction (as on the app, 74ae4c0). -->
+{#snippet label(text: string, bg: string, fg: string, open: () => void)}
+  <button type="button" class="pill go" style:--c={bg} style:--t={fg} title="Η γραμμή {text}" aria-label="Η γραμμή {text}" onclick={open}>{text}<span aria-hidden="true">›</span></button>
 {/snippet}
 
 {#if card && isBus}
   {@const line = native(card.line)}
   <CardSheet {app} {key} closeOnEscape={!alertAt}>
     {#snippet header()}
-      {@render label(line, app.lineColor(line).bg, app.lineColor(line).fg)}
+      {@render label(line, app.lineColor(line).bg, app.lineColor(line).fg, () => app.push(bus?.v.variant ? routeCard(line, bus.v.variant) : { kind: "line", id: card.line, title: line }))}
       <h2 class="wrap">{busDest ? `→ ${busDest}` : tc(app.lineInfo.get(line)?.name ?? "")}</h2>
       {#if bus}<span class="fresh" class:warn={busAge > 90}>{ageLabel(busAge)}</span>{/if}
     {/snippet}
@@ -214,14 +215,11 @@
     {:else}
       <p class="muted">Το όχημα δεν είναι πια στον χάρτη.</p>
     {/if}
-    <button type="button" class="foot" onclick={() => app.push(bus?.v.variant ? routeCard(line, bus.v.variant) : { kind: "line", id: card.line, title: line })}>
-      Γραμμή {line} <span aria-hidden="true">›</span>
-    </button>
   </CardSheet>
 {:else if card && isRail}
   <CardSheet {app} {key} closeOnEscape={!railAt}>
     {#snippet header()}
-      {@render label(railLabel, rail.detail?.line.color ?? "#3b5bdb", rail.detail?.line.text_color ?? "#ffffff")}
+      {@render label(railLabel, rail.detail?.line.color ?? "#3b5bdb", rail.detail?.line.text_color ?? "#ffffff", () => app.push({ kind: "line", id: card.line, title: railLabel }))}
       <h2>{railHead ? `→ ${railHead}` : ""}</h2>
       {#if railFresh}<span class="fresh" class:warn={railFresh.warn}>{railFresh.text}</span>{/if}
     {/snippet}
@@ -251,9 +249,6 @@
         </ol>
       {/if}
     {/if}
-    <button type="button" class="foot" onclick={() => app.push({ kind: "line", id: card.line, title: railLabel })}>
-      Γραμμή {railLabel} <span aria-hidden="true">›</span>
-    </button>
   </CardSheet>
 {/if}
 
@@ -305,7 +300,8 @@
   .bell { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: none;
     color: var(--muted); cursor: pointer; }
   .bell:hover, .bell.on { background: var(--control); color: var(--accent); }
-  .foot { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 40px; margin-top: 8px; padding: 0 12px;
-    border: 0; border-radius: 10px; background: var(--control); color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-  .foot:hover { background: var(--control-hover); }
+  /* The number is a button: its chevron says it opens; 32 px tall at least, for a finger. */
+  .go { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; border: 0; font: inherit; font-weight: 700; cursor: pointer; }
+  .go span { opacity: .8; font-weight: 400; }
+  .go:hover { filter: brightness(1.08); }
 </style>
