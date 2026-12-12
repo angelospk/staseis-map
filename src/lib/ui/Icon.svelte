@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type IconName = "star" | "star-filled" | "bus" | "metro" | "tram" | "suburban" | "pin" | "stop" | "area" | "street" | "dot" | "walk" | "chevron" | "swap" | "directions" | "route";
+  export type IconName = "star" | "star-filled" | "bus" | "metro" | "tram" | "suburban" | "pin" | "stop" | "area" | "street" | "dot" | "walk" | "chevron" | "swap" | "directions" | "route" | "warn" | "close";
 </script>
 
 <script lang="ts">
@@ -36,6 +36,10 @@
     <path d="M10 2.2 17.8 10 10 17.8 2.2 10z" /><path d="M7.6 12.2V10a1.4 1.4 0 0 1 1.4-1.4h3.6M11 6.9l1.7 1.7L11 10.3" />
   {:else if name === "route"}
     <circle cx="5" cy="15" r="2" /><circle cx="15" cy="5" r="2" /><path d="M7 15h5.5a2.5 2.5 0 0 0 0-5h-5a2.5 2.5 0 0 1 0-5H13" />
+  {:else if name === "warn"}
+    <path d="M10 2.8 18 16.6H2z" /><path d="M10 8v3.8" /><circle cx="10" cy="14" r=".4" fill="currentColor" />
+  {:else if name === "close"}
+    <path d="M5 5l10 10M15 5 5 15" />
   {:else if name === "area"}
     <circle cx="10" cy="10" r="7" /><circle cx="10" cy="10" r="3" />
   {:else if name === "street"}

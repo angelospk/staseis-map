@@ -123,9 +123,8 @@
 
   {#if strike}
     <div class="strike" role="note">
-      <a href={strike.url} target="_blank" rel="noopener" title={strike.title} aria-label="{strike.title}. Ανοίγει σε νέα καρτέλα"><span
-        aria-hidden="true">⚠</span> {strike.title} <span aria-hidden="true">›</span></a>
-      <button type="button" aria-label="Κλείσιμο ειδοποίησης απεργίας" onclick={() => app.closeStrike(strike.id)}>✕</button>
+      <a href={strike.url} target="_blank" rel="noopener" title={strike.title} aria-label="{strike.title}. Ανοίγει σε νέα καρτέλα"><Icon name="warn" size={14} /> {strike.title} <span aria-hidden="true">›</span></a>
+      <button type="button" aria-label="Κλείσιμο ειδοποίησης απεργίας" onclick={() => app.closeStrike(strike.id)}><Icon name="close" size={14} /></button>
     </div>
   {/if}
 
@@ -516,7 +515,7 @@
     background: var(--late3); color: #fff; font-size: 13px; font-weight: 600; }
   .strike a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
   .strike a:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .strike button { flex: none; width: 32px; height: 30px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 14px; cursor: pointer; }
+  .strike button { flex: none; display: grid; place-items: center; width: 32px; height: 30px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 14px; cursor: pointer; }
   @media (pointer: coarse) { .strike { min-height: 44px; } .strike button { width: 44px; height: 44px; } }
   .hit { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; padding: 8px 4px 8px 10px; border-radius: 10px;
     background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 600; }

@@ -167,7 +167,7 @@
         <button type="button" class="row" onclick={() => app.push({ kind: "line", id: l.id, title: label(l.id) })}>
           <span class="pill" style:--c={bd.bg} style:--t={bd.fg}>{label(l.id)}</span>
           {#if forLine(app.disruptions, l.id, app.serverMinute).length}<span class="warn" role="img" aria-label="Ανακοίνωση για τη γραμμή"
-            title="Ανακοίνωση για τη γραμμή: δες την κάρτα της">⚠</span>{/if}
+            title="Ανακοίνωση για τη γραμμή: δες την κάρτα της"><Icon name="warn" size={14} /></span>{/if}
           <span class="head muted">{vs ? lineSummary(vs) + (failed["l:" + l.id] ? " · παλιά δεδομένα" : "") : failed["l:" + l.id] ? "Δεν φόρτωσε. Δοκιμάζω ξανά." : "Φόρτωση…"}</span>
           <span aria-hidden="true" class="chev">›</span>
         </button>
@@ -205,7 +205,7 @@
   .etachip.live { background: var(--board); color: var(--board-digit); box-shadow: 0 0 0 1px var(--board-edge); }
   .when small { color: var(--muted); font-size: 11px; white-space: nowrap; }
   .chev { flex: none; color: var(--muted); }
-  .warn { flex: none; color: var(--bad-text); font-size: 14px; }
+  .warn { flex: none; display: inline-flex; color: var(--bad-text); }
   .all { display: block; width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px;
     font-weight: 600; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

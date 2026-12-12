@@ -28,6 +28,17 @@ test.describe("line card", () => {
     await expect(page.getByText("Δεν φόρτωσε η γραμμή")).toHaveCount(0);
   });
 
+  test("a notice on the line shows with a drawn warning mark, not an emoji (as on the app)", async ({ page, net }) => {
+    await net.replay("athens-line");
+    net.answer(/transit\.haroldpoi\.dev\/v2\/alerts$/, { alerts: [{ id: "t1", title: "Εκτροπή της γραμμής 040", url: "https://www.oasa.gr/news/1",
+      published: 1796752119, from: null, until: null, lines: ["oasa:040"], stops: [], modes: ["bus"], urgent: false, source: "oasa" }] });
+    await page.goto("/athens/line/oasa-040");
+    const row = page.getByRole("link", { name: /Εκτροπή της γραμμής 040/ });
+    await expect(row).toBeVisible();
+    await expect(row.locator("svg.icon")).toHaveCount(1);
+    expect(await row.innerText()).not.toMatch(/[\u2600-\u27BF]/u);
+  });
+
   test("with no network, the card says the line did not load", async ({ page, net }) => {
     await net.replay("athens-line");
     net.fail(/transit\.haroldpoi\.dev|angelospk\.github\.io/);
