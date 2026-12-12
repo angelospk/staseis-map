@@ -91,3 +91,18 @@ test("«Αναχώρηση στις» asks /v2/plan for trips after that time", 
   await asked;
   await expect(page.getByRole("radio", { name: "Αναχώρηση στις" })).toHaveAttribute("aria-checked", "true");
 });
+
+test("a line picked under «Άλλες διαδρομές» stays on the map as time goes on", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  const other = page.locator(".results.other li").first();
+  await expect(page.locator(".cards .card.on")).toHaveCount(1);   // the first timed trip on the map, as a preview
+  await other.locator(".pick").click();
+  await expect(page.locator(".cards .card.on")).toHaveCount(0);
+  await page.clock.runFor(5000);   // the clock ticks: the timed trip must not come back over the line
+  await expect(page.locator(".cards .card.on")).toHaveCount(0);
+  // Its chip too: the line on the map, no timed trip back over it.
+  await other.locator(".chip").click();
+  await page.clock.runFor(5000);
+  await expect(page.locator(".cards .card.on")).toHaveCount(0);
+});

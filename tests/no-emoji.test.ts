@@ -12,7 +12,8 @@ describe("UI text has no emoji", () => {
     it(f, () => {
       // Markup and strings only: comments (// … and <!-- … -->, /* … */) may quote what a row looks like.
       const code = readFileSync(join(DIR, f), "utf8").replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "$1");
-      const hit = code.split("\n").find(l => EMOJI.test(l) && !/content: "✓ "/.test(l));
+      // The one allowed mark: the timetable's tick, a text glyph in CSS (Timetable.svelte), nothing else on its line.
+      const hit = code.split("\n").find(l => EMOJI.test(l.replace('content: "✓ "', "")));
       expect(hit, "use <Icon name=…> instead").toBeUndefined();
     });
   }
