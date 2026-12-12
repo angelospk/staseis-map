@@ -111,7 +111,7 @@
 </script>
 
 {#if open}
-  <CardSheet {app} key="favs" onclose={() => (app.favsOpen = false)}>
+  <CardSheet {app} key="favs" bar onclose={() => (app.favsOpen = false)}>
     {#snippet header()}
       <h2 class="title">Αγαπημένα</h2>
     {/snippet}

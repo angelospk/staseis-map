@@ -6,6 +6,7 @@
   import { clock, duration, fmtMinutes } from "../format";
     import { STALE_S, type AppState } from "../state.svelte";
   import Bell from "./Bell.svelte";
+  import BottomBar from "./BottomBar.svelte";
   import HelpPop from "./HelpPop.svelte";
   import { hasLiveQuality } from "../liveQuality";
   import Icon from "./Icon.svelte";
@@ -391,6 +392,9 @@
   </div>
 {/if}
 
+<!-- A phone's bar at the map's foot, over the bare map and the home sheets only. -->
+{#if narrow.current && !pop && !app.stack.length && !app.selectedPlace && !app.finder}<BottomBar {app} />{/if}
+
 <div class="rail" role="toolbar" aria-label="Εργαλεία χάρτη" inert={pop === "layers" && narrow.current}>
   <button type="button" class="tool" class:on={pop === "layers"} class:filtering={app.only.fresh || app.only.onTime} aria-expanded={pop === "layers"} aria-controls="pop-layers"
     bind:this={layersButton} aria-label="Ρυθμίσεις" data-tip="Ρυθμίσεις: τι δείχνει ο χάρτης, θέμα, φίλτρα, ταχύτητα" onclick={() => toggle("layers")}>
@@ -438,6 +442,7 @@
   .tool:hover, .tool.on { background: var(--control); color: var(--fg); }
   .favbtn.on { color: var(--star); }
   @media (pointer: coarse) { .favbtn { width: 44px; height: 44px; } }
+  @media (max-width: 719px) { .favbtn { display: none; } }   /* the bar at the foot has «Αγαπημένα» (BottomBar) */
   .favpill { display: flex; align-items: center; gap: 2px; width: fit-content; max-width: 100%; min-height: 32px; margin-top: 8px;
     padding: 0 2px 0 10px; border: 1px solid var(--star); border-radius: 16px; font-size: 12px; box-sizing: border-box; }
   .favpill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -543,14 +548,16 @@
     .panel { max-width: calc(100% - 78px); }
   }
   @media (pointer: coarse) and (max-width: 719px) {
-    /* A phone (GreekCaptain's fork): each tool a round glass button of its own, 8 px apart, under the locate one. */
-    .rail { top: calc(62px + env(safe-area-inset-top)); gap: 8px; background: none; box-shadow: none; border-radius: 0; }
-    .rail .tool, .rail .tool:first-child, .rail .tool:last-child { border-radius: 50%; color: var(--fg); background: var(--panel);
+    /* A phone (as the app): the tools in one glass capsule with the locate button on top (app.css), thin rules between. */
+    .rail { top: calc(54px + env(safe-area-inset-top)); gap: 0; padding-bottom: 3px; border-radius: 0 0 22px 22px; background: var(--panel);
       -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
-      box-shadow: 0 4px 14px rgba(0, 0, 0, .35), inset 0 0 0 1px var(--border); }
-    .rail .tool + .tool { border-top: 0; }
-    .rail .tool:hover, .rail .tool.on { background: var(--panel); color: var(--accent); }
-    .rail .tool.on { box-shadow: 0 4px 14px rgba(0, 0, 0, .35), inset 0 0 0 2px var(--accent); }
+      box-shadow: 0 6px 14px rgba(0, 0, 0, .3), inset 1px 0 var(--border), inset -1px 0 var(--border), inset 0 -1px var(--border);
+      clip-path: inset(0 -20px -20px -20px); }
+    .rail .tool, .rail .tool:first-child, .rail .tool:last-child { border-radius: 0; color: var(--fg); background: none; }
+    .rail .tool:first-child { border-top: 1px solid var(--border); }
+    .rail .tool + .tool { border-top: 1px solid var(--border); }
+    .rail .tool:last-child { border-radius: 0 0 22px 22px; }
+    .rail .tool:hover, .rail .tool.on { background: none; color: var(--accent); }
     .rail .tool.filtering::after, .rail .tool.pinned::after { top: 7px; right: 7px; }
     .panel, .popwrap { right: 64px; }
     .popwrap { top: calc(12px + env(safe-area-inset-top)); max-width: none; max-height: calc(100dvh - 24px - env(safe-area-inset-top)); }

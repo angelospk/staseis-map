@@ -1,0 +1,43 @@
+// The phone's floating bar (BottomBar.svelte) and the map tools' capsule, as on the app: «Κοντά σου» and «Αγαπημένα»
+// at the map's foot, each opening its sheet above the bar; a card takes the bar's place.
+import { expect, test } from "./net";
+
+test("the bar opens and folds «Κοντά σου» and «Αγαπημένα», above it, never under", async ({ page, net }) => {
+  await net.replay("athens-line");
+  await page.goto("/athens/");
+  const bar = page.getByRole("navigation", { name: "Κύρια" });
+  const near = bar.getByRole("button", { name: "Κοντά σου" }), favs = bar.getByRole("button", { name: "Αγαπημένα" });
+  await expect(bar).toBeVisible();
+
+  const sheet = page.locator(".card.bar");
+  // Without a location it opens with the page (its city picker): a first tap folds it to the bare map.
+  await expect(near).toHaveAttribute("aria-pressed", "true");
+  await near.click();
+  await expect(sheet).toHaveCount(0);
+  await near.click();
+  await expect(near).toHaveAttribute("aria-pressed", "true");
+  await expect(sheet.getByRole("heading", { name: "Κοντά σου" })).toBeVisible();
+  const [s, b] = [await sheet.boundingBox(), await bar.boundingBox()];
+  expect(s!.y + s!.height).toBeLessThanOrEqual(b!.y);   // the sheet stands above the bar
+
+  await near.click();   // tapped again: the bare map
+  await expect(sheet).toHaveCount(0);
+  await expect(near).toHaveAttribute("aria-pressed", "false");
+
+  await favs.click();
+  await expect(favs).toHaveAttribute("aria-pressed", "true");
+  await expect(sheet.getByRole("heading", { name: "Αγαπημένα" })).toBeVisible();
+});
+
+test("a card takes the bar's place; the map tools are one capsule under the locate button", async ({ page, net }) => {
+  await net.replay("athens-line");
+  await page.goto("/athens/line/oasa-040");
+  await expect(page.getByText("Σκαλάκια")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Κύρια" })).toHaveCount(0);
+  const loc = await page.locator(".maplibregl-ctrl-group:has(.locate)").boundingBox();
+  const rail = await page.getByRole("toolbar", { name: "Εργαλεία χάρτη" }).boundingBox();
+  expect(Math.abs(rail!.y - (loc!.y + loc!.height))).toBeLessThanOrEqual(1);   // no gap: one capsule
+  expect(Math.abs(rail!.x - loc!.x)).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "Κλείσιμο" }).first().click();
+  await expect(page.getByRole("navigation", { name: "Κύρια" })).toBeVisible();
+});
