@@ -4,6 +4,7 @@
   import { isBusId } from "./lib/busNs";
   import MapView from "./lib/map/MapView.svelte";
   import Panel from "./lib/ui/Panel.svelte";
+  import AppPromo from "./lib/ui/AppPromo.svelte";
   import { applyTheme } from "./lib/theme";
 
   const app = new AppState();
@@ -64,3 +65,4 @@
 {#if PlaceCard}<PlaceCard {app} />{/if}
 {#if SearchModal}<SearchModal {app} />{/if}
 {#if MuniReport}<MuniReport {app} />{/if}
+<AppPromo {app} />
