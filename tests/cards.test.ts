@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { CardNav, MAX_DEPTH, cardFromQuery, cardQuery, pushCard, sameCard, type Card, type Hist } from "../src/lib/cards";
+import { CardNav, MAX_DEPTH, cardFromQuery, cardQuery, pushCard, railStepsAside, sameCard, type Card, type Hist } from "../src/lib/cards";
 
 const stop = (id: string, title?: string): Card => ({ kind: "stop", id, ...(title ? { title } : {}) });
 const line = (id: string, extra: Partial<Extract<Card, { kind: "line" }>> = {}): Card => ({ kind: "line", id, ...extra });
@@ -242,5 +242,19 @@ describe("CardNav", () => {
     nav.open(stop("a"));
     nav.popped({ something: "else" });
     expect(nav.stack).toEqual([]);
+  });
+});
+
+describe("railStepsAside", () => {
+  const bus = (id: string) => id.startsWith("oasa:");
+  it("hides the trains under an open bus or bus line", () => {
+    expect(railStepsAside(vehicle("oasa:1", "oasa:040"), bus)).toBe(true);
+    expect(railStepsAside(line("oasa:040"), bus)).toBe(true);
+  });
+  it("keeps them for a stop, a train, a rail line and the bare map", () => {
+    expect(railStepsAside(stop("oasa:1"), bus)).toBe(false);
+    expect(railStepsAside(vehicle("stasy:1", "stasy:M1"), bus)).toBe(false);
+    expect(railStepsAside(line("stasy:M1"), bus)).toBe(false);
+    expect(railStepsAside(undefined, bus)).toBe(false);
   });
 });

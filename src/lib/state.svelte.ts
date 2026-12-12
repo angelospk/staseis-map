@@ -23,7 +23,7 @@ import { hitText, type AlertHit, type AlertSpec } from "./alerts";
 import { assignSlots, colorOf, type LineColor } from "./lineColors";
 import { retryStops, stopPush } from "./push";
 import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, Status, Vehicle } from "./types";
-import { CardNav, sameCard, type Card } from "./cards";
+import { CardNav, railStepsAside, sameCard, type Card } from "./cards";
 import { busId, busNative, isBusId } from "./busNs";
 import { busVehicleCard, cardTitle, legacyOf, routeCard, trainCard } from "./legacy";
 import { stopIndex } from "./stops";
@@ -250,6 +250,9 @@ export class AppState {
   // card pushes, and the browser's Back pops one. Today's cards still read /v1 data: show() sets the
   // field each one reads (legacy.ts) from the top card.
   stack = $state.raw<Card[]>([]);
+  // Trains and stations on the map: the rider's choice, but not while a bus or a bus line is open.
+  railAside = $derived(railStepsAside(this.stack.at(-1), isBusId));
+  railShown = $derived(this.trainsOn && !this.railAside);
   private nav: CardNav | null = null;
   private baseTitle = "";
 

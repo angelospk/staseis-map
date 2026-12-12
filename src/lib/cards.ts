@@ -8,6 +8,11 @@ export type Card =
 
 export const MAX_DEPTH = 6;
 
+/** Metro, tram and Proastiakos step aside on the map while a bus or a bus line is open, so its route reads (as on
+ *  the app). The rider's own choice (trainsOn) is kept. */
+export const railStepsAside = (top: Card | undefined, isBus: (id: string) => boolean): boolean =>
+  !!top && (top.kind === "vehicle" || top.kind === "line") && isBus(top.id);
+
 export function sameCard(a: Card, b: Card): boolean {
   return a.kind === b.kind && a.id === b.id;
 }

@@ -9,6 +9,10 @@ test.describe("line card", () => {
     await expect(page.getByRole("button", { name: /Σύνταγμα/ }).first()).toBeVisible();
     await expect(page.getByText(/Οχήματα τώρα · [1-9]/)).toBeVisible();
     await expect(page.getByText("Σκαλάκια")).toBeVisible();
+    // Metro, tram and Proastiakos step aside while a bus line is open, and come back when it closes (as on the app).
+    await expect(page.locator(".map")).toHaveAttribute("data-rail", "off");
+    await page.getByRole("button", { name: /Κλείσιμο/ }).first().click();
+    await expect(page.locator(".map")).toHaveAttribute("data-rail", "on");
     expect(net.missing).toEqual([]);
     expect(net.errors).toEqual([]);
   });

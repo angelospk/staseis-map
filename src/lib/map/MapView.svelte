@@ -223,7 +223,7 @@
   function addTrainLayers(m: MlMap) {
     const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3b5bdb";
     const byZoom = (stops: unknown[]) => ["interpolate", ["linear"], ["zoom"], ...stops] as ExpressionSpecification;
-    const vis = app.trainsOn ? "visible" : "none";
+    const vis = app.railShown ? "visible" : "none";
     const fade = ["case", ["get", "stale"], 0.45, 1] as ExpressionSpecification;
     // The bus dot's diameter (5, 9, 20, 26 px at z10, 13, 14, 17) over the 16 px square (k = 1), times k.
     const size = (k: number) => byZoom([10, 0.31 * k, 13, 0.56 * k, 14, 1.25 * k, 17, 1.63 * k]);
@@ -339,7 +339,7 @@
     m.addLayer({ id: "metro-line", type: "line", source: "metro", filter: ["==", ["get", "kind"], "line"],
       layout: { "line-join": "round", "line-cap": "round" },
       paint: { "line-color": ["get", "color"], "line-width": byZoom([10, 2, 14, 4, 17, 6]), "line-opacity": 0.85 } });
-    const stationVis = app.trainsOn ? "visible" : "none";
+    const stationVis = app.railShown ? "visible" : "none";
     m.addLayer({ id: "metro-station", type: "circle", source: "metro", filter: ["==", ["get", "kind"], "station"], minzoom: RAIL_ZOOM,
       layout: { visibility: stationVis },
       paint: { "circle-radius": byZoom([RAIL_ZOOM, sel(6, ["case", ["get", "hub"], 4, 3.5]), 14, sel(10, 9), 17, sel(16, 15)]),
@@ -362,7 +362,7 @@
     const sel = (a: unknown, b: unknown) => ["case", ["get", "sel"], a, b] as ExpressionSpecification;
     const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3b5bdb";
     const byZoom = (stops: unknown[]) => ["interpolate", ["linear"], ["zoom"], ...stops] as ExpressionSpecification;
-    const vis = app.trainsOn ? "visible" : "none";
+    const vis = app.railShown ? "visible" : "none";
     m.addSource("suburban", { type: "geojson", data: EMPTY });
     m.addLayer({ id: "suburban-station", type: "circle", source: "suburban", filter: ["==", ["get", "kind"], "station"], minzoom: SUBURBAN_ZOOM,
       layout: { visibility: vis },
@@ -561,7 +561,7 @@
 
   // The train under a click (finger margin r), the nearest if several.
   function nearestTrain(m: MlMap, p: { x: number; y: number }, r: number) {
-    if (!app.trainsOn) return null;
+    if (!app.railShown) return null;
     const hits = m.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers: ["train-dot"] });
     const d = (f: (typeof hits)[number]) => {
       const q = m.project((f.geometry as GeoJSON.Point).coordinates as [number, number]);
@@ -1228,9 +1228,11 @@
   });
 
   $effect(() => {
-    const vis = app.trainsOn ? "visible" : "none";
+    const vis = app.railShown ? "visible" : "none";
     if (loaded) for (const id of ["train-sel", "train-edge", "train-dot", "train-hole", "train-heading", "train-age", "train-route", "train-route-2", "train-route-casing", "metro-station", "metro-station-glyph", "metro-label",
       "suburban-station", "suburban-label"]) map!.setLayoutProperty(id, "visibility", vis);
+    // The tracks are drawn with the trains off too; only an open bus or bus line hides them.
+    if (loaded) map!.setLayoutProperty("metro-line", "visibility", app.railAside ? "none" : "visible");
   });
 
   $effect(() => { const f = ageFilter(app.ageMode); if (loaded) map!.setFilter("train-age", f); });
@@ -1638,7 +1640,8 @@
   });
 </script>
 
-<div class="map ages-{app.ageMode}" {@attach setup}></div>
+<!-- data-rail: whether the trains show (an open bus or bus line hides them), for the end-to-end tests. -->
+<div class="map ages-{app.ageMode}" data-rail={app.railShown ? "on" : "off"} {@attach setup}></div>
 {#if app.speedOn}<SpeedLegend meta={speedData?.meta ?? null} onclose={() => app.setSpeedOn(false)} />{/if}
 {#if Info}<Info bind:open={infoOpen} bind:tab={infoTab} motion={app.motion} {ended} />{/if}
 {#if failed}
