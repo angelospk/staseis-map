@@ -1,0 +1,41 @@
+name: Stop index drift check
+
+# Daily: is the stop index the site serves (trips.json `v`) the same GTFS version as the backend's static lines
+# (lines.json `gtfs_version`)? When not, the push server answers 503 "updating" (issue #89). A mismatch or an
+# unreadable file fails the job and opens one issue (or comments on the open one). A match does nothing.
+on:
+  schedule:
+    - cron: "15 17 * * *" # after the 12:30 and 16:30 UTC deploys (which rebuild trips.json), well after thess-stops
+  workflow_dispatch:
+
+# One run at a time: two runs could both find no open issue and open two.
+concurrency:
+  group: index-drift
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - name: Compare the versions
+        id: check
+        continue-on-error: true
+        run: bun scripts/check-index-drift.ts > report.md
+      - name: Open or update the issue
+        if: steps.check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create index-drift --description "trips.json and lines.json versions differ" --color D93F0B 2>/dev/null || true
+          n=$(gh issue list --state open --label index-drift --json number -q '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" --body-file report.md
+          else gh issue create --title "$(head -n 1 report.md)" --body "$(tail -n +3 report.md)" --label index-drift --label human --assignee angelospk; fi
+      - name: Fail on drift
+        if: steps.check.outcome == 'failure'
+        run: cat report.md; exit 1
