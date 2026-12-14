@@ -1,12 +1,13 @@
 // The search box, on recorded answers (tests/e2e/net.ts).
 import type { Page } from "@playwright/test";
-import { expect, test } from "./net";
+import { expect, test, geocoder } from "./net";
+import tachyonAddress from "./fixtures/tachyon-address.json" with { type: "json" };
 
 // The pill at the top of the map opens the search modal.
 const openSearch = (page: Page) => page.getByRole("button", { name: /Στάση, γραμμή ή μέρος/ }).click();
 
 // Places come from the geocoder after a pause in typing, so a recording may or may not hold them: no places here.
-test.beforeEach(({ net }) => net.answer(/photon\.komoot\.io\/api/, { type: "FeatureCollection", features: [] }));
+test.beforeEach(({ net }) => net.answer(geocoder, { type: "FeatureCollection", features: [] }));
 
 test("Greeklish from the middle of a word finds the stop («tagma» → Σύνταγμα, app#38)", async ({ page, net }) => {
   await net.replay("athens-search");
@@ -29,7 +30,7 @@ test("a line number opens the line", async ({ page, net }) => {
 
 test("searching a place opens it on the map with «Διαδρομή προς εδώ» as the default action", async ({ page, net }) => {
   await net.replay("athens-search");
-  net.answer(/photon\.komoot\.io\/api/, {
+  net.answer(geocoder, {
     type: "FeatureCollection",
     features: [{
       type: "Feature",
@@ -47,4 +48,26 @@ test("searching a place opens it on the map with «Διαδρομή προς ε�
   await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toBeVisible();
   await page.getByRole("button", { name: "Διαδρομή προς εδώ" }).click();
   await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Πλατεία Κολωνακίου");
+});
+
+test("Tachyon: an accentless address opens its pin and becomes the trip destination", async ({ page, net }) => {
+  await net.replay("athens-tachyon");
+  net.answer(geocoder, tachyonAddress);
+  await page.goto("/athens/");
+  await openSearch(page);
+  const request = page.waitForRequest(r => geocoder.test(r.url()));
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Διονυσιου Αρεοπαγιτου 15");
+  const url = new URL((await request).url());
+  expect(url.searchParams.get("q")).toBe("Διονυσιου Αρεοπαγιτου 15");
+  const endpoint = new URL(process.env.VITE_GEOCODE_URL || "https://photon.komoot.io/api/");
+  expect(url.origin + url.pathname).toBe(endpoint.origin + endpoint.pathname);
+  const address = page.getByRole("button", { name: /Διονυσίου Αρεοπαγίτου 15/ }).first();
+  // An address must use the street icon, not the area icon (place=house in Tachyon).
+  await expect(address.locator('svg path[d="M10 2v3M10 15v3M2 10h3M15 10h3"]')).toBeVisible();
+  await address.click();
+  await expect(page.locator(".stop-pin")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Διονυσίου Αρεοπαγίτου 15" })).toBeVisible();
+  await page.getByRole("button", { name: "Διαδρομή προς εδώ" }).click();
+  await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Διονυσίου Αρεοπαγίτου 15");
+  expect(net.missing).toEqual([]);
 });

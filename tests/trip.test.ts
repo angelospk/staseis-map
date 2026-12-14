@@ -129,6 +129,14 @@ describe("parsePhoton", () => {
     const piece = (lat: number) => f({ name: "Μαρασλή", osm_key: "highway", type: "street", city: "Αθήνα" }, [23.74, lat]);
     expect(parsePhoton({ features: [piece(37.97), piece(37.971)] })).toHaveLength(1);
   });
+  it("treats Tachyon place=house addresses as streets, while keeping named POIs", () => {
+    expect(parsePhoton({ features: [
+      f({ street: "Διονυσίου Αρεοπαγίτου", housenumber: "15", osm_key: "place", osm_value: "house", type: "house", city: "Αθήνα" }),
+      f({ name: "Μουσείο", street: "Κουμπάρη", housenumber: "1", osm_key: "place", type: "house", city: "Αθήνα" }),
+    ] }).map(p => [p.label, p.kind])).toEqual([
+      ["Διονυσίου Αρεοπαγίτου 15", "street"], ["Μουσείο", "poi"],
+    ]);
+  });
   it("gives nothing for a body without features", () => {
     expect(parsePhoton({ error: "x" })).toEqual([]);
     expect(parsePhoton(null)).toEqual([]);

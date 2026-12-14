@@ -18,7 +18,9 @@ export function parsePhoton(body: unknown): Place[] {
     const lon = Number(c[0]), lat = Number(c[1]);
     const label = p.name ?? (p.street ? [p.street, p.housenumber].filter(Boolean).join(" ") : null);
     if (typeof label !== "string" || !label || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return [];
-    const kind = p.osm_key === "place" ? "area" : p.type === "street" || (p.housenumber && !p.name) ? "street" : "poi";
+    // Tachyon uses place=house for addresses, including named buildings.
+    const kind = p.type === "house" ? (p.name ? "poi" : "street")
+      : p.osm_key === "place" ? "area" : p.type === "street" || (p.housenumber && !p.name) ? "street" : "poi";
     const place = [p.district ?? p.locality, p.city].filter((x): x is string => typeof x === "string" && x !== label);
     const street = kind === "poi" && p.street ? [[p.street, p.housenumber].filter(Boolean).join(" ")] : [];
     const hint = [...new Set([...street, ...place].filter(x => x !== label))].join(", ");

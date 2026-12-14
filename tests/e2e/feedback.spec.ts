@@ -1,6 +1,5 @@
-import { expect, test } from './net';
+import { expect, test, geocoder } from './net';
 
-const photon = /photon\.komoot\.io\/api/;
 const feature = (name: string, coordinates = [23.7414, 37.9773]) => ({ type: 'Feature',
   geometry: { type: 'Point', coordinates }, properties: { name, city: 'Αθήνα', osm_key: 'place', osm_value: 'square' } });
 
@@ -10,7 +9,7 @@ async function search(page: import('@playwright/test').Page) {
 
 test('a searched address saves as home, survives reload and stays in its city', async ({ page, net }) => {
   await net.replay('athens-search');
-  net.answer(photon, { features: [feature('Πλατεία Κολωνακίου')] });
+  net.answer(geocoder, { features: [feature('Πλατεία Κολωνακίου')] });
   await page.goto('/athens/');
   await search(page);
   await page.getByLabel('Αναζήτηση γραμμής, στάσης ή μέρους').fill('Κολωνάκι');
@@ -98,7 +97,7 @@ test('favourites use the same GPS stop board as the stop card', async ({ page, n
 
 test('Volos ignores Athens addresses returned by the geocoder', async ({ page, net }) => {
   await net.replay('athens-search');
-  net.answer(photon, { features: [feature('Αθηνάς Αθήνα'), feature('Ιάσονος Βόλος', [22.95, 39.367])] });
+  net.answer(geocoder, { features: [feature('Αθηνάς Αθήνα'), feature('Ιάσονος Βόλος', [22.95, 39.367])] });
   await page.goto('/volos/');
   await search(page);
   await page.getByLabel('Αναζήτηση γραμμής, στάσης ή μέρους').fill('Ιάσονος');

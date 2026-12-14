@@ -1,0 +1,192 @@
+{
+  "features": [
+    {
+      "geometry": {
+        "coordinates": [
+          23.72847,
+          37.96853
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "city": "Αθήνα",
+        "country": "Ελλάς",
+        "countrycode": "GR",
+        "county": "Περιφερειακή Ενότητα Κεντρικού Τομέα Αθηνών",
+        "district": "Πετράλωνα",
+        "housenumber": "15",
+        "locality": "Αστεροσκοπείο",
+        "osm_id": 983921252,
+        "osm_key": "place",
+        "osm_type": "W",
+        "osm_value": "house",
+        "postcode": "117 42",
+        "state": "Αποκεντρωμένη Διοίκηση Αττικής",
+        "street": "Διονυσίου Αρεοπαγίτου",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          23.7305,
+          37.96942
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "city": "Αθήνα",
+        "country": "Ελλάς",
+        "countrycode": "GR",
+        "county": "Περιφερειακή Ενότητα Κεντρικού Τομέα Αθηνών",
+        "district": "1η Κοινότητα Αθηνών",
+        "extent": [
+          23.7252,
+          37.96972,
+          23.73139,
+          37.9693
+        ],
+        "locality": "Μακρυγιάννη",
+        "name": "Διονυσίου Αρεοπαγίτου",
+        "osm_id": 298284884,
+        "osm_key": "highway",
+        "osm_type": "W",
+        "osm_value": "pedestrian",
+        "postcode": "117 42",
+        "state": "Αποκεντρωμένη Διοίκηση Αττικής",
+        "type": "street"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          23.62112,
+          37.97012
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "city": "Δήμος Κερατσινίου - Δραπετσώνας",
+        "country": "Ελλάς",
+        "countrycode": "GR",
+        "county": "Περιφερειακή Ενότητα Πειραιώς",
+        "district": "Κερατσίνι",
+        "extent": [
+          23.62077,
+          37.97104,
+          23.62219,
+          37.96983
+        ],
+        "locality": "Αμφιάλη",
+        "name": "Διονυσίου Αρεοπαγίτου",
+        "osm_id": 32080961,
+        "osm_key": "highway",
+        "osm_type": "W",
+        "osm_value": "residential",
+        "postcode": "187 57",
+        "state": "Αποκεντρωμένη Διοίκηση Αττικής",
+        "type": "street"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          23.73139,
+          37.96967
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "city": "Αθήνα",
+        "country": "Ελλάς",
+        "countrycode": "GR",
+        "county": "Περιφερειακή Ενότητα Κεντρικού Τομέα Αθηνών",
+        "district": "1η Κοινότητα Αθηνών",
+        "extent": [
+          23.73139,
+          37.96967,
+          23.73139,
+          37.96967
+        ],
+        "locality": "Μακρυγιάννη",
+        "name": "Διονυσίου Αρεοπαγίτου",
+        "osm_id": 5574941825,
+        "osm_key": "tourism",
+        "osm_type": "N",
+        "osm_value": "attraction",
+        "postcode": "105 58",
+        "state": "Αποκεντρωμένη Διοίκηση Αττικής",
+        "street": "Διονυσίου Αρεοπαγίτου",
+        "type": "house"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          23.72982,
+          37.93012
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "city": "Δήμος Αγίου Δημητρίου",
+        "country": "Ελλάς",
+        "countrycode": "GR",
+        "county": "Περιφερειακή Ενότητα Νοτίου Τομέα Αθηνών",
+        "district": "Άγιος Δημήτριος",
+        "extent": [
+          23.72965,
+          37.9307,
+          23.73052,
+          37.92962
+        ],
+        "locality": "Μεσονήσι",
+        "name": "Διονυσίου Αρεοπαγίτου",
+        "osm_id": 175042810,
+        "osm_key": "highway",
+        "osm_type": "W",
+        "osm_value": "residential",
+        "postcode": "173 41",
+        "state": "Αποκεντρωμένη Διοίκηση Αττικής",
+        "type": "street"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          23.81234,
+          38.03208
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "city": "Δήμος Αμαρουσίου",
+        "country": "Ελλάς",
+        "countrycode": "GR",
+        "county": "Περιφερειακή Ενότητα Βορείου Τομέα Αθηνών",
+        "extent": [
+          23.81097,
+          38.03261,
+          23.81372,
+          38.03155
+        ],
+        "locality": "Πολύδροσο",
+        "name": "Διονυσίου Αρεοπαγίτου",
+        "osm_id": 44009758,
+        "osm_key": "highway",
+        "osm_type": "W",
+        "osm_value": "residential",
+        "postcode": "151 25",
+        "state": "Αποκεντρωμένη Διοίκηση Αττικής",
+        "type": "street"
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}

@@ -1,12 +1,12 @@
 // The trip planner (web#87), on recorded answers (tests/e2e/net.ts): Σύνταγμα → Κηφισιά in Athens, timed trips
 // from /v2/plan as cards, a trip step by step, later trips, and the lines without times only when /v2/plan fails.
 import type { Page } from "@playwright/test";
-import { expect, test } from "./net";
+import { expect, test, geocoder } from "./net";
 
 const PLAN = /transit\.haroldpoi\.dev\/v2\/plan\?/;
 
 // Places come from the geocoder after a pause in typing, so a recording may or may not hold them: no places here.
-test.beforeEach(({ net }) => net.answer(/photon\.komoot\.io\/api/, { type: "FeatureCollection", features: [] }));
+test.beforeEach(({ net }) => net.answer(geocoder, { type: "FeatureCollection", features: [] }));
 
 async function plan(page: Page) {
   await page.goto("/athens/");
