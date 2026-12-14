@@ -1,5 +1,9 @@
 # Tachyon branch trial — Refs #92
 
+Production update (2026-12-14): Angelos approved deployment after the film.
+The production service and rollback are documented in `ops/tachyon/README.md`.
+The following describes the earlier branch trial, not the production setup.
+
 This experiment is confined to `feat/tachyon-geocoder`. Do not merge or deploy it to
 production before Angelos approves the film. The normal build still uses Photon.
 Only this branch's preview workflow sets `VITE_GEOCODE_URL` to Tachyon.

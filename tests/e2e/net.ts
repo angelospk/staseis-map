@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const dir = join(dirname(fileURLToPath(import.meta.url)), "recorded");
 const RECORD = process.env.E2E_RECORD === "1";
 const VIDEO = process.env.E2E_VIDEO === "1";
-export const geocoder = /(?:photon\.komoot\.io\/api|minipc\.tail11f3d4\.ts\.net:10466\/api)/;
+export const geocoder = /(?:photon\.komoot\.io\/api|minipc\.tail11f3d4\.ts\.net:10466\/api|geocode\.haroldpoi\.dev\/api)/;
 const TILE = /tiles\.openfreemap\.org\/planet\/.+\/\d+\/\d+\/\d+/;
 
 type Answer = { status: number; type: string; body: string; base64?: boolean };

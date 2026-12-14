@@ -23,6 +23,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      VITE_GEOCODE_URL: https://geocode.haroldpoi.dev/api
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -35,7 +37,8 @@ jobs:
           VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }} # Cloudflare Turnstile bot check; unset = no widget
       # End-to-end: the built site in Chromium at phone size, on recorded backend answers (tests/e2e). No deploy if it fails.
       - run: bunx playwright install --with-deps chromium
-      - run: bunx playwright test
+      # Software WebGL pixel checks need a renderer without competing maps.
+      - run: bunx playwright test --workers=1
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

@@ -40,8 +40,7 @@ jobs:
       - run: bun run check
       - run: bun run build
         env:
-          # Only this experimental branch uses the tailnet-only Tachyon. Main stays on Photon.
-          VITE_GEOCODE_URL: ${{ env.BRANCH == 'feat/tachyon-geocoder' && 'https://minipc.tail11f3d4.ts.net:10466/api' || '' }}
+          VITE_GEOCODE_URL: ${{ env.BRANCH == 'feat/tachyon-geocoder' && 'https://geocode.haroldpoi.dev/api' || '' }}
           VITE_FEEDBACK_URL: ${{ vars.VITE_FEEDBACK_URL }} # the Apps Script of docs/feedback; unset = text-only form
           VITE_API_BASE_THESSALONIKI: ${{ vars.VITE_API_BASE_THESSALONIKI }} # Thessaloniki's own instance (web#40)
           SEO_LEGACY: "0" # no moved pages for the old Athens URLs: Cloudflare Pages takes ~20,000 files (web#47)
@@ -53,7 +52,7 @@ jobs:
         # Run serially so two maps do not compete for its renderer.
         run: bunx playwright test --workers=1
         env:
-          VITE_GEOCODE_URL: https://minipc.tail11f3d4.ts.net:10466/api
+          VITE_GEOCODE_URL: https://geocode.haroldpoi.dev/api
       - id: deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
