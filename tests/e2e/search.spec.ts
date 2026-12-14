@@ -64,9 +64,11 @@ test("Tachyon: an accentless address opens its pin and becomes the trip destinat
   const address = page.getByRole("button", { name: /Διονυσίου Αρεοπαγίτου 15/ }).first();
   // An address must use the street icon, not the area icon (place=house in Tachyon).
   await expect(address.locator('svg path[d="M10 2v3M10 15v3M2 10h3M15 10h3"]')).toBeVisible();
+  if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1500); // let the viewer read the accentless query and result
   await address.click();
   await expect(page.locator(".stop-pin")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Διονυσίου Αρεοπαγίτου 15" })).toBeVisible();
+  if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the selected address before opening the planner
   await page.getByRole("button", { name: "Διαδρομή προς εδώ" }).click();
   await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Διονυσίου Αρεοπαγίτου 15");
   expect(net.missing).toEqual([]);
