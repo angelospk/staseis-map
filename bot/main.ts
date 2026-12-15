@@ -21,6 +21,7 @@ import { join } from "node:path";
 import webpush from "web-push";
 import { apnsFromEnv } from "./apns";
 import { byCity, pushApi } from "./http";
+import { DisruptionPush, disruptionPath, type DisruptionState } from "./disruptions";
 import { loadAccents } from "../src/lib/nearby";
 import { CITYBUS, citybusUrls } from "./cities";
 import { Bot, type BotState, type Fetched, type PushSub, type TgResult } from "./bot";
@@ -40,7 +41,7 @@ function load<T = BotState>(f: string): T | undefined {
 }
 
 // Written whole and renamed: a crash leaves the old file or the new one, never half of one.
-const saver = (f: string) => (s: BotState | RouterState) => {
+const saver = (f: string) => (s: unknown) => {
   writeFileSync(`${f}.tmp`, JSON.stringify(s), { mode: 0o600 });
   renameSync(`${f}.tmp`, f);
 };
@@ -97,11 +98,18 @@ function send(method: string, body: Record<string, unknown>): Promise<TgResult> 
 }
 const strip = (s: string) => s.replace(/\/+$/, "");
 
+const athensApi = strip(process.env.API_BASE || "https://transit.haroldpoi.dev");
+const disruptionFile = join(dir, "line-disruptions.json");
+const disruptions = new DisruptionPush({
+  now: () => Math.floor(Date.now() / 1000), apns, save: saver(disruptionFile),
+  get: () => get(athensApi + "/v2/alerts"),
+}, load<DisruptionState>(disruptionFile));
+
 const bot = new Bot({
   urls: {
     trips: process.env.TRIPS_URL || "https://bus.haroldpoi.dev/trips.json",
     static: strip(process.env.STATIC_BASE || "https://angelospk.github.io/staseis-rt/static/v1"),
-    api: strip(process.env.API_BASE || "https://transit.haroldpoi.dev"),
+    api: athensApi,
   },
   now: Date.now, sleep, save: saver(file), tg: send, get, push, apns, city: "athens",
 }, load(file));
@@ -133,8 +141,12 @@ const router = new Router({
 const ORIGINS = (process.env.ORIGINS || "https://staseis.gr,https://bus.haroldpoi.dev").split(",").map(s => s.trim());
 const webPush = !!(vapid.pub && vapid.priv);
 if (!webPush) console.log("web push off: no VAPID keys");
+const cityWeb = byCity(Object.fromEntries(cities), "athens");
 if (webPush || apns)
-  createServer(pushApi(byCity(Object.fromEntries(cities), "athens"), { key: webPush ? vapid.pub : undefined, origins: ORIGINS }, flushAll))
+  createServer(pushApi({ async web(req) {
+    if (req.path === disruptionPath || req.path.startsWith(disruptionPath + "/")) return disruptions.web(req);
+    return cityWeb.web(req);
+  } }, { key: webPush ? vapid.pub : undefined, origins: ORIGINS }, flushAll))
     .listen(Number(process.env.PUSH_PORT) || 8188, "127.0.0.1");
 
 async function updates() {
@@ -173,6 +185,10 @@ setInterval(() => {
     railTicking = false;
     void bot.flush();
   });
+}, 1000);
+
+setInterval(() => {
+  void disruptions.tick().catch(e => console.error("disruption tick:", (e as Error).message));
 }, 1000);
 
 console.log(`oasa-bus-bot started, ${cities.length} cities, state in ${dir}`);
