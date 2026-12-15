@@ -67,11 +67,12 @@ describe("baseWatch", () => {
 
   it("keeps the provider once one of its tiles loaded (a lone tile error later is not a blocked host)", () => {
     const w = baseWatch(["openmaptiles"]);
-    w.loaded({ sourceId: "stops", tile: {} });
+    expect(w.loaded({ sourceId: "stops", tile: {} })).toBe(false);
     expect(w.failed({ sourceId: "openmaptiles" })).toBe(true);
-    w.loaded({ sourceId: "openmaptiles" });   // the source's TileJSON, not a tile
+    expect(w.loaded({ sourceId: "openmaptiles" })).toBe(false);   // TileJSON only
     expect(w.failed({ sourceId: "openmaptiles" })).toBe(true);
-    w.loaded({ sourceId: "openmaptiles", tile: {} });
+    expect(w.loaded({ sourceId: "openmaptiles", tile: {} })).toBe(true);
+    expect(w.loaded({ sourceId: "openmaptiles", tile: {} })).toBe(false);   // only the first tile signals recovery
     expect(w.failed({ sourceId: "openmaptiles" })).toBe(false);
   });
 });

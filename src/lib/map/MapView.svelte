@@ -62,7 +62,8 @@
   let loaded = $state(false);
   // Moves the map to a tapped stop or vehicle (set once the map is up).
   let focusOn: (at: LngLat, min: number) => void = () => {};
-  let failed = $state(false);
+  let noWebGL = $state(false);
+  let baseFailure = $state<"error" | "timeout" | null>(null);
 
   // The base map follows the theme. A new style drops our sources, layers and images: they are added again
   // (addAll) once it has loaded, and `loaded` going false then true makes the effects below send their data again.
@@ -933,7 +934,12 @@
     d.wrap.classList.toggle("stale", stale);
   }
 
+  const BASE_LOAD_MS = 6000;
+
   function setup(node: HTMLDivElement) {
+    // The creation error does not bubble. Capture it even while MapLibre is creating the canvas.
+    const onNoWebGL = () => { noWebGL = true; };
+    node.addEventListener("webglcontextcreationerror", onNoWebGL, true);
     let m: MlMap;
     try {
       m = new MlMap({
@@ -949,28 +955,49 @@
         pitchWithRotate: false,
       });
     } catch {
-      failed = true;   // GPUInitializationError: no WebGL2
+      node.removeEventListener("webglcontextcreationerror", onNoWebGL, true);
+      noWebGL = true;   // GPUInitializationError: no WebGL2
       return;
     }
     // Every style load (the first and each restyle), before its tiles draw: the dark style is lightened (basemap.ts).
     m.on("style.load", () => { if (styleDark && provider === "openfreemap") lightenDark(m); });
     // The base map's tiles do not load (basemap.ts baseWatch: an outage, or a filter list that blocks the host): the
     // map moves to the fallback host, once. Our layers stay, on top of the new base map (restyle).
-    // null: the first style has not loaded, so an error then is the style's own request.
-    // Also after a theme change: restyle resets it, so the new style's own failed request counts too.
     const watch = baseGuard();
-    guardReset = () => watch.reset();
-    m.on("style.load", () => watch.styleLoaded(Object.keys(m.getStyle().sources)));   // before our sources are added
-    m.on("sourcedata", e => watch.loaded(e));
-    // Offline every tile fails: that is not the host's fault. A style swapped before the first `load` adds our layers
-    // itself (restyle); the first `load` then skips them (started).
-    m.on("error", e => {
-      if (provider !== "openfreemap" || !navigator.onLine || !watch.failed(e as { sourceId?: string })) {
-        console.error(e.error);   // a listener stops MapLibre's own log
-        return;
+    let timer: ReturnType<typeof setTimeout>;
+    function unavailable(reason: "error" | "timeout") {
+      clearTimeout(timer);
+      if (noWebGL) return;
+      if (provider === "openfreemap" && navigator.onLine) {
+        provider = "versatiles";
+        restyle(m, untrack(() => dark));
+      } else {
+        baseFailure = reason;
       }
-      provider = "versatiles";
-      restyle(m, untrack(() => dark));
+    }
+    guardReset = () => {
+      watch.reset();
+      clearTimeout(timer);
+      timer = setTimeout(() => unavailable("timeout"), BASE_LOAD_MS);
+    };
+    guardReset();
+    // style.load only means the style is parsed. Its TileJSON can still hang before the first map load.
+    // MapLibre fires load only once. After a restyle our layers start at style.load, so a base tile suffices.
+    m.on("style.load", () => watch.styleLoaded(Object.keys(m.getStyle().sources)));   // before our sources are added
+    m.on("sourcedata", e => {
+      if (watch.loaded(e)) {
+        if (started) clearTimeout(timer);
+        baseFailure = null;   // a late tile after an error or timeout
+      }
+    });
+    m.once("load", () => {
+      clearTimeout(timer);
+      // A late load can recover from a timeout. MapLibre also fires load when all tiles errored.
+      if (baseFailure === "timeout") baseFailure = null;
+    });
+    m.on("error", e => {
+      if (watch.failed(e as { sourceId?: string })) unavailable("error");
+      else console.error(e.error);   // a listener stops MapLibre's own log
     });
     m.touchZoomRotate.disableRotation();
     m.addControl(new NavigationControl({ showCompass: false }), "top-right");
@@ -1192,6 +1219,8 @@
       pin.remove();
       fixPin.remove();
       disposed = true;
+      clearTimeout(timer);
+      node.removeEventListener("webglcontextcreationerror", onNoWebGL, true);
       mapAlive = false;
       cancelAnimationFrame(raf);
       if (frameTimer !== undefined) clearTimeout(frameTimer);
@@ -1648,10 +1677,9 @@
 <div class="map ages-{app.ageMode}" data-rail={app.railShown ? "on" : "off"} {@attach setup}></div>
 {#if app.speedOn}<SpeedLegend meta={speedData?.meta ?? null} onclose={() => app.setSpeedOn(false)} />{/if}
 {#if Info}<Info bind:open={infoOpen} bind:tab={infoTab} motion={app.motion} {ended} />{/if}
-{#if failed}
-  <div class="nogl" role="alert">
-    Ο χάρτης δεν μπορεί να εμφανιστεί: ο browser δεν υποστηρίζει WebGL2. Δοκίμασε άλλον browser ή ενεργοποίησε την
-    επιτάχυνση γραφικών.
+{#if noWebGL || baseFailure}
+  <div class="map-error" role="alert">
+    {noWebGL ? "Ο χάρτης δεν φορτώθηκε σε αυτόν τον browser" : "Ο χάρτης δεν φορτώθηκε"}
   </div>
 {/if}
 
@@ -1665,6 +1693,11 @@
   :global(.segpop b) { font-size: 15px; }
   :global(.segpop.q b) { font-size: inherit; }
   :global(.segpop div) { font-size: 12px; }
-  .nogl { position: absolute; inset: auto 16px 16px; padding: 12px 14px; border-radius: 12px;
-    background: var(--warn-bg); box-shadow: var(--shadow); }
+  .map-error { position: absolute; top: 32%; left: 50%; transform: translateX(-50%); pointer-events: none;
+    width: max-content; max-width: calc(100% - 16px); padding: 8px 12px; border-radius: 12px;
+    background: var(--warn-bg); box-shadow: var(--shadow); font-size: 13px; text-align: center; }
+  /* Leave room for the map tools on short phones and the stop sheet below. */
+  @media (max-width: 440px) {
+    .map-error { top: max(32%, calc(240px + env(safe-area-inset-top))); font-size: clamp(12px, 3.75vw, 13px); padding-inline: 8px; }
+  }
 </style>

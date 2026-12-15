@@ -63,7 +63,11 @@ export function baseWatch(sources: Iterable<string>) {
   let ok = false;
   const base = (e: { sourceId?: string }) => !!e.sourceId && ids.has(e.sourceId);
   return {
-    loaded(e: { sourceId?: string; tile?: unknown }) { if (e.tile && base(e)) ok = true; },
+    loaded(e: { sourceId?: string; tile?: unknown }) {
+      if (ok || !e.tile || !base(e)) return false;
+      ok = true;
+      return true;
+    },
     failed: (e: { sourceId?: string }) => !ok && base(e),
   };
 }
@@ -75,7 +79,7 @@ export function baseGuard() {
   return {
     styleLoaded(sources: Iterable<string>) { watch = baseWatch(sources); },
     reset() { watch = null; },
-    loaded(e: { sourceId?: string; tile?: unknown }) { watch?.loaded(e); },
+    loaded(e: { sourceId?: string; tile?: unknown }) { return watch?.loaded(e); },
     failed: (e: { sourceId?: string }) => !watch || watch.failed(e),
   };
 }
