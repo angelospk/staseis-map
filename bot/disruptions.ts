@@ -8,6 +8,8 @@ const lease = 30 * 24 * 60 * minute;
 const maxAge = 48 * 60 * minute;
 const lineId = /^oasa:[\p{Lu}]?\d{1,3}[\p{Lu}]?$/u;
 const capability = /^[0-9a-f]{64}$/;
+const serviceDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Athens", year: "numeric", month: "2-digit", day: "2-digit" });
+const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 export const disruptionPath = "/line-disruptions";
 
 type Sub = {
@@ -20,7 +22,7 @@ type Sub = {
 };
 export type DisruptionState = Record<string, Sub>;
 type Request = { method: string; path: string; body: unknown };
-type Notice = { id: string; title: string; published: number; lines: string[] };
+type Notice = { id: string; title: string; published: number; until: string; lines: string[] };
 
 function currentNotices(body: unknown, now: number): { fetched: number; notices: Notice[] } | null {
   const block = (body as { line_disruptions?: { fetched_at: number; notices?: unknown[] } } | null)?.line_disruptions;
@@ -33,6 +35,7 @@ function currentNotices(body: unknown, now: number): { fetched: number; notices:
       typeof n.title === "string" && n.title.trim().length > 0 &&
       typeof n.published === "number" && Number.isSafeInteger(n.published) &&
       now - n.published >= 0 && now - n.published <= maxAge &&
+      typeof n.until === "string" && isoDate.test(n.until) &&
       Array.isArray(n.lines) && n.lines.length > 0 && n.lines.every(l => typeof l === "string" && lineId.test(l));
   });
   return { fetched, notices: notices.sort((a, b) => b.published - a.published) };
@@ -112,7 +115,8 @@ export class DisruptionPush {
         const sub = this.state[id];
         if (!sub || sub.expires <= at || at - (sub.lastSent ?? -Infinity) < cooldown) continue;
         const seen = sub.sent.filter(([, published]) => at - published <= maxAge);
-        const notice = feed.notices.find(n => n.published >= sub.since && at - n.published <= maxAge &&
+        const today = serviceDay.format(at * 1000);
+        const notice = feed.notices.find(n => n.published >= sub.since && at - n.published <= maxAge && n.until >= today &&
           n.lines.some(l => sub.lines.includes(l)) && !seen.some(([key]) => n.id === key));
         if (!notice) continue;
         const line = notice.lines.find(l => sub.lines.includes(l))!;

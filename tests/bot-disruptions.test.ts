@@ -8,7 +8,7 @@ const fiveMinutes = 300;
 const sixHours = 21600;
 const path = "/line-disruptions";
 const apns = { token: "ab".repeat(32), env: "sandbox", lang: "el" };
-const notice = { id: "oasa:1", published: start + 1, title: "Τροποποίηση της γραμμής 154", lines: ["oasa:154", "oasa:155"] };
+const notice = { id: "oasa:1", published: start + 1, until: "2027-01-17", title: "Τροποποίηση της γραμμής 154", lines: ["oasa:154", "oasa:155"] };
 
 function setup() {
   let now = start;
@@ -21,7 +21,10 @@ function setup() {
   let status = 200;
   const create = () => new DisruptionPush({
     now: () => now,
-    get: async () => ({ status: 200, body: (++reads, { line_disruptions: { fetched_at: fetched, notices } }) }),
+    get: async () => {
+      reads++;
+      return { status: 200, body: { line_disruptions: { fetched_at: fetched, notices } } };
+    },
     save: (s) => { if (refuseSave) throw Error("disk"); state = structuredClone(s); },
     apns: async p => { sent.push(p); return { status }; },
   }, state);
@@ -79,7 +82,7 @@ describe("favourite line disruption pushes", () => {
     expect(s.add()).toBe(201);
     await s.stale();
     expect(s.sent).toHaveLength(0);
-    s.feed({ ...notice, lines: ["154"] });
+    s.feed({ ...notice, lines: ["154"] }, { ...notice, until: "2027-01-14" });
     await s.tick();
     expect(s.sent).toHaveLength(0);
     s.feed(notice);
