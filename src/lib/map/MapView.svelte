@@ -63,7 +63,7 @@
   // Moves the map to a tapped stop or vehicle (set once the map is up).
   let focusOn: (at: LngLat, min: number) => void = () => {};
   let noWebGL = $state(false);
-  let baseFailure = $state<"error" | "timeout" | null>(null);
+  let baseFailure = $state(false);
 
   // The base map follows the theme. A new style drops our sources, layers and images: they are added again
   // (addAll) once it has loaded, and `loaded` going false then true makes the effects below send their data again.
@@ -71,8 +71,6 @@
   const dark = $derived(resolveDark(app.theme, systemDark.current));
   let styleDark = untrack(() => dark);   // the theme of the style on the map
   let provider: Provider = "openfreemap";   // the base map's host; VersaTiles once OpenFreeMap fails (setup)
-  let styleGen = 0;
-  let started = false;                    // the first style has loaded
 
   // Every vehicle's motion, shared by the city layer and the detailed lines (fleet.ts).
   const fleet = new Fleet();
@@ -400,7 +398,6 @@
     if (me) showAcc(m, me.fix);
     nextDue = 0;   // the city layer and the trails start empty: draw them now
     cityWasEmpty = trailsWereEmpty = true;
-    started = true;
     loaded = true;
   }
 
@@ -411,13 +408,6 @@
     if (!navigator.onLine) return;
     styleDark = d;
     loaded = false;
-    const gen = ++styleGen;
-    m.once("style.load", () => {   // a style replaced before it loaded never fires
-      if (gen !== styleGen) return;
-      addAll(m);
-      const want = untrack(() => dark);
-      if (want !== styleDark) restyle(m, want);   // the theme changed meanwhile, offline (restyle skipped it)
-    });
     guardReset();
     m.setStyle(styleUrl(provider, d), { diff: false });
   }
@@ -959,44 +949,42 @@
       noWebGL = true;   // GPUInitializationError: no WebGL2
       return;
     }
-    // Every style load (the first and each restyle), before its tiles draw: the dark style is lightened (basemap.ts).
-    m.on("style.load", () => { if (styleDark && provider === "openfreemap") lightenDark(m); });
     // The base map's tiles do not load (basemap.ts baseWatch: an outage, or a filter list that blocks the host): the
     // map moves to the fallback host, once. Our layers stay, on top of the new base map (restyle).
     const watch = baseGuard();
     let timer: ReturnType<typeof setTimeout>;
-    function unavailable(reason: "error" | "timeout") {
+    function unavailable() {
       clearTimeout(timer);
       if (noWebGL) return;
       if (provider === "openfreemap" && navigator.onLine) {
         provider = "versatiles";
         restyle(m, untrack(() => dark));
       } else {
-        baseFailure = reason;
+        baseFailure = true;
       }
     }
     guardReset = () => {
       watch.reset();
       clearTimeout(timer);
-      timer = setTimeout(() => unavailable("timeout"), BASE_LOAD_MS);
+      timer = setTimeout(unavailable, BASE_LOAD_MS);
     };
     guardReset();
-    // style.load only means the style is parsed. Its TileJSON can still hang before the first map load.
-    // MapLibre fires load only once. After a restyle our layers start at style.load, so a base tile suffices.
-    m.on("style.load", () => watch.styleLoaded(Object.keys(m.getStyle().sources)));   // before our sources are added
+    // Our layers only need the style. Waiting for map load would block the stop pin on one slow tile.
+    m.on("style.load", () => {
+      if (styleDark && provider === "openfreemap") lightenDark(m);
+      watch.styleLoaded(Object.keys(m.getStyle().sources));   // before adding our own
+      addAll(m);
+      wakeFrame();
+    });
+    // MapLibre fires load even for empty or errored tiles. Only a street tile confirms recovery.
     m.on("sourcedata", e => {
       if (watch.loaded(e)) {
-        if (started) clearTimeout(timer);
-        baseFailure = null;   // a late tile after an error or timeout
+        clearTimeout(timer);
+        baseFailure = false;
       }
     });
-    m.once("load", () => {
-      clearTimeout(timer);
-      // A late load can recover from a timeout. MapLibre also fires load when all tiles errored.
-      if (baseFailure === "timeout") baseFailure = null;
-    });
     m.on("error", e => {
-      if (watch.failed(e as { sourceId?: string })) unavailable("error");
+      if (watch.failed(e as { sourceId?: string })) unavailable();
       else console.error(e.error);   // a listener stops MapLibre's own log
     });
     m.touchZoomRotate.disableRotation();
@@ -1029,11 +1017,6 @@
     m.on("moveend", e => (ticked(e) ? reportFollow() : reportSoon()));
 
     const popup = new Popup({ closeButton: false, offset: 10, maxWidth: "240px" });
-    m.on("load", () => {
-      if (!started) addAll(m);
-      if (untrack(() => dark) !== styleDark) restyle(m, untrack(() => dark));   // the theme changed while the map loaded
-      wakeFrame();
-    });
     mapAlive = true;
     wakeFrame();
     const onVisible = () => {
@@ -1377,7 +1360,7 @@
 
   $effect(() => {
     const m = map, d = dark;
-    if (m && started && d !== styleDark) restyle(m, d);
+    if (m && loaded && d !== styleDark) restyle(m, d);
   });
 
   $effect(() => {

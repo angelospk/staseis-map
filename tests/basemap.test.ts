@@ -65,6 +65,18 @@ describe("baseWatch", () => {
     expect(w.failed({})).toBe(false);
   });
 
+  it("requires drawable street data even when a secondary source has loaded", () => {
+    const w = baseWatch(["landcover", "versatiles-shortbread"]);
+    const streets = { sourceId: "versatiles-shortbread", source: { type: "vector" } };
+    const tile = { buckets: { water: {} } };
+    expect(w.loaded({ sourceId: "landcover", tile })).toBe(false);
+    expect(w.failed({ sourceId: "landcover" })).toBe(false);
+    expect(w.loaded({ ...streets, tile: { buckets: {} } })).toBe(false);
+    expect(w.failed(streets)).toBe(true);
+    expect(w.loaded({ ...streets, tile })).toBe(true);
+    expect(w.failed(streets)).toBe(false);
+  });
+
   it("keeps the provider once one of its tiles loaded (a lone tile error later is not a blocked host)", () => {
     const w = baseWatch(["openmaptiles"]);
     expect(w.loaded({ sourceId: "stops", tile: {} })).toBe(false);

@@ -56,15 +56,22 @@ export const styleUrl = (p: Provider, dark: boolean) => p === "openfreemap"
   ? `https://tiles.openfreemap.org/styles/${dark ? "dark" : "positron"}`
   : `https://tiles.versatiles.org/assets/styles/${dark ? "colorful-dark" : "gray"}/style.json`;
 
+type BaseData = { sourceId?: string; source?: { type: string }; tile?: { buckets?: object } };
+
 // Watches the base map of one style. sources: the style's own source ids (read at style.load, before ours are added).
 // failed: a base-map source errors (its TileJSON or a tile) before any of its tiles has loaded.
 export function baseWatch(sources: Iterable<string>) {
   const ids = new Set(sources);
   let ok = false;
-  const base = (e: { sourceId?: string }) => !!e.sourceId && ids.has(e.sourceId);
+  // Shaded relief and land cover may work even when the street tiles do not. If the style
+  // renames its street source, keep watching all its sources.
+  const streets = ["openmaptiles", "versatiles-shortbread"].find(id => ids.has(id));
+  const base = (e: { sourceId?: string }) => !!e.sourceId && (streets ? e.sourceId === streets : ids.has(e.sourceId));
   return {
-    loaded(e: { sourceId?: string; tile?: unknown }) {
+    loaded(e: BaseData) {
       if (ok || !e.tile || !base(e)) return false;
+      // Overzooming a 204 can produce a nonempty buffer. Only buckets contain drawable features.
+      if (e.source?.type === "vector" && !Object.keys(e.tile.buckets ?? {}).length) return false;
       ok = true;
       return true;
     },
@@ -79,7 +86,7 @@ export function baseGuard() {
   return {
     styleLoaded(sources: Iterable<string>) { watch = baseWatch(sources); },
     reset() { watch = null; },
-    loaded(e: { sourceId?: string; tile?: unknown }) { return watch?.loaded(e); },
+    loaded(e: BaseData) { return watch?.loaded(e); },
     failed: (e: { sourceId?: string }) => !watch || watch.failed(e),
   };
 }

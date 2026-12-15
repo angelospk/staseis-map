@@ -4,7 +4,7 @@
 // (`answer`, `edit`, `fail`) to stage a case: a warming backend, no network, a bus with a guessed run.
 //
 // E2E_RECORD=1 records the answers again from the live servers (`npm run e2e:record`). Map tiles are never
-// recorded: they answer empty, so the map draws its background, the lines and the vehicles only.
+// recorded. Use a tiny synthetic vector tile so MapLibre gets real geometry even offline.
 import { test as base, expect, type Route } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,6 +15,10 @@ const RECORD = process.env.E2E_RECORD === "1";
 const VIDEO = process.env.E2E_VIDEO === "1";
 export const geocoder = /(?:photon\.komoot\.io\/api|minipc\.tail11f3d4\.ts\.net:10466\/api|geocode\.haroldpoi\.dev\/api)/;
 const TILE = /tiles\.openfreemap\.org\/planet\/.+\/\d+\/\d+\/\d+/;
+
+// A single square lake in the water layer, encoded as a Mapbox vector tile.
+export const mapTile = { contentType: "application/vnd.mapbox-vector-tile",
+  body: Buffer.from("GjN4AgoFd2F0ZXIogCASFhICAAAYAyIOCQAAGoBAAACAQP8/AA8aBWNsYXNzIgYKBGxha2U=", "base64") };
 
 type Answer = { status: number; type: string; body: string; base64?: boolean };
 type Recording = { recordedAt: number; answers: Record<string, Answer> };
@@ -56,7 +60,7 @@ export const test = base.extend<{ net: Net }>({
     let rec: Recording = { recordedAt: Date.now(), answers: {} };
     await context.route(u => u.hostname !== "localhost", async r => {
       const url = r.request().url();
-      if (TILE.test(url)) return r.fulfill({ status: 204 });
+      if (TILE.test(url)) return r.fulfill(mapTile);
       if (RECORD && !rec.answers[url]) {
         try {
           const res = await r.fetch();

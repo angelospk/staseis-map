@@ -1,14 +1,24 @@
-import { expect, test } from "./net";
+import { expect, mapTile, test } from "./net";
 
 const stop = "/athens/stop/oasa-123";
 const planet = "https://tiles.openfreemap.org/planet";
 const fallback = /tiles\.versatiles\.org\/assets\/styles\/.+\/style\.json/;
-const backupStyle = { version: 8, sources: {}, layers: [{ id: "base", type: "background" }],
-  glyphs: "https://tiles.versatiles.org/{fontstack}/{range}.pbf" };
+const primaryTile = /tiles\.openfreemap\.org\/planet\//;
+const backupTile = /tiles\.versatiles\.org\/tiles\/osm-vector\//;
+const backupStyle = {
+  version: 8,
+  sources: {
+    "versatiles-shortbread": { type: "vector", tiles: ["https://tiles.versatiles.org/tiles/osm-vector/{z}/{x}/{y}"] },
+    landcover: { type: "vector", tiles: ["https://tiles.versatiles.org/tiles/landcover-vector/{z}/{x}/{y}"] },
+  },
+  layers: ["landcover", "versatiles-shortbread"].map(source => ({ id: source, type: "fill", source, "source-layer": "water" })),
+  glyphs: "https://tiles.versatiles.org/{fontstack}/{range}.pbf",
+};
 const browserError = "Ο χάρτης δεν φορτώθηκε σε αυτόν τον browser";
 
 test.beforeEach(async ({ page, net }) => {
   await net.replay("athens-line");
+  await page.route(/tiles\.versatiles\.org\/tiles\//, r => r.fulfill(mapTile));
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.route("**/trips.json", r => r.fulfill({ json: {
     v: "map", s: [["ΔΗΜΑΡΧΕΙΟ", 37.98, 23.73, "123"]], l: { "040": { a: [0] } },
@@ -21,11 +31,52 @@ test.beforeEach(async ({ page, net }) => {
   });
 });
 
+test("one slow tile does not replace a working map with a blocked fallback", async ({ page, net }) => {
+  net.fail(fallback);
+  let switched = false;
+  page.on("request", r => { if (fallback.test(r.url())) switched = true; });
+  await page.route(primaryTile, () => {}, { times: 1 });
+  const tile = page.waitForResponse(primaryTile);
+  await page.goto(stop);
+  await tile;
+  // Give MapLibre's worker time to decode the other tiles before the real deadline.
+  await page.waitForTimeout(6200);
+  expect(switched).toBe(false);
+  await expect(page.locator(".stop-pin")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("empty primary tiles cannot hide a missing street map", async ({ page, net }) => {
+  await page.route(primaryTile, r => r.fulfill({ status: 204 }));
+  net.answer(fallback, backupStyle);
+  const backup = page.waitForResponse(backupTile, { timeout: 9000 });
+  await page.goto(stop);
+  await expect(page.locator(".stop-pin")).toBeVisible();
+  await page.clock.fastForward(6000);
+  await backup;
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("land cover alone cannot hide stalled VersaTiles streets, and late streets clear the warning", async ({ page, net }) => {
+  net.fail(/tiles\.openfreemap\.org\/styles/);
+  net.answer(fallback, backupStyle);
+  let resume!: () => void;
+  const stalled = new Promise<void>(resolve => { resume = resolve; });
+  await page.route(backupTile, async r => { await stalled; await r.fulfill(mapTile); });
+  const cover = page.waitForResponse(/landcover-vector/);
+  await page.goto(stop);
+  await cover;
+  await page.waitForTimeout(6200);
+  await expect(page.getByRole("alert")).toHaveText("Ο χάρτης δεν φορτώθηκε");
+  resume();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("a stalled base source after style.load switches to VersaTiles at six seconds", async ({ page, net }) => {
   await page.route(planet, () => {}); // no error, and the map never reaches load
   net.answer(fallback, backupStyle);
   const primary = page.waitForRequest(planet);
-  const backup = page.waitForRequest(fallback);
+  const backup = page.waitForResponse(backupTile);
   await page.goto(stop);
   await primary;
   await page.clock.fastForward(6000);
