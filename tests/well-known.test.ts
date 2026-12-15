@@ -31,6 +31,8 @@ describe(".well-known app link files", () => {
     const d = doc.applinks.details[0];
     expect(d.appIDs).toEqual(["T8G399L95P.gr.staseis.app"]);
     const excluded = d.components.filter(c => c.exclude).map(c => c["/"]);
+    expect(excluded).toContain("/app");
+    expect(excluded).toContain("/app/*");
     expect(excluded).toContain("/privacy/*");
     expect(excluded).toContain("/terms/*");
     expect(excluded).toContain("/support/*");

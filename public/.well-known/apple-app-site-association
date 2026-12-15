@@ -4,6 +4,8 @@
       {
         "appIDs": ["T8G399L95P.gr.staseis.app"],
         "components": [
+          { "/": "/app", "exclude": true },
+          { "/": "/app/*", "exclude": true },
           { "/": "/privacy", "exclude": true },
           { "/": "/privacy/*", "exclude": true },
           { "/": "/terms", "exclude": true },
