@@ -72,48 +72,39 @@ describe("focusLines", () => {
 
 describe("onOpen", () => {
   it("a link to a card or lines: the page opens on that, not on «Κοντά σου»", () => {
-    expect(onOpen({ linked: true, perm: "granted", asked: false })).toBe("none");
-    expect(onOpen({ linked: true, perm: "prompt", asked: false })).toBe("none");
+    expect(onOpen({ linked: true, perm: "granted" })).toBe("none");
+    expect(onOpen({ linked: true, perm: "prompt" })).toBe("none");
   });
   it("location allowed: load at once", () => {
-    expect(onOpen({ linked: false, perm: "granted", asked: true })).toBe("load");
+    expect(onOpen({ linked: false, perm: "granted" })).toBe("load");
   });
   it("location refused: nothing", () => {
-    expect(onOpen({ linked: false, perm: "denied", asked: false })).toBe("none");
+    expect(onOpen({ linked: false, perm: "denied" })).toBe("none");
   });
-  it("not decided yet: ask by itself the first time only, then a button", () => {
-    expect(onOpen({ linked: false, perm: "prompt", asked: false })).toBe("ask");
-    expect(onOpen({ linked: false, perm: "prompt", asked: true })).toBe("button");
-  });
-  it("no Permissions API (unknown): the last answer this browser gave decides", () => {
-    expect(onOpen({ linked: false, perm: "unknown", asked: true, last: "granted" })).toBe("load");
-    expect(onOpen({ linked: false, perm: "unknown", asked: true, last: "denied" })).toBe("none");
-    expect(onOpen({ linked: false, perm: "granted", asked: true, last: "denied" })).toBe("load");   // the API wins
-  });
-  it("no Permissions API (unknown) and no answer yet counts as not decided", () => {
-    expect(onOpen({ linked: false, perm: "unknown", asked: false })).toBe("ask");
-    expect(onOpen({ linked: false, perm: "unknown", asked: true })).toBe("button");
+  it("offers a button when permission is undecided or unavailable", () => {
+    expect(onOpen({ linked: false, perm: "prompt" })).toBe("button");
+    expect(onOpen({ linked: false, perm: "unknown" })).toBe("button");
   });
   it("the page loads after a hand pick of the city: the map of that city, no panel and no question", () => {
-    expect(onOpen({ linked: false, perm: "granted", asked: true, picked: true })).toBe("none");
-    expect(onOpen({ linked: false, perm: "prompt", asked: true, picked: true })).toBe("none");
-    expect(onOpen({ linked: false, perm: "prompt", asked: false, picked: true })).toBe("none");
-    expect(onOpen({ linked: false, perm: "unknown", asked: true, last: "granted", picked: true })).toBe("none");
-    expect(onOpen({ linked: false, perm: "granted", asked: true, picked: false })).toBe("load");
+    expect(onOpen({ linked: false, perm: "granted", picked: true })).toBe("none");
+    expect(onOpen({ linked: false, perm: "prompt", picked: true })).toBe("none");
+    expect(onOpen({ linked: false, perm: "prompt", picked: true })).toBe("none");
+    expect(onOpen({ linked: false, perm: "unknown", picked: true })).toBe("none");
+    expect(onOpen({ linked: false, perm: "granted", picked: false })).toBe("load");
   });
   it("favourites in this city: the page opens on them, whatever the location answer", () => {
-    expect(onOpen({ linked: false, perm: "granted", asked: true, favs: true })).toBe("favs");
-    expect(onOpen({ linked: false, perm: "prompt", asked: false, favs: true })).toBe("favs");
-    expect(onOpen({ linked: false, perm: "denied", asked: true, favs: true })).toBe("favs");
-    expect(onOpen({ linked: false, perm: "unknown", asked: false, favs: true })).toBe("favs");
+    expect(onOpen({ linked: false, perm: "granted", favs: true })).toBe("favs");
+    expect(onOpen({ linked: false, perm: "prompt", favs: true })).toBe("favs");
+    expect(onOpen({ linked: false, perm: "denied", favs: true })).toBe("favs");
+    expect(onOpen({ linked: false, perm: "unknown", favs: true })).toBe("favs");
   });
   it("favourites never override a link or a hand pick of the city", () => {
-    expect(onOpen({ linked: true, perm: "granted", asked: true, favs: true })).toBe("none");
-    expect(onOpen({ linked: false, perm: "granted", asked: true, favs: true, picked: true })).toBe("none");
+    expect(onOpen({ linked: true, perm: "granted", favs: true })).toBe("none");
+    expect(onOpen({ linked: false, perm: "granted", favs: true, picked: true })).toBe("none");
   });
   it("no favourites: the location rules as before", () => {
-    expect(onOpen({ linked: false, perm: "granted", asked: true, favs: false })).toBe("load");
-    expect(onOpen({ linked: false, perm: "prompt", asked: false, favs: false })).toBe("ask");
+    expect(onOpen({ linked: false, perm: "granted", favs: false })).toBe("load");
+    expect(onOpen({ linked: false, perm: "prompt", favs: false })).toBe("button");
   });
 });
 
