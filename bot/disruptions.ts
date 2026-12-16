@@ -25,6 +25,27 @@ type Sub = {
   sent: [string, number][];
 };
 export type DisruptionState = Record<string, Sub | { expires: number }>;
+const safeInt = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x);
+
+// State is read from disk: reject malformed records before a tick or request can throw on them.
+export function validDisruptionState(x: unknown): x is DisruptionState {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return false;
+  return Object.values(x).every(entry => {
+    const s = entry as Partial<Sub> & { apns?: unknown } | null;
+    if (!s || typeof s !== "object" || Array.isArray(s) || !safeInt(s.expires)) return false;
+    if (!("apns" in s)) return Object.keys(s).every(k => k === "expires");
+    const apns = apnsTarget(s.apns);
+    return !!apns && apns.la === undefined && safeInt(s.revision) && safeInt(s.since) &&
+      (s.lastSent === undefined || safeInt(s.lastSent)) &&
+      Array.isArray(s.lines) && s.lines.length > 0 && s.lines.length <= 30 &&
+      s.lines.every(l => typeof l === "string" && lineId.test(l)) &&
+      Array.isArray(s.sent) && s.sent.every(e => Array.isArray(e) && e.length === 2 &&
+        typeof e[0] === "string" && /^oasa:\d+$/.test(e[0]) && safeInt(e[1])) &&
+      (s.retry === undefined || (!!s.retry && typeof s.retry === "object" &&
+        typeof s.retry.id === "string" && /^oasa:\d+$/.test(s.retry.id) &&
+        safeInt(s.retry.attempts) && s.retry.attempts >= 0 && safeInt(s.retry.after)));
+  });
+}
 type Request = { method: string; path: string; authorization?: string; body: unknown };
 type Notice = { url: string; id: string; title: string; published: number; until: string; lines: string[] };
 
@@ -149,7 +170,10 @@ export class DisruptionPush {
           } }, open: "disruption:" + line + "|" + notice.url },
         });
         // A DELETE or device change may have completed while APNs was in flight.
-        if (this.state[id] !== reserved) continue;
+        // A same-device refresh carries the reservation forward with its new lines.
+        const current = this.state[id];
+        if (!current || !("apns" in current) || current.sent !== reserved.sent ||
+            current.apns.token !== sub.apns.token || current.apns.env !== sub.apns.env) continue;
         if (result.status === 410 || result.reason === "BadDeviceToken") {
           const remaining = { ...this.state };
           delete remaining[id];
@@ -157,8 +181,10 @@ export class DisruptionPush {
         } else if (result.status === 429 || result.status >= 500) {
           const attempts = sub.retry?.id === notice.id ? sub.retry.attempts + 1 : 1;
           // Only confirmed rejections release the cooldown. Give up after two retries.
-          const retry = attempts < 3 ? { id: notice.id, attempts, after: at + attempts * 5 * minute } : undefined;
-          if (!this.commit({ ...this.state, [id]: { ...sub, retry, sent: retry ? sub.sent : seen } })) return;
+          const delay = result.status === 429 ? attempts * 5 * minute : 15 * minute;
+          const retry = attempts < 3 ? { id: notice.id, attempts, after: this.deps.now() + delay } : undefined;
+          const updated = { ...current, lastSent: sub.lastSent, retry, sent: retry ? sub.sent : seen };
+          if (!this.commit({ ...this.state, [id]: updated })) return;
         }
       }
     } finally {

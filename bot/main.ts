@@ -21,7 +21,7 @@ import { join } from "node:path";
 import webpush from "web-push";
 import { apnsFromEnv } from "./apns";
 import { byCity, pushApi } from "./http";
-import { DisruptionPush, disruptionPath, type DisruptionState } from "./disruptions";
+import { DisruptionPush, disruptionPath, validDisruptionState, type DisruptionState } from "./disruptions";
 import { loadAccents } from "../src/lib/nearby";
 import { CITYBUS, citybusUrls } from "./cities";
 import { Bot, type BotState, type Fetched, type PushSub, type TgResult } from "./bot";
@@ -39,7 +39,8 @@ mkdirSync(dir, { recursive: true, mode: 0o700 });
 function load<T = BotState>(f: string): T | undefined {
   try { return JSON.parse(readFileSync(f, "utf8")); } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw e; // Never replace unreadable subscriptions or revocations with empty state.
+    // A JSON parse error can include private file contents.
+    throw new Error(`Cannot read bot state at ${f}`);
   }
 }
 
@@ -103,10 +104,21 @@ const strip = (s: string) => s.replace(/\/+$/, "");
 
 const athensApi = strip(process.env.API_BASE || "https://transit.haroldpoi.dev");
 const disruptionFile = join(dir, "line-disruptions.json");
-const disruptions = new DisruptionPush({
-  now: () => Math.floor(Date.now() / 1000), apns, save: saver(disruptionFile),
-  get: () => get(athensApi + "/v2/alerts"),
-}, load<DisruptionState>(disruptionFile));
+function loadDisruptions() {
+  try {
+    const state = load<DisruptionState>(disruptionFile);
+    if (state !== undefined && !validDisruptionState(state)) throw new Error("invalid state");
+    return new DisruptionPush({
+      now: () => Math.floor(Date.now() / 1000), apns, save: saver(disruptionFile),
+      get: () => get(athensApi + "/v2/alerts"),
+    }, state);
+  } catch {
+    // Leave the file untouched and keep existing city alerts available.
+    console.error("Cannot load line-disruptions.json; favourite-line notices disabled");
+    return null;
+  }
+}
+const disruptions = loadDisruptions();
 
 const bot = new Bot({
   urls: {
@@ -147,7 +159,7 @@ if (!webPush) console.log("web push off: no VAPID keys");
 const cityWeb = byCity(Object.fromEntries(cities), "athens");
 if (webPush || apns)
   createServer(pushApi({ async web(req) {
-    if (req.path === disruptionPath) return disruptions.web(req);
+    if (req.path === disruptionPath) return disruptions?.web(req) ?? { status: 503 };
     return cityWeb.web(req);
   } }, { key: webPush ? vapid.pub : undefined, origins: ORIGINS }, flushAll))
     .listen(Number(process.env.PUSH_PORT) || 8188, "127.0.0.1");
@@ -191,7 +203,7 @@ setInterval(() => {
 }, 1000);
 
 setInterval(() => {
-  void disruptions.tick().catch(e => console.error("disruption tick:", (e as Error).message));
+  void disruptions?.tick().catch(e => console.error("disruption tick:", (e as Error).message));
 }, 1000);
 
 console.log(`oasa-bus-bot started, ${cities.length} cities, state in ${dir}`);

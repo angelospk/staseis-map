@@ -95,8 +95,8 @@
       στο <code>push.staseis.gr</code> το αναγνωριστικό push της Apple, τους κωδικούς των αγαπημένων γραμμών
       λεωφορείου και τρόλεϊ στην Αθήνα, τη γλώσσα και έναν τυχαίο κωδικό συνδρομής. Κρατάμε επίσης ποιες
       ανακοινώσεις στάλθηκαν και πότε, για να μην επαναλαμβάνονται. Η συνδρομή σβήνεται όταν συνδεθεί ξανά
-      η εφαρμογή μετά την απενεργοποίηση ή τη «Διαγραφή όλων των δεδομένων», ή 30 ημέρες μετά την τελευταία
-      ανανέωση. Μέχρι να επιβεβαιωθεί η διαγραφή, η εφαρμογή κρατά τον κωδικό για νέα προσπάθεια.
+      η εφαρμογή μετά την απενεργοποίηση ή τη «Διαγραφή όλων των δεδομένων». Χωρίς ανανέωση η συνδρομή
+      λήγει σε 30 ημέρες και σβήνεται στον επόμενο επιτυχή καθαρισμό. Μέχρι να επιβεβαιωθεί η διαγραφή, η εφαρμογή κρατά τον κωδικό για νέα προσπάθεια.
       Ο διακομιστής κρατά μόνο το αποτύπωμα του κωδικού για έως 26 λεπτά μετά τη διαγραφή, ώστε μια
       καθυστερημένη εγγραφή να μην ενεργοποιήσει ξανά τις ειδοποιήσεις.</li>
   </ul>
@@ -267,7 +267,8 @@
         <code>push.staseis.gr</code> receives the Apple push token, the IDs of your starred Athens bus
         and trolley lines, your language and a random subscription key. We keep a record of which notices
         were sent and when to avoid repeats. We delete the subscription when the app reconnects after
-        you turn it off or use “Delete all data”, or 30 days after its last renewal. The app keeps the key to
+        you turn it off or use “Delete all data”. Subscriptions expire 30 days after the last renewal and
+        are removed during the next successful cleanup. The app keeps the key to
         retry until deletion is confirmed. The server keeps only a hash of the key for up to 26 minutes after
         deletion so a delayed registration cannot turn notifications back on.</li>
       <li><strong>"Wrong stop position?"</strong> (app and website), only if you send it: the map point where you

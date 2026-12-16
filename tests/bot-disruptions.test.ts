@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApnsPush } from "../bot/apns";
-import { DisruptionPush, type DisruptionState } from "../bot/disruptions";
+import { DisruptionPush, validDisruptionState, type DisruptionState } from "../bot/disruptions";
 
 const id = "ac".repeat(32);
 const start = 1_800_000_000;
@@ -42,6 +42,8 @@ function setup(onSend?: () => void) {
     result: (value: number) => { status = value; },
     sent,
     reads: () => reads,
+    current: () => Object.values(state)[0],
+    advance: (seconds: number) => { now += seconds; },
   };
 }
 
@@ -84,6 +86,41 @@ describe("favourite line disruption pushes", () => {
       await s.tick(sixHours);
       expect(s.sent).toHaveLength(status === 0 ? 1 : 2);
     }
+  });
+
+  it("handles rejection after a same-device refresh and waits 15 minutes from a 5xx", async () => {
+    for (const status of [503, 410]) {
+      const s = setup(() => {
+        s.advance(1);
+        expect(s.add(["oasa:155"])).toBe(201);
+      });
+      s.add();
+      s.result(status);
+      await s.tick();
+      s.restart();
+      if (status === 410) {
+        expect(s.current()).toBeUndefined();
+        continue;
+      }
+      expect(s.current()).toMatchObject({ lines: ["oasa:155"], revision: (start + fiveMinutes) * 1000 + 1 });
+      s.result(200);
+      await s.tick(15 * 60 - 1);
+      expect(s.sent).toHaveLength(1);
+      await s.tick();
+      expect(s.sent).toHaveLength(2);
+      expect(s.sent[1].payload).toMatchObject({ open: "disruption:oasa:155|" + notice.url });
+    }
+  });
+
+  it("does not retry 5xx before 15 minutes after the response", async () => {
+    const s = setup(() => s.advance(1));
+    s.add();
+    s.result(503);
+    await s.tick();
+    await s.tick(15 * 60 - 1);
+    expect(s.sent).toHaveLength(1);
+    await s.tick();
+    expect(s.sent).toHaveLength(2);
   });
 
   it("does not restore a subscription deleted during an APNs rejection", async () => {
@@ -169,5 +206,27 @@ describe("favourite line disruption pushes", () => {
     s.restart();
     await s.tick(sixHours);
     expect(s.reads()).toBe(4);
+  });
+
+  it("rejects malformed persisted subscription records and accepts valid ones", () => {
+    const sub = { apns, lines: ["oasa:154"], revision: start * 1000, since: start, expires: start + 100, sent: [["oasa:1", start + 1]] };
+    expect(validDisruptionState({})).toBe(true);
+    expect(validDisruptionState({ [id]: { expires: start + 100 } })).toBe(true);
+    expect(validDisruptionState({ [id]: sub })).toBe(true);
+    expect(validDisruptionState({ [id]: { ...sub, lastSent: start } })).toBe(true);
+    expect(validDisruptionState({ [id]: { ...sub, retry: { id: "oasa:1", attempts: 1, after: start + 60 } } })).toBe(true);
+    for (const bad of [
+      { [id]: null },
+      { [id]: { expires: start + 100, extra: 1 } },
+      { [id]: { ...sub, sent: null } },
+      { [id]: { ...sub, sent: [["x", 1]] } },
+      { [id]: { ...sub, apns: { ...apns, token: "x" } } },
+      { [id]: { ...sub, apns: { ...apns, la: "cd".repeat(32) } } },
+      { [id]: { ...sub, lines: [] } },
+      { [id]: { ...sub, lines: ["154"] } },
+      { [id]: { ...sub, revision: "x" } },
+      { [id]: { ...sub, retry: { id: "oasa:1", attempts: -1, after: 0 } } },
+      { [id]: [] },
+    ]) expect(validDisruptionState(bad)).toBe(false);
   });
 });
