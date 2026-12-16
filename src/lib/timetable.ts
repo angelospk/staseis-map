@@ -63,13 +63,15 @@ export type RunState = "gone" | "missed" | "next" | "later";
 export interface TimetableView { items: { t: string; state: RunState; seen?: boolean; live?: boolean }[]; seen: number; known: number; past: number }
 
 // The runs of one direction at `nowMin` (athensClock): the next three marked, a missed one apart from
-// the others gone. A run with a seen flag is gone whatever the clock says (the hour repeated when clocks
-// go back). "24:10" (GTFS style, after midnight) shows as "00:10". `missed` false (a citybus.gr city: we
+// the others gone. A confirmed departure is gone whatever the clock says (the hour repeated when clocks
+// go back). An unseen run is not missed until its scheduled time has passed. "24:10" (GTFS style, after midnight)
+// shows as "00:10". `missed` false (a citybus.gr city: we
 // see only some of the buses, so a run with no bus seen is not known, never missed): seen false reads as
 // no flag.
 export function timetableView(dir: ScheduleDirection, nowMin: number, next = 3, missed = true): TimetableView {
   let left = next;
-  const flag = (d: ScheduleDeparture) => (d.seen === false && !missed ? undefined : d.seen);
+  const minutes = (d: ScheduleDeparture) => { const [h, m] = d.t.split(":").map(Number); return h * 60 + m; };
+  const flag = (d: ScheduleDeparture) => (d.seen === false && (!missed || minutes(d) >= nowMin) ? undefined : d.seen);
   const items = dir.departures.map(d => {
     const [h, m] = d.t.split(":").map(Number);
     const min = h * 60 + m;

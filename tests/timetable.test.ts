@@ -86,9 +86,15 @@ describe("timetableView", () => {
     expect(v.items.map(i => i.t)).toEqual(["23:50", "00:10", "01:05"]);
     expect(v.items.map(i => i.state)).toEqual(["next", "next", "next"]);
   });
-  it("a run with a seen flag is gone, even an hour ahead on the night clocks go back", () => {
+  it("only a confirmed departure overrides the clock when clocks go back", () => {
     const v = timetableView(dir("Χ", [["03:30", true], ["03:45", false], ["04:00"]]), 3 * 60 + 10);
-    expect(v.items.map(i => i.state)).toEqual(["gone", "missed", "next"]);
+    expect(v.items.map(i => i.state)).toEqual(["gone", "next", "next"]);
+    expect([v.seen, v.known, v.past]).toEqual([1, 1, 1]);
+  });
+  it("does not mark current or future unseen runs missed or count them as measured", () => {
+    const v = timetableView(dir("Χ", [["19:00", false], ["19:48", false], ["20:40", false], ["21:00", false], ["24:10", false]]), 19 * 60 + 48);
+    expect(v.items.map(i => i.state)).toEqual(["missed", "next", "next", "next", "later"]);
+    expect([v.seen, v.known, v.past]).toEqual([0, 1, 1]);
   });
   it("counts the runs past by the clock or seen", () => {
     const v = timetableView(dir("Χ", [["10:00", true], ["10:30"], ["11:00", false], ["13:00"]]), 12 * 60);
