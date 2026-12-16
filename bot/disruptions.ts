@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ApnsSend } from "./apns";
 import { apnsTarget, type ApnsTarget, type Fetched } from "./bot";
 
@@ -7,7 +8,8 @@ const cooldown = 6 * 60 * minute;
 const lease = 30 * 24 * 60 * minute;
 const maxAge = 48 * 60 * minute;
 const lineId = /^oasa:[\p{Lu}]?\d{1,3}[\p{Lu}]?$/u;
-const capability = /^[0-9a-f]{64}$/;
+const capability = /^Bearer ([0-9a-f]{64})$/;
+const clockWindow = 10 * minute;
 const serviceDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Athens", year: "numeric", month: "2-digit", day: "2-digit" });
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 export const disruptionPath = "/line-disruptions";
@@ -15,14 +17,21 @@ export const disruptionPath = "/line-disruptions";
 type Sub = {
   apns: ApnsTarget;
   lines: string[];
+  revision: number;
+  retry?: { id: string; attempts: number; after: number };
   since: number;
   expires: number;
   lastSent?: number;
   sent: [string, number][];
 };
-export type DisruptionState = Record<string, Sub>;
-type Request = { method: string; path: string; body: unknown };
-type Notice = { id: string; title: string; published: number; until: string; lines: string[] };
+export type DisruptionState = Record<string, Sub | { expires: number }>;
+type Request = { method: string; path: string; authorization?: string; body: unknown };
+type Notice = { url: string; id: string; title: string; published: number; until: string; lines: string[] };
+
+function officialLink(url: unknown): url is string {
+  if (typeof url !== "string" || Buffer.byteLength(url) > 2000 || !/^https:\/\/(www\.)?oasa\.gr\/blog\//.test(url)) return false;
+  return !/[\s|\\]/.test(url);
+}
 
 function currentNotices(body: unknown, now: number): { fetched: number; notices: Notice[] } | null {
   const block = (body as { line_disruptions?: { fetched_at: number; notices?: unknown[] } } | null)?.line_disruptions;
@@ -31,7 +40,7 @@ function currentNotices(body: unknown, now: number): { fetched: number; notices:
       now - fetched < 0 || now - fetched >= freshness || !Array.isArray(block?.notices)) return null;
   const notices = block.notices.filter((entry): entry is Notice => {
     const n = entry as Partial<Notice> | null;
-    return !!n && typeof n.id === "string" && /^oasa:\d+$/.test(n.id) &&
+    return !!n && officialLink(n.url) && typeof n.id === "string" && /^oasa:\d+$/.test(n.id) &&
       typeof n.title === "string" && n.title.trim().length > 0 &&
       typeof n.published === "number" && Number.isSafeInteger(n.published) &&
       now - n.published >= 0 && now - n.published <= maxAge &&
@@ -63,36 +72,44 @@ export class DisruptionPush {
     }
   }
 
+  private live(now: number): DisruptionState {
+    return Object.fromEntries(Object.entries(this.state).filter(([, s]) => s.expires > now));
+  }
+
   web(req: Request) {
-    if (req.method === "DELETE" && req.path.startsWith(disruptionPath + "/")) {
-      const id = req.path.slice(disruptionPath.length + 1);
-      if (!capability.test(id)) return { status: 400 };
-      if (!Object.hasOwn(this.state, id)) return { status: 204 };
-      const next = { ...this.state };
-      delete next[id];
+    if (req.path !== disruptionPath || (req.method !== "DELETE" && req.method !== "POST")) return { status: 404 };
+    const key = capability.exec(req.authorization ?? "")?.[1];
+    if (!key) return { status: 401 };
+    const id = createHash("sha256").update(key).digest("hex");
+    const now = this.deps.now();
+    const next = this.live(now);
+    const kept = next[id];
+    if (req.method === "DELETE") {
+      // A timed-out POST can arrive even after DELETE, including the first POST.
+      // Keep just the key hash until every previously valid revision is too old.
+      if (kept && !("apns" in kept)) return { status: 204 };
+      if (!kept && Object.keys(next).length >= 3000) return { status: 503 };
+      next[id] = { expires: now + 2 * clockWindow + 1 };
       return { status: this.commit(next) ? 204 : 503 };
     }
-    if (req.method !== "POST" || req.path !== disruptionPath) return { status: 404 };
     if (!this.deps.apns) return { status: 503 };
-    const b = req.body as { id?: unknown; apns?: unknown; lines?: unknown } | null;
-    const apns = apnsTarget(b?.apns), id = b?.id, lines = b?.lines;
-    if (typeof id !== "string" || !capability.test(id) || !apns || apns.la !== undefined ||
+    const b = req.body as { revision?: unknown; apns?: unknown; lines?: unknown } | null;
+    const apns = apnsTarget(b?.apns), revision = b?.revision, lines = b?.lines;
+    if (typeof revision !== "number" || !Number.isSafeInteger(revision) || !apns || apns.la !== undefined ||
         !Array.isArray(lines) || lines.length === 0 || lines.length > 30 ||
         !lines.every(l => typeof l === "string" && lineId.test(l))) return { status: 400 };
-    const now = this.deps.now();
-    const next = Object.fromEntries(Object.entries(this.state).filter(([, s]) => s.expires > now));
-    const prior = next[id];
+    if (Math.abs(now - revision / 1000) > clockWindow) return { status: 408 };
+    if (kept && !("apns" in kept)) return { status: 410 };
+    if (kept && kept.revision >= revision) return { status: 409 };
+    let active = 0;
     for (const [other, sub] of Object.entries(next)) {
-      if (other !== id && sub.apns.token === apns.token && sub.apns.env === apns.env) {
-        // App reinstallation may use a new key even when APNs kept its token.
-        delete next[other];
-        if (!prior) next[id] = sub;
-      }
+      if (!("apns" in sub)) continue;
+      active++;
+      if (other !== id && sub.apns.token === apns.token && sub.apns.env === apns.env) return { status: 409 };
     }
-    if (!next[id] && Object.keys(next).length >= 1000) return { status: 503 };
-    const kept = next[id];
-    next[id] = { apns, lines: [...new Set<string>(lines)], since: kept?.since ?? now,
-      expires: now + lease, lastSent: kept?.lastSent, sent: kept?.sent ?? [] };
+    if (!kept && active >= 1000) return { status: 503 };
+    next[id] = { apns, revision, lines: [...new Set<string>(lines)], since: kept?.since ?? now,
+      expires: now + lease, lastSent: kept?.lastSent, sent: kept?.sent ?? [], retry: kept?.retry };
     return this.commit(next) ? { status: 201 } : { status: 503 };
   }
 
@@ -102,10 +119,10 @@ export class DisruptionPush {
     this.running = true;
     this.due = now + 5 * minute;
     try {
-      const next = Object.fromEntries(Object.entries(this.state).filter(([, s]) => s.expires > now));
+      const next = this.live(now);
       if (Object.keys(next).length !== Object.keys(this.state).length && !this.commit(next)) return;
       const send = this.deps.apns;
-      if (!send || !Object.keys(this.state).length) return;
+      if (!send || !Object.values(this.state).some(s => "apns" in s)) return;
       const answer = await this.deps.get();
       const feed = answer.status === 200 ? currentNotices(answer.body, this.deps.now()) : null;
       if (!feed) return;
@@ -113,25 +130,35 @@ export class DisruptionPush {
         const at = this.deps.now();
         if (at - feed.fetched >= freshness) break;
         const sub = this.state[id];
-        if (!sub || sub.expires <= at || at - (sub.lastSent ?? -Infinity) < cooldown) continue;
+        if (!sub || !("apns" in sub) || sub.expires <= at || at - (sub.lastSent ?? -Infinity) < cooldown) continue;
         const seen = sub.sent.filter(([, published]) => at - published <= maxAge);
         const today = serviceDay.format(at * 1000);
         const notice = feed.notices.find(n => n.published >= sub.since && at - n.published <= maxAge && n.until >= today &&
           n.lines.some(l => sub.lines.includes(l)) && !seen.some(([key]) => n.id === key));
-        if (!notice) continue;
+        if (!notice || (sub.retry?.id === notice.id && sub.retry.after > at)) continue;
         const line = notice.lines.find(l => sub.lines.includes(l))!;
         seen.push([notice.id, notice.published]);
         // Reserve delivery before APNs. Unknown delivery is never retried.
-        if (!this.commit({ ...this.state, [id]: { ...sub, lastSent: at, sent: seen } })) return;
+        const reserved = { ...sub, lastSent: at, sent: seen, retry: undefined };
+        if (!this.commit({ ...this.state, [id]: reserved })) return;
         const result = await send({
           token: sub.apns.token, env: sub.apns.env, type: "alert", priority: 10, expires: 0,
           payload: { aps: { alert: {
             title: sub.apns.lang === "el" ? "Ανακοίνωση ΟΑΣΑ" : "OASA service notice",
             body: Array.from(notice.title.trim()).slice(0, 180).join(""),
-          } }, open: "disruption:" + line },
+          } }, open: "disruption:" + line + "|" + notice.url },
         });
-        if ((result.status === 410 || result.reason === "BadDeviceToken") && this.state[id]?.apns === sub.apns) {
-          this.web({ method: "DELETE", path: disruptionPath + "/" + id, body: null });
+        // A DELETE or device change may have completed while APNs was in flight.
+        if (this.state[id] !== reserved) continue;
+        if (result.status === 410 || result.reason === "BadDeviceToken") {
+          const remaining = { ...this.state };
+          delete remaining[id];
+          if (!this.commit(remaining)) return;
+        } else if (result.status === 429 || result.status >= 500) {
+          const attempts = sub.retry?.id === notice.id ? sub.retry.attempts + 1 : 1;
+          // Only confirmed rejections release the cooldown. Give up after two retries.
+          const retry = attempts < 3 ? { id: notice.id, attempts, after: at + attempts * 5 * minute } : undefined;
+          if (!this.commit({ ...this.state, [id]: { ...sub, retry, sent: retry ? sub.sent : seen } })) return;
         }
       }
     } finally {

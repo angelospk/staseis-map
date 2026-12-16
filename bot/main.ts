@@ -37,7 +37,10 @@ const file = join(dir, "state.json");
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 
 function load<T = BotState>(f: string): T | undefined {
-  try { return JSON.parse(readFileSync(f, "utf8")); } catch { return undefined; }
+  try { return JSON.parse(readFileSync(f, "utf8")); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw e; // Never replace unreadable subscriptions or revocations with empty state.
+  }
 }
 
 // Written whole and renamed: a crash leaves the old file or the new one, never half of one.
@@ -144,7 +147,7 @@ if (!webPush) console.log("web push off: no VAPID keys");
 const cityWeb = byCity(Object.fromEntries(cities), "athens");
 if (webPush || apns)
   createServer(pushApi({ async web(req) {
-    if (req.path === disruptionPath || req.path.startsWith(disruptionPath + "/")) return disruptions.web(req);
+    if (req.path === disruptionPath) return disruptions.web(req);
     return cityWeb.web(req);
   } }, { key: webPush ? vapid.pub : undefined, origins: ORIGINS }, flushAll))
     .listen(Number(process.env.PUSH_PORT) || 8188, "127.0.0.1");

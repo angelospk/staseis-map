@@ -81,6 +81,19 @@ describe("push HTTP API", () => {
     expect(codes).toEqual([201, 201, 201, 429]);
   });
 
+  it("limits disruption deletes separately and passes the secret only in the header", async () => {
+    const url = base + "/line-disruptions";
+    const authorization = "Bearer " + "ab".repeat(32);
+    const headers = { authorization, "cf-connecting-ip": "7.0.0.1" };
+    expect((await fetch(url, { method: "DELETE", headers: { origin: ORIGIN } })).status).toBe(403);
+    expect((await fetch(url + "/old-key", { method: "DELETE" })).status).toBe(403);
+    const codes = [];
+    for (let k = 0; k < 4; k++) codes.push((await fetch(url, { method: "DELETE", headers })).status);
+    expect(codes).toEqual([201, 201, 201, 429]);
+    expect(calls.at(-1)).toEqual({ method: "DELETE", path: "/line-disruptions", body: null, authorization });
+    expect((await post(JSON.stringify({ apns: {} }), headers)).status).toBe(201);
+  });
+
   it("refuses other methods", async () => {
     expect((await fetch(`${base}/alerts`, { method: "PUT", headers: { origin: ORIGIN } })).status).toBe(405);
   });

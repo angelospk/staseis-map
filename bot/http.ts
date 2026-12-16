@@ -7,7 +7,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { disruptionPath } from "./disruptions";
 
-type Web = (req: { method: string; path: string; body: unknown }) => Promise<{ status: number; body?: unknown }>;
+type Web = (req: { method: string; path: string; authorization?: string; body: unknown }) => Promise<{ status: number; body?: unknown }>;
 export interface ApiOpts { key?: string; origins: string[]; rate?: number; rateMs?: number; maxBody?: number }
 
 export function pushApi(bot: { web: Web }, o: ApiOpts, after: () => void = () => {}) {
@@ -26,7 +26,7 @@ export function pushApi(bot: { web: Web }, o: ApiOpts, after: () => void = () =>
       res.end(body === undefined ? undefined : JSON.stringify(body));
     };
     const path = (req.url ?? "/").split("?")[0];
-    const disruption = path === disruptionPath || path.startsWith(disruptionPath + "/");
+    const disruption = path === disruptionPath;
     if (disruption && origin) return send(403, { error: "origin" });
     if (req.method === "OPTIONS")
       return send(204, undefined, { "access-control-allow-methods": "GET, POST, DELETE", "access-control-allow-headers": "content-type", "access-control-max-age": "86400" });
@@ -34,8 +34,8 @@ export function pushApi(bot: { web: Web }, o: ApiOpts, after: () => void = () =>
     if (req.method !== "POST" && req.method !== "DELETE") return send(405, { error: "method" });
     // No Origin: not a browser's page. A web push subscription still needs the map's own (below, once parsed).
     if (origin ? !allowed : req.method === "DELETE" && !disruption && !/^\/alerts\/[^/]+$/.test(path)) return send(403, { error: "origin" });
-    if (req.method === "POST") {
-      const ip = String(req.headers["cf-connecting-ip"] ?? req.socket.remoteAddress ?? "");
+    if (req.method === "POST" || disruption) {
+      const ip = req.method + ":" + String(req.headers["cf-connecting-ip"] ?? req.socket.remoteAddress ?? "");
       const now = Date.now(), recent = (posts.get(ip) ?? []).filter(t => now - t < rateMs);
       if (recent.length >= rate) return send(429, { error: "rate" });
       posts.set(ip, [...recent, now]);
@@ -53,7 +53,7 @@ export function pushApi(bot: { web: Web }, o: ApiOpts, after: () => void = () =>
       try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : null; } catch { return send(400, { error: "json" }); }
       if (!origin && req.method === "POST" && (body as { apns?: unknown } | null)?.apns === undefined) return send(403, { error: "origin" });
       if (!o.key && req.method === "POST" && (body as { sub?: unknown } | null)?.sub !== undefined) return send(503, { error: "push_disabled" });
-      bot.web({ method: req.method!, path, body }).then(r => { send(r.status, r.body); after(); },
+      bot.web({ method: req.method!, path, body, ...(disruption && { authorization: req.headers.authorization }) }).then(r => { send(r.status, r.body); after(); },
         e => { console.error("web:", (e as Error).message); send(500, { error: "server" }); });
     });
   };
