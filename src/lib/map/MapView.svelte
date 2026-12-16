@@ -1681,6 +1681,6 @@
     background: var(--warn-bg); box-shadow: var(--shadow); font-size: 13px; text-align: center; }
   /* Leave room for the map tools on short phones and the stop sheet below. */
   @media (max-width: 440px) {
-    .map-error { top: max(32%, calc(240px + env(safe-area-inset-top))); font-size: clamp(12px, 3.75vw, 13px); padding-inline: 8px; }
+    .map-error { top: max(32%, calc(240px + env(safe-area-inset-top))); font-size: clamp(12px, 3.75vw, 13px); padding-inline: 6px; }
   }
 </style>
