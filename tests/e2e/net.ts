@@ -82,9 +82,10 @@ export const test = base.extend<{ net: Net }>({
       missing,
       async replay(name) {
         file = join(dir, `${name}.json`);
-        if (RECORD) return;
-        if (!existsSync(file)) throw new Error(`no recording ${file}: run npm run e2e:record`);
-        rec = JSON.parse(readFileSync(file, "utf8")) as Recording;
+        if (!RECORD) {
+          if (!existsSync(file)) throw new Error(`no recording ${file}: run npm run e2e:record`);
+          rec = JSON.parse(readFileSync(file, "utf8")) as Recording;
+        }
         await page.clock.install({ time: rec.recordedAt });
       },
       answer(match, body, status = 200) {
