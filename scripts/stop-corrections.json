@@ -1,4 +1,10 @@
 {
+ "61606": {
+  "lat": 37.996578,
+  "lon": 23.7429549,
+  "basis": "gps+reports",
+  "note": "ΠΑΡΚΟ ΕΥΕΛΠΙΔΩΝ: 66 m; OSM platform 3229420295 (ref 061606), 140 GPS halt 2 m away; reviewed 2026-12-15"
+ },
  "110003": {
   "lat": 37.908973,
   "lon": 23.745003,
@@ -358,6 +364,18 @@
   "lon": 23.719932,
   "basis": "gps",
   "note": "ΙΑΣΟΝΟΣ: 28 m, 0 reports, proposed 2026-11-03"
+ },
+ "340047": {
+  "lat": 37.939506,
+  "lon": 23.7163581,
+  "basis": "gps+reports",
+  "note": "ΣΧΟΛΕΙΟ: 27 m; OSM platform 3316702668 (ref 340047), routes 136/137, GPS halt 5 m away; reviewed 2026-12-15"
+ },
+ "340048": {
+  "lat": 37.9414825,
+  "lon": 23.7167872,
+  "basis": "gps+reports",
+  "note": "ΠΑΛ. ΤΕΡΜΑ: 48 m; OSM platform 3316699688 (ref 340048), routes 136/137, GPS halt 20 m away; reviewed 2026-12-15"
  },
  "340049": {
   "lat": 37.942922,
