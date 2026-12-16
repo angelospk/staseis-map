@@ -16,7 +16,7 @@ const JWT_MS = 50 * 60_000;     // Apple refuses a token older than an hour, and
 const TIMEOUT_MS = 15_000;
 
 // One push: to a device token (an alert) or to a Live Activity's push token.
-export interface ApnsPush { token: string; env: ApnsEnv; type: "alert" | "liveactivity"; priority: 5 | 10; payload: unknown }
+export interface ApnsPush { token: string; env: ApnsEnv; type: "alert" | "liveactivity"; priority: 5 | 10; expires?: number; payload: unknown }
 // The HTTP status (0: no answer) and Apple's reason ("BadDeviceToken", "Unregistered", …).
 export interface ApnsResult { status: number; reason?: string }
 export type ApnsSend = (p: ApnsPush) => Promise<ApnsResult>;
@@ -48,6 +48,7 @@ export function apnsRequest(p: ApnsPush, jwt: string): { headers: Record<string,
     headers: {
       ":method": "POST", ":path": `/3/device/${p.token}`,
       authorization: `bearer ${jwt}`, "apns-push-type": p.type, "apns-priority": String(p.priority),
+      ...(p.expires !== undefined && { "apns-expiration": String(p.expires) }),
       "apns-topic": p.type === "liveactivity" ? APNS_LA_TOPIC : APNS_TOPIC, "content-type": "application/json",
     },
     body: JSON.stringify(p.payload),

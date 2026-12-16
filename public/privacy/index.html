@@ -53,7 +53,9 @@
     <li>Η ακριβής θέση σου <strong>δεν φεύγει από το κινητό</strong>. Η εφαρμογή τη χρησιμοποιεί για τις κοντινές
       στάσεις, την απόσταση ως τη στάση σου και τις ειδοποιήσεις. Δεν τη στέλνει σε κανέναν διακομιστή. Οι εξαιρέσεις είναι η «Διαδρομή»
       και η αναζήτηση στο web (παρακάτω), και τότε μόνο στρογγυλεμένη.</li>
-    <li>Τα αγαπημένα, τα μέρη (π.χ. «Σπίτι», «Δουλειά») και οι ειδοποιήσεις σου μένουν μόνο στο κινητό (εξαίρεση: οι ειδοποιήσεις στο iPhone, παρακάτω). Στο Android η εφαρμογή δεν τα βάζει στο αντίγραφο ασφαλείας
+    <li>Τα μέρη και τα αγαπημένα σου αποθηκεύονται στο κινητό. Στο iPhone, αν ενεργοποιήσεις τις
+      ανακοινώσεις του ΟΑΣΑ, στέλνουμε και τους κωδικούς των αγαπημένων γραμμών στον διακομιστή ειδοποιήσεων.
+      Δες παρακάτω τι χρειάζεται κάθε είδος ειδοποίησης. Στο Android η εφαρμογή δεν τα βάζει στο αντίγραφο ασφαλείας
       του Google.</li>
   </ul>
 
@@ -89,6 +91,14 @@
       Apple), η στάση, οι γραμμές και οι ώρες της ειδοποίησης πηγαίνουν στο <code>push.staseis.gr</code>, που
       παρακολουθεί το λεωφορείο και στέλνει την ειδοποίηση μέσω της Apple. Σβήνονται όταν τελειώσει η ειδοποίηση ή
       όταν τη σβήσεις.</li>
+    <li><strong>Αλλαγές στις αγαπημένες γραμμές στο iPhone</strong>: αν ενεργοποιήσεις τη ρύθμιση, στέλνουμε
+      στο <code>push.staseis.gr</code> το αναγνωριστικό push της Apple, τους κωδικούς των αγαπημένων γραμμών
+      λεωφορείου και τρόλεϊ στην Αθήνα, τη γλώσσα και έναν τυχαίο κωδικό συνδρομής. Κρατάμε επίσης ποιες
+      ανακοινώσεις στάλθηκαν και πότε, για να μην επαναλαμβάνονται. Η συνδρομή σβήνεται όταν συνδεθεί ξανά
+      η εφαρμογή μετά την απενεργοποίηση ή τη «Διαγραφή όλων των δεδομένων». Χωρίς ανανέωση η συνδρομή
+      λήγει σε 30 ημέρες και σβήνεται στον επόμενο επιτυχή καθαρισμό. Μέχρι να επιβεβαιωθεί η διαγραφή, η εφαρμογή κρατά τον κωδικό για νέα προσπάθεια.
+      Ο διακομιστής κρατά μόνο το αποτύπωμα του κωδικού για έως 26 λεπτά μετά τη διαγραφή, ώστε μια
+      καθυστερημένη εγγραφή να μην ενεργοποιήσει ξανά τις ειδοποιήσεις.</li>
   </ul>
 
   <h2>«Λάθος θέση στάσης;»</h2>
@@ -220,7 +230,8 @@
       <li>Your exact location <strong>stays on your phone</strong>. It is used for nearby stops, the distance to
         your stop and alerts, and is never sent to any server. The exceptions are the trip planner
         and website search (below), and then only rounded.</li>
-      <li>Favourites, places (e.g. "Home", "Work") and alerts are stored only on your phone (except alerts on iPhone, below). On Android the app does not put them in your Google cloud
+      <li>Your favourites and places are stored on your phone. On iPhone, if you enable OASA notices,
+        the app also sends your favourite line IDs to the push server. See below for what each type of alert needs. On Android the app does not put them in your Google cloud
         backup.</li>
     </ul>
 
@@ -252,6 +263,14 @@
       <li><strong>Alerts on iPhone</strong>: on iPhone, the device's push token (Apple's device token) and the alert's
         stop, lines and times go to <code>push.staseis.gr</code>, which watches the bus and sends the alert through
         Apple. They are deleted when the alert ends or you delete it.</li>
+      <li><strong>Favourite line disruptions on iPhone</strong>: if you turn on this setting,
+        <code>push.staseis.gr</code> receives the Apple push token, the IDs of your starred Athens bus
+        and trolley lines, your language and a random subscription key. We keep a record of which notices
+        were sent and when to avoid repeats. We delete the subscription when the app reconnects after
+        you turn it off or use “Delete all data”. Subscriptions expire 30 days after the last renewal and
+        are removed during the next successful cleanup. The app keeps the key to
+        retry until deletion is confirmed. The server keeps only a hash of the key for up to 26 minutes after
+        deletion so a delayed registration cannot turn notifications back on.</li>
       <li><strong>"Wrong stop position?"</strong> (app and website), only if you send it: the map point where you
         placed the pin (not your location), the stop, a random code and the app and OS version (on the website,
         the browser and window size). The random 12-character code is created the first time you send a report.

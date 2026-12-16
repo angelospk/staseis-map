@@ -1182,7 +1182,7 @@ const owns = (a: SavedAlert, owner: number | string) =>
   typeof owner === "number" ? a.chat === owner : a.push ? a.push.endpoint === owner : !!a.apns && `apns:${a.apns.token}` === owner;
 
 // The iPhone app's device as the bot keeps it: hex tokens of a sane length, a known APNs host, a known language.
-function apnsTarget(x: unknown): ApnsTarget | null {
+export function apnsTarget(x: unknown): ApnsTarget | null {
   const t = x as Record<string, unknown> | null;
   if (!t || typeof t !== "object") return null;
   if (typeof t.token !== "string" || !/^[0-9a-fA-F]{64,256}$/.test(t.token) || (t.env !== "prod" && t.env !== "sandbox")) return null;
