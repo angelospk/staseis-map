@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Bot, windowEnd, type BotDeps, type BotState, type Fetched, type PushSub } from "../bot/bot";
-import { encodeAlert } from "../src/lib/tglink";
+import { encodeAlert, tgStart } from "../src/lib/tglink";
 import { walkUrl } from "../src/lib/maps";
 import type { TripIndex } from "../src/lib/trip";
 
@@ -225,6 +225,21 @@ describe("Bot web push", () => {
   const sub = (endpoint = "https://web.push.apple.com/QAbc-_1"): PushSub =>
     ({ endpoint, keys: { p256dh: "B" + "A".repeat(86), auth: "A".repeat(22) } });
   const post = (t: ReturnType<typeof setup>, body: unknown) => t.bot.web({ method: "POST", path: "/alerts", body });
+
+  it("uses the post-closure boarding position for push and Telegram, never an old link", async () => {
+    const trips = { ...ix, v: ix.v + "-closed-400507", l: { "622": { A: [0, 2, 3, 4, 5] } } };
+    const t = setup({ trips, staticVer: trips.v });
+    const lines = [{ line: "622", variants: [{ id: "A", i: 3 }] }];
+    expect((await post(t, { p: payload, sub: sub() })).status).toBe(409);   // old i=4 now points to ΣΤΑΣΗ 5
+    await t.bot.handle([msg(`/start ${payload}`)]);
+    expect(t.saved()?.alerts ?? []).toEqual([]);
+    expect((await post(t, { p: encodeAlert(trips, 3, lines), sub: sub() })).status).toBe(201);
+    await t.bot.handle([msg(`/start ${tgStart("athens", trips, 3, lines)}`)]);
+    expect(t.saved()?.alerts).toMatchObject([
+      { push: sub(), ver: trips.v, label: "ΣΤΑΣΗ 4" },
+      { chat: 1, ver: trips.v, label: "ΣΤΑΣΗ 4" },
+    ]);
+  });
 
   it("starts an alert for a push subscription and pushes each hit, not to Telegram", async () => {
     const t = setup();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeAlert, encodeAlert, MAX_PAYLOAD } from "../src/lib/tglink";
+import { decodeAlert, encodeAlert, MAX_PAYLOAD, tgStart } from "../src/lib/tglink";
 import type { TripIndex } from "../src/lib/trip";
 
 const ix: TripIndex = {
@@ -80,5 +80,46 @@ describe("recurring alerts in the link", () => {
       expect(encodeAlert(ix, 2, lines, r)).toBeNull();
     const p = encodeAlert(ix, 2, lines, rep)!;
     expect(decodeAlert(ix, p.slice(0, 5) + "00" + p.slice(7)).ok).toBe(false);   // no days
+  });
+});
+
+describe("suspended stops (#100)", () => {
+  // 130 sorts at index 35 in the Athens snapshot, variant 5205 at index 0.
+  const lines = [pick("130", "5205", 11)];
+  const plain: TripIndex = { ...ix, v: "2026-11-18", l: {
+    ...Object.fromEntries(Array.from({ length: 35 }, (_, k) => [String(k).padStart(3, "0"), { A: [0] }])),
+    "130": { "5205": Array.from({ length: 13 }, (_, i) => i) },
+  } };
+  const closed = { ...plain, v: plain.v + "-closed-400507" };
+
+  it("preserves plain links and binds each stop index to its exact version", () => {
+    const old = "11xt30z00b";
+    expect(encodeAlert(plain, 3, lines)).toBe(old);
+    expect(decodeAlert(plain, old)).toEqual({ ok: true, n: 3, lines });
+    const p = encodeAlert(closed, 3, lines)!;
+    expect(p).toBe("11xt-NDAwNTA3_30z00b");
+    expect(tgStart("athens", closed, 3, lines)).toBe(p);
+    expect(decodeAlert(closed, p)).toEqual({ ok: true, n: 3, lines });
+    expect(decodeAlert(closed, old)).toEqual({ ok: false, why: "old" });
+    for (const v of [plain.v, closed.v + "0", closed.v + ",400508", "2026-11-19-closed-400507"])
+      expect(decodeAlert({ ...closed, v }, p)).toEqual({ ok: false, why: "old" });
+  });
+
+  it("budgets the city, recurrence and all escaped IDs before fitting whole entries", () => {
+    const multi = { ...ix, v: closed.v + ",A%2FB" };
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: "10", i }));
+    const rep = { days: 31, start: 450, len: 60 };
+    const start = tgStart("patras", multi, 3, [{ line: "Α1", variants: many }], rep)!;
+    expect(start).toMatch(/^pat_[a-zA-Z0-9_-]+$/);
+    expect(start.length).toBeLessThanOrEqual(MAX_PAYLOAD);
+    expect(start.length + 5).toBeGreaterThan(MAX_PAYLOAD);
+    const d = decodeAlert(multi, start.slice(4));
+    expect(d).toEqual({ ok: true, n: 3, rep, lines: [{ line: "Α1", variants: many.slice(0, 6) }] });
+    expect(decodeAlert(closed, start.slice(4))).toEqual({ ok: false, why: "old" });
+  });
+
+  it("never drops or shortens the version to force a fit", () => {
+    for (const v of [closed.v + "0".repeat(64), "2026-11-18-closed-", "2026-11-18-other", "2026-02-31"])
+      expect(encodeAlert({ ...plain, v }, 3, lines)).toBeNull();
   });
 });
