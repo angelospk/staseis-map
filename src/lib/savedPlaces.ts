@@ -2,6 +2,7 @@
 import type { Place } from './geo';
 import type { CityId } from './cities';
 import { fold } from './search';
+import { numberedQuery } from './geocode';
 
 export type PlaceKind = 'home' | 'work' | 'other';
 export interface SavedPlace { kind: PlaceKind; place: Place }
@@ -21,6 +22,9 @@ export function savePlace(saved: SavedPlace[], place: Place, kind: PlaceKind): S
 }
 export function savedSuggestions(saved: SavedPlace[], query: string): Place[] {
   const q = fold(query.trim());
+  // A saved label is not structured evidence; in particular 150 must never stand in for 15.
+  if (numberedQuery(q)) return saved.filter(s => fold(s.place.label.trim()) === q)
+    .map(s => ({ ...s.place, address: "unconfirmed", hint: "Έλεγξε το αποθηκευμένο σημείο · " + placeKindLabel(s.kind) }));
   return saved.filter(s => !q || fold(`${placeKindLabel(s.kind)} ${s.place.label} ${s.place.hint ?? ''}`).includes(q))
     .map(s => ({ ...s.place, hint: [placeKindLabel(s.kind), s.place.hint].filter(Boolean).join(' · ') }));
 }

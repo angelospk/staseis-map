@@ -73,3 +73,22 @@ test("Tachyon: an accentless address opens its pin and becomes the trip destinat
   await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Διονυσίου Αρεοπαγίτου 15");
   expect(net.missing).toEqual([]);
 });
+
+test("numbered query: a street fallback needs a pin preview, not one-click routing", async ({ page, net }) => {
+  await net.replay("athens-tachyon");
+  net.answer(geocoder, { features: [tachyonAddress.features[1]] });
+  await page.addInitScript(() => localStorage.setItem("places.v1.athens", JSON.stringify([
+    { kind: "work", place: { label: "Διονυσίου Αρεοπαγίτου 98760", pts: [[37.98, 23.73]], kind: "street" } },
+  ])));
+  await page.goto("/athens/");
+  await openSearch(page);
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Διονυσιου Αρεοπαγιτου 9876");
+  const street = page.getByRole("button", { name: /Διονυσίου Αρεοπαγίτου.*Δεν επιβεβαιώθηκε ο αριθμός/ });
+  await expect(street).toBeVisible();
+  await expect(page.getByRole("button", { name: /Διαδρομή προς Διονυσίου/ })).toHaveCount(0);
+  await expect(page.getByText(/Αρεοπαγίτου 98760/)).toHaveCount(0);
+  await street.click();
+  await expect(page.getByRole("heading", { name: "Διονυσίου Αρεοπαγίτου", exact: true })).toBeVisible();
+  await expect(page.getByText(/Δεν επιβεβαιώθηκε ο αριθμός/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toBeVisible();
+});
