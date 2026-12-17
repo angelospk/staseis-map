@@ -54,7 +54,7 @@
   const wantPlaces = $derived(isOpen && (kind === "all" || kind === "places") && !chips.length);
   $effect(() => { if (wantPlaces) places.set(query); else places.stop(); });
   $effect(() => () => places.stop());
-  const saved = $derived(savedSuggestions(app.savedPlaces, query));
+  const saved = $derived(geo.q === query.trim() && geo.places[0]?.address ? [] : savedSuggestions(app.savedPlaces, query));
   const foundPlaces = $derived(wantPlaces ? [...saved, ...(geo.q === query.trim() ? geo.places : [])]
     .filter((p, i, all) => all.findIndex(x => x.pts[0]?.join() === p.pts[0]?.join()) === i) : []);
   const placesBusy = $derived(wantPlaces && geo.busy && geo.q === query.trim());
@@ -205,9 +205,11 @@
       <span class="modes"><Icon name={p.kind === "area" || p.kind === "street" ? p.kind : "pin"} /></span>
       <span class="name">{p.label}{#if p.hint}<small>{p.hint}</small>{/if}</span>
     </button>
-    <button type="button" class="go-btn" onclick={() => planTo(p)} title="Διαδρομή προς εδώ" aria-label="Διαδρομή προς {p.label}{p.hint ? `, ${p.hint}` : ''}">
-      <Icon name="directions" size={18} />
-    </button>
+    {#if !p.address || p.address === "matched"}
+      <button type="button" class="go-btn" onclick={() => planTo(p)} title="Διαδρομή προς εδώ" aria-label="Διαδρομή προς {p.label}{p.hint ? `, ${p.hint}` : ''}">
+        <Icon name="directions" size={18} />
+      </button>
+    {/if}
   </li>
 {/snippet}
 

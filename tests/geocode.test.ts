@@ -65,3 +65,49 @@ describe("geocode", () => {
   });
 
 });
+
+describe("numbered addresses", () => {
+  const house = (road: string, number: string, lon = 23.74, city = "Αθήνα") => ({
+    geometry: { type: "Point", coordinates: [lon, 37.98] },
+    properties: { type: "house", street: road, housenumber: number, city },
+  });
+  it("uses the house point even when the street or a different number ranks first", async () => {
+    stubFetch(() => [street("Σκουφά"), house("Σκουφά", "110"), house("Σκουφά", "10", 23.741)]);
+    const found = await geocode("ΣΚΟΥΦΑ 10");
+    expect(found).toMatchObject([{ address: "matched", label: "Σκουφά 10", pts: [[37.98, 23.741]] }]);
+  });
+  it("does not mistake the right number on another street or in another district for a match", async () => {
+    stubFetch(() => [house("Ακαδημίας", "19"), house("Σκουφά", "19", 23.74, "Πειραιάς"), street("Σκουφά 19")]);
+    const found = await geocode("Σκουφά 19, Αθήνα");
+    expect(found).toHaveLength(3);
+    expect(found.every(p => p.address === "unconfirmed" && p.hint?.startsWith("Δεν επιβεβαιώθηκε"))).toBe(true);
+  });
+  it("distinguishes a suffix, a range, and a bare number", async () => {
+    stubFetch(() => [house("Σταδίου", "30"), house("Σταδίου", "30Α"), house("Σταδίου", "30-32")]);
+    expect((await geocode("Σταδίου 30 Α")).map(p => p.label)).toEqual(["Σταδίου 30Α"]);
+    expect((await geocode("Σταδίου 30 – 32")).map(p => p.label)).toEqual(["Σταδίου 30-32"]);
+  });
+  it("keeps conflicting pins with identical labels visible instead of picking one", async () => {
+    stubFetch(() => [house("Ριζάρη", "2"), house("Ριζάρη", "2", 23.746), house("Ριζάρη", "2")]);
+    const found = await geocode("Ριζάρη 2");
+    expect(found.map(p => p.address)).toEqual(["ambiguous", "ambiguous"]);
+  });
+  it("does not promote a provider estimate, a name without address fields, or a Latin near-match to a direct route", async () => {
+    const actual = house("Ερμού", "15");
+    stubFetch(() => [
+      { ...actual, properties: { ...actual.properties, interpolated: true } },
+      { ...actual, properties: { type: "house", name: "Ερμού 15" } },
+    ]);
+    for (const q of ["Ερμού 15", "Ermou 15", "Ερμού 15 Αθήνα", "Ερμού 15, Αθήνα, Ελλάδα"]) {
+      const results = await geocode(q);
+      expect(results.length).toBeGreaterThan(0);
+      expect(results.every(p => p.address === "unconfirmed"), q).toBe(true);
+    }
+  });
+  it("does not guess between 15, 150, 15Α and 15-17; ordinary street searches stay ordinary", async () => {
+    stubFetch(() => [street("Εγνατία"), ...["150", "15Α", "15-17", "15"].map(n => house("Εγνατία", n))]);
+    expect((await geocode("ΕΓΝΑΤΙΑ 15")).map(p => p.label)).toEqual(["Εγνατία 15"]);
+    expect((await geocode("Εγνατία 9876")).every(p => p.address === "unconfirmed")).toBe(true);
+    expect((await geocode("Εγνατία")).every(p => p.address == null)).toBe(true);
+  });
+});

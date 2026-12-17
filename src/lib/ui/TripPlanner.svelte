@@ -119,6 +119,10 @@
   const named = (p: Place): Place => ({ ...p, label: titleCase(p.label) });
 
   function choose(f: Field, o: Opt) {
+    if (o.place?.address === "unconfirmed" || o.place?.address === "ambiguous") {
+      const warning = o.place.address === "unconfirmed" ? "Δεν επιβεβαιώθηκε ο αριθμός." : "Βρέθηκαν διαφορετικά σημεία.";
+      if (!window.confirm(warning + " Να χρησιμοποιηθεί το σημείο «" + o.place.label + "»;")) return;
+    }
     stopSearch();
     openField = null;
     if (o.me) return locate(f);

@@ -21,6 +21,8 @@ export interface TripIndex {
 export interface Place {
   label: string;
   hint?: string;
+  // A matching OSM label is not a verified entrance. Fallbacks and ambiguous pins need a choice.
+  address?: "matched" | "ambiguous" | "unconfirmed";
   pts: Pt[];
   lines: string[];
   kind?: "stop" | "area" | "street" | "poi" | "me" | "metro" | "metro-any";

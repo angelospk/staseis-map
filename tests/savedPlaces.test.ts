@@ -21,4 +21,9 @@ describe('saved addresses', () => {
     expect(savedSuggestions(saved, 'σπιτι').map(p => p.label)).toEqual(['Ερμού 5']);
     expect(savedSuggestions(saved, 'σταδιου').map(p => p.label)).toEqual(['Σταδίου 7']);
   });
+  it('does not silently route to a saved prefix or trust a saved label as a numbered match', () => {
+    const saved = savePlace([], place('Σταδίου 150'), 'home');
+    expect(savedSuggestions(saved, 'Σταδίου 15')).toEqual([]);
+    expect(savedSuggestions(saved, 'σταδιου 150')[0]?.address).toBe('unconfirmed');
+  });
 });
