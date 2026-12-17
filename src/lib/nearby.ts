@@ -61,6 +61,18 @@ export function nearbyGroups(ix: TripIndex, at: [number, number], o: { radiusM?:
   return out;
 }
 
+// Use groups to limit the search area, not as boarding points. Each selectable row must describe
+// the very same GTFS stop that it opens, even when both directions share a name and a line.
+export function nearbyPlatforms(ix: TripIndex, at: [number, number], groups: NearGroup[]) {
+  const stops = new Map<string, { id: string; name: string; m: number; lines: string[] }>();
+  for (const g of groups) for (const k of g.idx) {
+    const [name, lat, lon, id] = ix.s[k];
+    if (!id || stops.has(id)) continue;
+    stops.set(id, { id, name, m: Math.round(between(at, [lat, lon])), lines: linesOf(ix, [k]) });
+  }
+  return [...stops.values()].sort((a, b) => a.m - b.m);
+}
+
 // The lines of the first n groups, once each: what the map shows when «Κοντά σου» opens.
 export function focusLines(groups: NearGroup[], n = 3): string[] {
   return [...new Set(groups.slice(0, n).flatMap(g => g.lines))];

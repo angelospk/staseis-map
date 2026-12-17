@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { nearbyGroups, focusLines, onOpen, elsewhere, distText, loadAccents, titleCase, walkMin, foldRows, rowNote } from "../src/lib/nearby";
+import { nearbyGroups, nearbyPlatforms, focusLines, onOpen, elsewhere, distText, loadAccents, titleCase, walkMin, foldRows, rowNote } from "../src/lib/nearby";
 import type { TripIndex } from "../src/lib/trip";
 
 // 0 and 1: one stop on both sides of a street (~44 m apart), 2: the same name 1.1 km away,
@@ -59,6 +59,15 @@ describe("nearbyGroups", () => {
   it("is empty far from every stop", () => {
     expect(nearbyGroups(ix, [40.6, 22.9])).toEqual([]);
   });
+});
+
+it("keeps the geographic group budget but orders and labels each boarding point separately", () => {
+  const groups = nearbyGroups(ix, at, { max: 2 });
+  expect(nearbyPlatforms(ix, at, groups)).toEqual([
+    { id: "100", name: "Άγιος Νικόλαος", m: 0, lines: ["10", "040"] },
+    { id: "103", name: "Πλατεία", m: 14, lines: ["10", "040"] },
+    { id: "101", name: "ΑΓΙΟΣ ΝΙΚΟΛΑΟΣ", m: 44, lines: ["040"] },
+  ]);
 });
 
 describe("focusLines", () => {

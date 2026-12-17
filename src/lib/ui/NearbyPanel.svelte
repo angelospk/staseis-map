@@ -5,12 +5,14 @@
   import { untrack } from "svelte";
   import { fetchV2Stop } from "../api";
   import { busVehicleCard } from "../legacy";
-  import { distText, elsewhere, foldRows, rowNote, titleCase, walkMin, type NearGroup } from "../nearby";
+  import { distText, elsewhere, foldRows, rowNote, titleCase, walkMin, nearbyPlatforms } from "../nearby";
   import { toward } from "../stops";
   import { stopRows, type StopRow, type V2Arrival } from "../v2";
   import type { AppState } from "../state.svelte";
   import CardSheet, { whenText } from "./CardSheet.svelte";
   import Icon from "./Icon.svelte";
+  import Toward from "./Toward.svelte";
+  import { towardsOfId } from "../towards";
   import Eta from "./Eta.svelte";
   import { CITIES, findCities, MAIN_CITIES, nearestCity, type CityId } from "../cities";
   import { busId, isBusId } from "../busNs";
@@ -42,6 +44,7 @@
   const fixCity = $derived(app.myPos ? nearestCity([app.myPos[1], app.myPos[0]]) : null);
   const away = $derived(elsewhere({ fixCity, cityId: app.cityId, hasPos: !!app.myPos, locked: app.cityLocked }));
 
+  const stops = $derived(app.stopIx && app.myPos ? nearbyPlatforms(app.stopIx, app.myPos, app.nearGroups) : []);
   const ids = $derived(app.nearGroups.flatMap(g => g.ids));
   const idKey = $derived(ids.join("|"));
 
@@ -75,26 +78,20 @@
 
   // One stop at a time shows all its lines («Όλες ▾»); the others show their next ROWS buses.
   let openKey = $state<string | null>(null);
-  const keyOf = (g: NearGroup) => g.ids.join("|");
 
-  // A group's buses (both sides of the street together), soonest first; null before any answer.
-  // quiet: its lines with no bus on the way now. Memoized per tick instead of recomputing twice per render.
-  const boardsByGroup = $derived.by(() => {
+  // Keep arrivals and quiet lines separate per platform; a missing answer never borrows the other side.
+  const entries = $derived.by(() => {
     const nowS = app.serverTick / 1000;
-    const m = new Map<NearGroup, { rows: StopRow[]; quiet: string[] } | null>();
-    for (const g of app.nearGroups) {
-      const got = g.ids.filter(id => boards[id]);
-      if (!got.length) { m.set(g, null); continue; }
-      const rows = stopRows(got.flatMap(id => boards[id]), nowS);
+    return stops.map(stop => {
+      const arrivals = boards[stop.id];
+      if (!arrivals) return { stop, board: null };
+      const rows = stopRows(arrivals, nowS);
       const moving = new Set(rows.map(r => native(r.line)));
-      m.set(g, { rows, quiet: g.lines.filter(l => !moving.has(l)) });
-    }
-    return m;
+      return { stop, board: { rows, quiet: stop.lines.filter(l => !moving.has(l)) } };
+    });
   });
-  const boardOf = (g: NearGroup) => boardsByGroup.get(g) ?? null;
 
-  // The first arrival time on screen (etaPing.ts): a row in a shown group.
-  $effect(() => { if (app.nearShown && app.nearGroups.some(g => (boardsByGroup.get(g)?.rows.length ?? 0) > 0)) firstEta("near"); });
+  $effect(() => { if (app.nearShown && entries.some(e => e.board?.rows.length)) firstEta("near"); });
 
   function badge(line: string) {
     const c = app.lineColor(isBusId(line) ? native(line) : line);
@@ -172,23 +169,24 @@
       {@render cities()}
     {:else if !app.stopIx}
       <p class="muted">Φορτώνω τις στάσεις…</p>
-    {:else if !app.nearGroups.length}
+    {:else if !stops.length}
       <p class="muted">Καμία στάση σε 1 χλμ.</p>
     {:else}
-      {#each app.nearGroups as g (keyOf(g))}
-        {@const b = boardOf(g)}
-        {@const open = openKey === keyOf(g)}
-        {@const f = b ? foldRows(b.rows, b.quiet, ROWS, open) : { shown: [], rest: g.lines, more: true }}
+      {#each entries as { stop, board: b } (stop.id)}
+        {@const open = openKey === stop.id}
+        {@const f = b ? foldRows(b.rows, b.quiet, ROWS, open) : { shown: [], rest: stop.lines, more: true }}
         {@const shown = f.shown}
         {@const rest = f.rest}
-        {@const name = titleCase(g.name)}
+        {@const name = titleCase(stop.name)}
         <section class="stop" aria-label="Στάση {name}">
           <div class="shead">
             <div class="who">
-              <button type="button" class="name" onclick={() => app.push({ kind: "stop", id: busId(g.ids[0]), title: name })}>{name}<span class="go" aria-hidden="true">›</span></button>
-              <div class="meta">στάση λεωφορείων · {distText(g.m)}</div>
+              <button type="button" class="name" onclick={() => app.push({ kind: "stop", id: busId(stop.id), title: name })}>
+                <span>{name}<Toward dir={towardsOfId(app.stopIx, busId(stop.id))} sep /></span><span class="go" aria-hidden="true">›</span>
+              </button>
+              <div class="meta">στάση λεωφορείων · {distText(stop.m)}</div>
             </div>
-            <span class="walk" title="Περίπου {walkMin(g.m)}′ με τα πόδια"><Icon name="walk" size={15} /><span class="sr">Με τα πόδια περίπου</span>{walkMin(g.m)}′</span>
+            <span class="walk" title="Περίπου {walkMin(stop.m)}′ με τα πόδια"><Icon name="walk" size={15} /><span class="sr">Με τα πόδια περίπου</span>{walkMin(stop.m)}′</span>
           </div>
           {#if !b}
             <div class="loading" role="status" aria-label="Φόρτωση"><div class="skel"><i></i><span><i></i><i></i></span><i></i></div><div class="skel"><i></i><span><i></i><i></i></span><i></i></div></div>
@@ -208,14 +206,14 @@
             <p class="quiet">Χωρίς λεωφορείο κοντά τώρα: {b.quiet.join(", ")}</p>
           {/if}
           {#if f.more}
-            <button type="button" class="more" aria-expanded={open} onclick={() => (openKey = open ? null : keyOf(g))}>
+            <button type="button" class="more" aria-expanded={open} onclick={() => (openKey = open ? null : stop.id)}>
               <span class="chips">
                 {#if !open}
                   {#each rest.slice(0, 3) as l (l)}<span class="chip">{l}</span>{/each}
                   {#if rest.length > 3}<span class="chip">+{rest.length - 3}</span>{/if}
                 {/if}
               </span>
-              <span class="lbl">{open ? "Λιγότερα" : `Όλες (${g.lines.length})`}</span>
+              <span class="lbl">{open ? "Λιγότερα" : `Όλες (${stop.lines.length})`}</span>
               <span class="chev" class:up={open}><Icon name="chevron" size={14} /></span>
             </button>
           {/if}

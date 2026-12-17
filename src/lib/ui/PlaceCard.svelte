@@ -3,10 +3,12 @@
   // button as the default action and the nearest bus stops underneath.
   import { placeKey, placeKindLabel, type PlaceKind } from "../savedPlaces";
   import { busId } from "../busNs";
-  import { nearbyGroups, titleCase } from "../nearby";
+  import { nearbyGroups, nearbyPlatforms, titleCase } from "../nearby";
   import type { AppState } from "../state.svelte";
   import CardSheet from "./CardSheet.svelte";
   import Icon from "./Icon.svelte";
+  import Toward from "./Toward.svelte";
+  import { towardsOfId } from "../towards";
 
   let { app }: { app: AppState } = $props();
 
@@ -15,8 +17,8 @@
   const saved = $derived(place && app.savedPlaces.find(s => placeKey(s.place) === placeKey(place)));
   function save(kind: PlaceKind) { if (place) app.savePlace(place, kind); saving = false; }
   const key = $derived(place ? `place:${place.label}:${place.pts[0]?.join(",") ?? ""}` : "");
-  const groups = $derived(place && app.stopIx && place.pts.length
-    ? nearbyGroups(app.stopIx, place.pts[0], { radiusM: 600, max: 6 })
+  const stops = $derived(place && app.stopIx && place.pts.length
+    ? nearbyPlatforms(app.stopIx, place.pts[0], nearbyGroups(app.stopIx, place.pts[0], { radiusM: 600, max: 6 }))
     : []);
 
   function go(end: "to" | "from") {
@@ -68,17 +70,18 @@
       <h3>Στάσεις κοντά</h3>
       {#if !app.stopIx}
         <p class="muted">Φόρτωση στάσεων…</p>
-      {:else if !groups.length}
+      {:else if !stops.length}
         <p class="muted">Δεν βρέθηκαν στάσεις σε 600 μ.</p>
       {:else}
         <ul>
-          {#each groups as g (g.ids[0])}
+          {#each stops as stop (stop.id)}
             <li>
-              <button type="button" class="stop" onclick={() => openStop(g.ids[0], g.name)}>
+              <button type="button" class="stop" onclick={() => openStop(stop.id, stop.name)}>
                 <span class="ic"><Icon name="bus" size={16} /></span>
                 <span class="info">
-                  <span class="sname">{titleCase(g.name)}</span>
-                  <small>{g.m} μ.{g.lines.length ? ` · ${g.lines.slice(0, 6).join(" · ")}${g.lines.length > 6 ? " …" : ""}` : ""}</small>
+                  <span class="sname">{titleCase(stop.name)}</span>
+                  <Toward dir={towardsOfId(app.stopIx, busId(stop.id))} />
+                  <small>{stop.m} μ.{stop.lines.length ? ` · ${stop.lines.slice(0, 6).join(" · ")}${stop.lines.length > 6 ? " …" : ""}` : ""}</small>
                 </span>
                 <span class="chev" aria-hidden="true">›</span>
               </button>
