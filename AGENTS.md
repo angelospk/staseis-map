@@ -53,6 +53,12 @@ why.
    `imertz` (Yiannis, contributor).
 7. Scheduled jobs and new threads put the issue number in their brief.
 
+## Deploy windows
+
+Restart the bot (`oasa-bus-bot`) around 03:00 Athens time (Europe/Athens), when traffic is lowest.
+Do not deploy a bot change in the daytime. Web static deploys need no window. Fix an outage or a
+security problem immediately, whatever the time.
+
 ## Releases («Τι νέο»)
 
 The ⓘ sheet shows the web's GitHub Releases as «Τι νέο». After a push that users will notice (a
