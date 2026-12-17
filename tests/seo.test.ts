@@ -1,8 +1,8 @@
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { appPage, build, fileOf, homePage, homePath, linePage, linePath, linesPage, linesPath, movedPage, robots, sitemap, slug, stopPage, stopPath, SITE, type GetJson, type LineDetail, type SeoLine, type StopEntry } from "../scripts/seo";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { appPage, build, fetchSeoJson, fileOf, homePage, homePath, linePage, linePath, linesPage, linesPath, movedPage, robots, sitemap, slug, stopPage, stopPath, SITE, type GetJson, type LineDetail, type SeoLine, type StopEntry } from "../scripts/seo";
 import type { CityId } from "../src/lib/cities";
 
 const l040: SeoLine = { id: "oasa:040", mode: "bus", label: "040", name: "ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ", color: "#153ce0", text_color: "#ffffff" };
@@ -217,6 +217,66 @@ describe("sitemap and robots", () => {
     expect(robots()).toContain("User-agent: *");
     expect(robots()).toContain(`Sitemap: ${SITE}/sitemap.xml`);
   });
+});
+
+describe("SEO API retries", () => {
+  const url = "https://example.test/v2/lines/oasa%3A17";
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("waits out two 502s without hiding the outage or losing the line", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const get = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 502 }))
+      .mockResolvedValueOnce(new Response(null, { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ line: { id: "oasa:17" } }));
+    vi.stubGlobal("fetch", get);
+    const result = fetchSeoJson(url);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(get).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(get).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toEqual({ line: { id: "oasa:17" } });
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`502 ${url}`));
+  });
+
+  it("recovers from a network error with a fresh timeout for each request", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const get = vi.fn().mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(Response.json({ lines: [] }));
+    vi.stubGlobal("fetch", get);
+    const result = fetchSeoJson(url);
+    await vi.runAllTimersAsync();
+    await expect(result).resolves.toEqual({ lines: [] });
+    expect(get.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+    expect(get.mock.calls[1][1].signal).not.toBe(get.mock.calls[0][1].signal);
+  });
+
+  it("propagates a persistent 502 after three attempts", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const get = vi.fn(async () => new Response(null, { status: 502 }));
+    vi.stubGlobal("fetch", get);
+    const failed = expect(fetchSeoJson(url)).rejects.toThrow(`502 ${url}`);
+    await vi.runAllTimersAsync();
+    await failed;
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([new Response(null, { status: 404 }), new Response("bad json"),
+    new Response(null, { status: 503, headers: { "Retry-After": "60" } })])(
+    "does not retry a permanent, malformed or deferred response (%#)", async response => {
+      const get = vi.fn(async () => response);
+      vi.stubGlobal("fetch", get);
+      await expect(fetchSeoJson(url)).rejects.toThrow();
+      expect(get).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe("build", () => {

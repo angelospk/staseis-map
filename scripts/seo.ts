@@ -424,6 +424,29 @@ export async function build(
   return { cities };
 }
 
+// Two immediate attempts can hit the same gateway outage. Retry the failed GET only,
+// keeping its worker slot. Never skip a missing Athens route to get a green build.
+export async function fetchSeoJson(url: string): Promise<unknown> {
+  const delays = [1000, 4000];
+  for (let attempt = 0; ; attempt++) {
+    let res: Response | undefined;
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      if (res.ok) return await res.json();
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`${res.status} ${url}`);
+    } catch (err) {
+      // Do not retry malformed JSON, permanent errors, or earlier than Retry-After.
+      if (attempt >= delays.length || err instanceof SyntaxError) throw err;
+      if (res && !res.ok && (![500, 502, 503, 504].includes(res.status) || res.headers.has("retry-after"))) throw err;
+      const delay = delays[attempt];
+      const cause = res?.ok ? "body read error" : res?.status ?? "network error";
+      console.warn(`seo: ${cause} ${url}; retry ${attempt + 1}/${delays.length} in ${delay}ms`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+}
+
 // Bun only: `bun scripts/seo.ts dist` after the Vite build.
 const isMain = (import.meta as ImportMeta & { main?: boolean }).main === true;
 if (isMain) {
@@ -432,18 +455,7 @@ if (isMain) {
   // Each city reads its own API: Athens the app's backend, Thessaloniki its own instance.
   const getJsonFor = (city: CityId): GetJson => {
     const base = basesFor(city, process.env).api;
-    return async path => {
-      const url = `${base}/v2/${path}`;
-      for (let attempt = 0; ; attempt++) {
-        try {
-          const res = await fetch(url);
-          if (!res.ok) throw new Error(`${res.status} ${url}`);
-          return await res.json();
-        } catch (err) {
-          if (attempt >= 1) throw err;
-        }
-      }
-    };
+    return path => fetchSeoJson(`${base}/v2/${path}`);
   };
   const legacy = process.env.SEO_LEGACY !== "0";
   // The stats pages (web#48) read the stats branch of staseis-rt on GitHub.
