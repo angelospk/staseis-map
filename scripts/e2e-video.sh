@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Films the end-to-end scenarios (tests/e2e) for a person to watch: one MP4 per test in e2e-video/.
-# `npm run e2e:video` (all) or `npm run e2e:video -- -g "Πιθανό"` (the tests whose title matches).
-# Expects a fresh build (npm run e2e:video builds first).
+# `bun run e2e:video` (all) or `npm run e2e:video -- -g "Πιθανό"` (the tests whose title matches).
+# Expects a fresh build (bun run e2e:video builds first).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 rm -rf test-results e2e-video
-E2E_VIDEO=1 npx playwright test --workers=1 "$@"
+E2E_VIDEO=1 bunx playwright test --workers=1 "$@"
 status=$?
 mkdir -p e2e-video
 for webm in test-results/*/video.webm; do
