@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planRetry, planFC, planSteps, planStops, planSummary, planUrl, hasRail, otherRoutes, rideKind, walkText,
+import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planRetry, planFC, planKey, planSteps, planStops, planSummary, planUrl, hasRail, otherRoutes, rideKind, walkText,
   type Itinerary, type PlanResponse } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
@@ -49,6 +49,11 @@ describe("planUrl", () => {
   it("gives every point of one cell the same URL", () => {
     expect(planUrl("https://x.dev", [37.97501, 23.73251], [38.0731, 23.8101]))
       .toBe(planUrl("https://x.dev", [37.97749, 23.73499], [38.0749, 23.8124]));
+  });
+  it("planKey matches the snapped ends and separates neighbouring cells", () => {
+    expect(planKey([37.975512, 23.734849])).toBe("37.97625,23.73375");
+    expect(planKey([37.97501, 23.73251])).toBe(planKey([37.97749, 23.73499]));
+    expect(planKey([37.9799, 23.73])).not.toBe(planKey([37.9801, 23.73]));
   });
   it("rounds `after` down to the minute when given", () => {
     expect(planUrl("https://x.dev", [37.97625, 23.73375], [38.07375, 23.81125], 1791185399))
@@ -185,8 +190,8 @@ describe("rideKind", () => {
 describe("the chain of a row", () => {
   it("walks (in minutes) and rides in order, without a 0 m walk", () => {
     const s = planSummary(twoRides.itineraries[0], twoRides, 0);
-    // 0 m walk to Σύνταγμα left out; 95 m change walk = 200 s → 3′; 515 m to the end = 400 s → 7′.
-    expect(s.chain).toEqual([{ kind: "ride", ride: 0 }, { kind: "walk", min: 3 }, { kind: "ride", ride: 1 }, { kind: "walk", min: 7 }]);
+    // 0 m walk to Σύνταγμα left out; 95 m change walk = 200 s → 4′ (ceil, as the steps); 515 m to the end = 400 s → 7′.
+    expect(s.chain).toEqual([{ kind: "ride", ride: 0 }, { kind: "walk", min: 4 }, { kind: "ride", ride: 1 }, { kind: "walk", min: 7 }]);
     expect(s.rides.map(r => r.kind)).toEqual(["metro", "bus"]);
   });
   it("leaves out a short walk inside a stop (under 40 m)", () => {
@@ -199,14 +204,16 @@ describe("the chain of a row", () => {
 describe("planSteps", () => {
   const steps = planSteps(twoRides.itineraries[0], twoRides);
   it("lists the walks and rides to follow, with times, stops and the change", () => {
-    expect(steps.map(s => s.kind)).toEqual(["ride", "walk", "ride", "walk"]);
+    expect(steps.map(s => s.kind)).toEqual(["ride", "station", "walk", "ride", "walk"]);
     expect(steps[0]).toMatchObject({ kind: "ride", depart: "10:30", arrive: "10:46", hops: 10, min: 17, change: false,
       fromStop: "stasy:syn", toStop: "stasy:ell", fromAt: [37.97527, 23.73552], toAt: [37.8926, 23.7471] });
     expect(steps[0].kind === "ride" && steps[0].ride).toMatchObject({ label: "M2", kind: "metro", headsign: "Ελληνικό", from: "Σύνταγμα", to: "Ελληνικό" });
-    expect(steps[1]).toEqual({ kind: "walk", m: 95, min: 3, from: [37.8926, 23.7471], to: [37.8921, 23.748], toName: "Ελληνικό (λεωφ.)", first: false });
+    // The way out of Ελληνικό: 128 s of the 200 s walk above walking the 95 m; the 200 s walk is 4′ (ceil): 2′ out, 2′ street.
+    expect(steps[1]).toEqual({ kind: "station", station: "Ελληνικό", at: [37.8926, 23.7471], min: 2, exit: true });
+    expect(steps[2]).toEqual({ kind: "walk", m: 95, min: 2, from: [37.8926, 23.7471], to: [37.8921, 23.748], toName: "Ελληνικό (λεωφ.)", first: false });
     // The change: 100 s between the walk's arrival and the bus → 2′ wait.
-    expect(steps[2]).toMatchObject({ kind: "ride", change: true, wait: 2, depart: "10:51", arrive: "11:06", hops: 9, min: 15 });
-    expect(steps[3]).toMatchObject({ kind: "walk", m: 515, min: 7, toName: null });
+    expect(steps[3]).toMatchObject({ kind: "ride", change: true, wait: 2, depart: "10:51", arrive: "11:06", hops: 9, min: 15 });
+    expect(steps[4]).toMatchObject({ kind: "walk", m: 515, min: 7, toName: null });
   });
   it("marks the first walk, from the start", () => {
     const first = planSteps(plan.itineraries[0], plan)[0];

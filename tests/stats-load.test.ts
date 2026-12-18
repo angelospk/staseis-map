@@ -19,6 +19,13 @@ const fetchMock = vi.fn(async (url: string) => {
   return new Response(JSON.stringify(files[name]), { status: 200 });
 });
 
+let ls: Map<string, string>;
+const fakeStorage = {
+  getItem: (k: string) => ls.get(k) ?? null,
+  setItem: (k: string, v: string) => { ls.set(k, v); },
+  removeItem: (k: string) => { ls.delete(k); },
+};
+
 async function load() {
   vi.resetModules();
   return import("../src/lib/stats");
@@ -28,7 +35,9 @@ beforeEach(() => {
   files = {};
   fail = new Set();
   fetchMock.mockClear();
+  ls = new Map();
   vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("localStorage", fakeStorage);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -96,5 +105,38 @@ describe("storedDays", () => {
     fail.clear();
     files["days/2026-10-07.json"] = dayFile("2026-10-07");
     expect((await storedDays(3600_001))!.days).toHaveLength(1);
+  });
+});
+
+describe("latestDay offline cache", () => {
+  it("saves the latest day per city and falls back to it when the network fails", async () => {
+    let mod = await load();
+    files["latest.json"] = dayFile("2026-10-07");
+    expect((await mod.latestDay(0))!.date).toBe("2026-10-07");
+    expect([...ls.keys()].some(k => k.includes("athens"))).toBe(true);
+
+    mod = await load(); // no in-memory cache
+    fail.add("latest.json");
+    expect((await mod.latestDay(0))!.date).toBe("2026-10-07");
+
+    ls.clear();
+    mod = await load();
+    await expect(mod.latestDay(0)).rejects.toThrow();
+  });
+
+  it("ignores a broken saved day and clears it when the server has no stats", async () => {
+    let mod = await load();
+    ls.set("stats.latest.v1.athens", "{not json");
+    fail.add("latest.json");
+    await expect(mod.latestDay(0)).rejects.toThrow();
+
+    fail.clear();
+    mod = await load();
+    files["latest.json"] = dayFile("2026-10-07");
+    await mod.latestDay(0);
+    delete files["latest.json"];
+    mod = await load();
+    expect(await mod.latestDay(0)).toBeNull();
+    expect(ls.size).toBe(0);
   });
 });

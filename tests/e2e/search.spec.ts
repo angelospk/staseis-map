@@ -60,7 +60,7 @@ test("Tachyon: an accentless address opens its pin and becomes the trip destinat
   const url = new URL((await request).url());
   expect(url.searchParams.get("q")).toBe("Διονυσιου Αρεοπαγιτου 15");
   expect(url.searchParams.get("layer")).toBe("address");
-  const endpoint = new URL(process.env.VITE_GEOCODE_URL || "https://photon.komoot.io/api/");
+  const endpoint = new URL(process.env.VITE_GEOCODE_URL || "https://geocode.haroldpoi.dev/api");
   expect(url.origin + url.pathname).toBe(endpoint.origin + endpoint.pathname);
   const address = page.getByRole("button", { name: /Διονυσίου Αρεοπαγίτου 15/ }).first();
   // An address must use the street icon, not the area icon (place=house in Tachyon).
@@ -72,6 +72,26 @@ test("Tachyon: an accentless address opens its pin and becomes the trip destinat
   if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the selected address before opening the planner
   await page.getByRole("button", { name: "Διαδρομή προς εδώ" }).click();
   await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Διονυσίου Αρεοπαγίτου 15");
+  expect(net.missing).toEqual([]);
+});
+
+test("Greeklish address matches the Greek street, locality and suffix for a direct trip (app parity)", async ({ page, net }) => {
+  await net.replay("athens-tachyon");
+  net.answer(geocoder, { type: "FeatureCollection", features: [
+    { type: "Feature", geometry: { type: "Point", coordinates: [23.726, 37.977] },
+      properties: { type: "house", street: "Ερμού", housenumber: "15", city: "Αθήνα" } },
+    { type: "Feature", geometry: { type: "Point", coordinates: [23.727, 37.976] },
+      properties: { type: "house", street: "Ερμού", housenumber: "15Α", city: "Αθήνα" } },
+  ] });
+  await page.goto("/athens/");
+  await openSearch(page);
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Ermou 15A, Athina");
+  await expect(page.getByRole("button", { name: /Ερμού 15Α/ }).first()).toBeVisible();
+  const go = page.getByRole("button", { name: /Διαδρομή προς Ερμού 15Α/ });
+  await expect(go).toBeVisible();
+  await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός")).toHaveCount(0);
+  await go.click();
+  await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Ερμού 15Α");
   expect(net.missing).toEqual([]);
 });
 

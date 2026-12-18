@@ -71,7 +71,7 @@ describe("per-city stop index and geocoder area (web#40 review)", async () => {
     expect(tripsFile("thessaloniki")).toBe("trips-thessaloniki.json");
     const [w, s, e, n] = GEOCODE_BOX.thessaloniki.split(",").map(Number);
     expect(w < 22.94 && e > 22.94 && s < 40.63 && n > 40.63).toBe(true);   // Aristotelous inside
-    expect(GEOCODE_BOX.athens).toBe("23.35,37.65,24.15,38.25");
+    expect(GEOCODE_BOX.athens).toBe("23.3,37.6,24.2,38.35");
     expect(tripsFile("patras")).toBe("trips-patras.json");
     const [w2, s2, e2, n2] = GEOCODE_BOX.patras.split(",").map(Number);
     expect(w2 < 21.74 && e2 > 21.74 && s2 < 38.25 && n2 > 38.25).toBe(true);   // Patras centre inside

@@ -38,7 +38,7 @@ export function driveSeconds(
 
 // Cache stopOffsets per (variant, stops) so upcomingStops avoids re-running DP projection on every poll.
 const offsetCache = new WeakMap<object, WeakMap<object, { known: { id: string; i: number }[]; all: number[] }>>();
-function cachedStops(
+export function cachedStops(
   variant: { shape: [number, number][]; stops: string[] },
   stops: Record<string, { name: string; lat: number; lon: number }>,
 ) {

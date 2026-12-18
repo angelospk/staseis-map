@@ -274,7 +274,7 @@ describe("Bot APNs alerts: sending", () => {
     t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
     await t.poll();
     expect(t.alerts()).toEqual([{ token: TOKEN, env: "sandbox", type: "alert", priority: 10, payload: {
-      aps: { alert: { title: "Λεωφορείο", body: "🚌 Το 622 είναι 3 στάσεις πριν από ΣΤΑΣΗ 4 (καθυστέρηση 3′)." }, sound: "default" },
+      aps: { alert: { title: "Λεωφορείο", body: "🚌 Το 622 είναι 3 στάσεις πριν από ΣΤΑΣΗ 4 (καθυστέρηση 3′), σε ~13′." }, sound: "default" },
       open: { line: "622", vehicle: "v1", stop: "ΣΤΑΣΗ 4", lat: at(4)[1], lon: at(4)[0], busLat: at(1.5)[1], busLon: at(1.5)[0], variant: "A", city: "athens" },
     } }]);
     expect(t.cards()).toEqual([]);   // no Live Activity token: no card
@@ -599,6 +599,26 @@ describe("Bot APNs alerts: the first bus", () => {
     expect(t.saved()?.alerts).toEqual([]);
   });
 
+  it("does not end a tracked bus on a noisy next stop alone; the position must agree", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }) });
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);
+    // next_stop_id says s5 (past the boarding stop s4), but the GPS is still between s3 and s4.
+    t.live.vehicles = [bus("s5", 3.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.saved()?.alerts).toHaveLength(1);
+    expect(t.saved()?.alerts[0].hit?.seenAt).toBe(t.now() / 1000);
+    expect(states(t).at(-1)?.event).toBe("update");
+    expect(states(t).at(-1)!["content-state"].text).not.toBe("Το λεωφορείο πέρασε");
+    // Now the position is past s4 too: the card ends as passed and the alert is gone.
+    t.live.vehicles = [bus("s5", 4.5, t.now() + 35_000)];
+    await t.poll();
+    expect(states(t).at(-1)).toMatchObject({ event: "end", "content-state": { text: "Το λεωφορείο πέρασε" } });
+    expect(t.saved()?.alerts).toEqual([]);
+  });
+
   it("keeps the card while the bus is out of sight, and ends it 3 minutes after it was last seen coming", async () => {
     const t = setup();
     await t.post({ p: payload, apns: apns({ la: LA }) });
@@ -778,7 +798,7 @@ describe("Bot APNs alerts: the app's rule", () => {
     expect(t.alerts()).toEqual([]);
     t.live.vehicles = [bus("s2", 1.5, t.now() + 35_000)];
     await t.poll();
-    expect(msg(t.alerts()[0])).toEqual({ title: "Λεωφορείο", body: "🚌 Το 622 είναι 3 στάσεις πριν από ΣΤΑΣΗ 4 (καθυστέρηση 3′)." });
+    expect(msg(t.alerts()[0])).toEqual({ title: "Λεωφορείο", body: "🚌 Το 622 είναι 3 στάσεις πριν από ΣΤΑΣΗ 4 (καθυστέρηση 3′), σε ~13′." });
   });
 
   it("minutes: fires on the live time to the stop, not on the link's stops", async () => {
@@ -811,6 +831,25 @@ describe("Bot APNs alerts: the app's rule", () => {
     u.live.vehicles = [bus("s4", 3.5, u.now() + 35_000)];
     await u.poll();
     expect(u.alerts()).toHaveLength(1);
+  });
+
+  it("starts a rule's run again after the bus passed, but not on a noisy next stop", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns(), everyBus: true, rule: { mode: "stops", n: 3 } });
+    t.live.vehicles = [bus("s2", 1.5, T0 + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);
+    // next_stop_id past the stop, GPS still before it: the same run stays fired.
+    t.live.vehicles = [bus("s5", 1.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);
+    // Both signals say past: the run ends, so a later pass before the stop alerts again.
+    t.live.vehicles = [bus("s5", 4.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);
+    t.live.vehicles = [bus("s2", 1.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(2);
   });
 
   it("leave: says leave now, in Greek and in English", async () => {

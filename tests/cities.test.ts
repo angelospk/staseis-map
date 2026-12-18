@@ -67,7 +67,14 @@ describe("cities", () => {
     // Stats where buses send GPS (staseis-rt#151); a timetable-only city has none.
     expect(STATS_DIRS.patras).toBe("patras");
     expect([CITIES.drama.service, CITIES.drama.stats, "drama" in STATS_DIRS]).toEqual(["timetable", false, false]);
-    for (const c of Object.values(CITIES)) expect([c.id, c.telegram]).toEqual([c.id, true]);   // the bot routes every city (web#56)
+    // Timetable-only cities have no stop alerts and no Telegram button; live, partial and gaps cities keep both.
+    expect([CITIES.drama.alerts, CITIES.drama.telegram, CITIES.kastoria.alerts, CITIES.kastoria.telegram]).toEqual([false, false, false, false]);
+    for (const id of ["patras", "veroia", "arta"] as const) expect([id, CITIES[id].alerts, CITIES[id].telegram]).toEqual([id, true, true]);   // live, partial, gaps
+    for (const c of Object.values(CITIES)) {
+      expect(c.alerts).toBe(c.service !== "timetable");
+      expect(c.telegram).toBe(c.service !== "timetable");
+    }
+    expect(CITIES.athens.center).toEqual([23.7348, 37.9755]);
     expect(p.inName).toBe("στην Πάτρα");
     expect(CITIES.volos.inName).toBe("στον Βόλο");
     expect(p.agencyThe).toBe("Το ΚΤΕΛ");

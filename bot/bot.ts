@@ -24,7 +24,7 @@
 // and nothing goes out when the save fails. The update offset is saved only with what the updates
 // changed: a crash in between gets the updates again from Telegram.
 
-import { AlertWatch, approaching, hitText, MAX_FIX_AGE_S, type AlertSpec } from "../src/lib/alerts";
+import { AlertWatch, approaching, hitText, MAX_FIX_AGE_S, pastStop, type AlertSpec } from "../src/lib/alerts";
 import { upcomingStops } from "../src/lib/eta";
 import type { ApnsEnv, ApnsPush, ApnsSend } from "./apns";
 import { cardState, changedText, endState, hitAlert, passedState, pushTitle, ruleHitAlert, type CardBus, type CardState, type Lang, type RuleHit } from "./apnsCard";
@@ -892,11 +892,14 @@ export class Bot {
         continue;
       }
       let hits: (RuleHit & { key?: string })[];
-      if (a.rule) hits = this.ruleCheck(a, a.rule, line, live, stat, nowS);
-      else {
+      if (a.rule) {
+        const before = a.watch.fired.length;
+        hits = this.ruleCheck(a, a.rule, line, live, stat, nowS);
+        if (a.watch.fired.length !== before) seen = true;
+      } else {
         const w = this.watches.get(a.id) ?? new AlertWatch(a.watch);
         this.watches.set(a.id, w);
-        hits = w.check(a.spec, { [line]: live }, { [line]: stat }, nowS);
+        hits = w.check(a.spec, { [line]: live }, { [line]: stat }, nowS, this.citybus);
         a.watch = w.snapshot();
       }
       // The first bus: the nearest arrival alone; without a card the alert is done. A delay warning is not the
@@ -934,11 +937,20 @@ export class Bot {
     for (const [k, t] of fired) if (nowS - t > RULE_KEEP_S) fired.delete(k);
     const hits: (RuleHit & { key: string })[] = [];
     if (nowS <= a.spec.until) for (const l of a.spec.lines) if (l.line === line) for (const v of live.vehicles) {
-      const at = l.variants.find(x => x.id === v.variant), variant = at && stat.variants[at.id], stops = variant?.stops;
-      if (!at || !variant || !stops || !(nowS - v.position_at <= MAX_FIX_AGE_S) || (at.name != null && stat.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
-      const left = approaching(stops, at.i, v, nowS);
+      // As RuleWatcher.check: a fresh fix of unknown variant says nothing; another variant or a stop
+      // passed by both next_stop_id and position ends the run, so its next one alerts again.
+      if (!(nowS - v.position_at <= MAX_FIX_AGE_S) || !v.variant) continue;
+      const at = l.variants.find(x => x.id === v.variant);
+      const drop = () => { for (const x of l.variants) { const k = `${line}|${v.trip_id ?? `${v.id}|${x.id}`}|${x.i}`; fired.delete(k); fired.delete(`late|${k}`); } };
+      if (!at) { drop(); continue; }
+      const variant = stat.variants[at.id], stops = variant?.stops;
+      if (!variant || !stops || (at.name != null && stat.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
+      if (pastStop(stat, stops, at.i, v)) { drop(); continue; }
+      const left = approaching(stops, at.i, v, nowS, stat);
       if (left == null) continue;
-      const eta_s = etaTo(variant, stat, v, at.i, nowS, this.citybus);
+      const recovered = stops[at.i - left + 1];
+      const vEta = recovered && recovered !== v.next_stop_id ? { ...v, next_stop_id: recovered } : v;
+      const eta_s = etaTo(variant, stat, vEta, at.i, nowS, this.citybus);
       const key = `${line}|${v.trip_id ?? `${v.id}|${v.variant}`}|${at.i}`;
       const h = { line, vehicle: v.id, left, stop: stops[at.i], delay_s: v.delay_s, eta_s };
       // Within the hour only: a bus waiting at its start grows a delay long before it matters.
@@ -955,8 +967,8 @@ export class Bot {
     return hits;
   }
 
-  // The tracked bus on a poll of its line: true when it passed the stop (on another variant, or its next stop
-  // is past the boarding stop on the alert's variant); seenAt moves on while it is still coming.
+  // The tracked bus on a poll of its line: true when it passed the stop (on another variant, or both its next
+  // stop and position are past the boarding stop, pastStop); seenAt moves on while it is still coming.
   private follow(a: SavedAlert, live: LineLive, stat: LineStatic, nowS: number): boolean {
     const hit = a.hit!, v = live.vehicles.find(x => x.id === hit.vehicle);
     const l = a.spec.lines.find(x => x.line === hit.line);
@@ -966,9 +978,11 @@ export class Bot {
     for (const at of mine) {
       const stops = stat.variants[at.id]?.stops;
       if (!stops) continue;
-      if (approaching(stops, at.i, v, nowS) != null) { hit.seenAt = Math.max(hit.seenAt, Math.floor(nowS)); return false; }
-      const k = v.next_stop_id ? stops.indexOf(v.next_stop_id) : -1;
-      if (k > at.i && stops.lastIndexOf(v.next_stop_id!) === k) return true;   // a stop the variant passes twice says nothing
+      if (pastStop(stat, stops, at.i, v)) return true;
+      if (approaching(stops, at.i, v, nowS, stat) != null) {
+        hit.seenAt = Math.max(hit.seenAt, Math.floor(nowS));
+        return false;
+      }
     }
     return false;
   }
@@ -1200,7 +1214,7 @@ function nearBuses(l: AlertSpec["lines"][number], live: LineLive, stat: LineStat
     const at = l.variants.find(x => x.id === v.variant), variant = at && stat.variants[at.id];
     const stops = variant?.stops;
     if (!at || !variant || !stops || (at.name != null && stat.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
-    const left = approaching(stops, at.i, v, nowS);
+    const left = approaching(stops, at.i, v, nowS, stat);
     if (left == null || left < 1) continue;
     out.push({ vehicle: v.id, line: l.line, stop: stat.stops[stops[at.i]]?.name ?? at.name ?? "", left, delay_s: v.delay_s,
       eta_s: etaTo(variant, stat, v, at.i, nowS, citybus) });

@@ -4,7 +4,10 @@
 
 import { untrack } from "svelte";
 import { AlertWatch } from "./alerts";
+import { PAGE_CITY } from "./config";
 import type { AppState } from "./state.svelte";
+
+const USE_SPEED = PAGE_CITY !== "athens" && PAGE_CITY !== "thessaloniki";
 
 export function watchAlerts(app: AppState) {
   const watch = new AlertWatch();
@@ -12,7 +15,7 @@ export function watchAlerts(app: AppState) {
     $effect(() => {
       const a = app.alert, live = app.live, statics = app.statics;
       if (!a) return;
-      for (const h of watch.check(a, live, statics, untrack(app.serverMs) / 1000))
+      for (const h of watch.check(a, live, statics, untrack(app.serverMs) / 1000, USE_SPEED))
         void notify(untrack(() => app.alertHit(h, statics[h.line]?.stops[h.stop]?.name ?? a.label)), !!a.push);
     });
   });
