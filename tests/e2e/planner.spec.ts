@@ -157,9 +157,13 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
   await net.replay("athens-trip");
   net.answer(/\/v2\/stops\/stasy/, {
     stop: { id: "stasy:ομονοια-metro", name: "Ομόνοια", lat: 37.98418, lon: 23.72869, modes: ["metro"], lines: [] },
-    lines: [{ id: "stasy:M1", label: "M1" }],
-    arrivals: [{ line: "stasy:M1", stop: "stasy:ομονοια-metro", headsign: "ΚΗΦΙΣΙΑ", at: 1796930700, scheduled_at: 1796930700,
-      delay_s: 0, source: "live", run: "r1", vehicle: "v1", vehicle_label: null, platform: null, status: "on_time" }],
+    lines: [{ id: "stasy:M1", label: "M1" }, { id: "oasa:040", label: "040" }],
+    arrivals: [
+      { line: "stasy:M1", stop: "stasy:ομονοια-metro", headsign: "ΚΗΦΙΣΙΑ", at: 1796930700, scheduled_at: 1796930700,
+        delay_s: 0, source: "live", run: "r1", vehicle: "v1", vehicle_label: null, platform: null, status: "on_time" },
+      { line: "oasa:040", stop: "stasy:ομονοια-metro", headsign: "ΠΕΙΡΑΙΑΣ", at: 1796930820, scheduled_at: 1796930820,
+        delay_s: 0, source: "live", run: "r2", vehicle: "v2", vehicle_label: null, platform: null, status: "on_time" },
+    ],
   });
   await plan(page);
   await page.locator(".cards .card").first().click();
@@ -193,6 +197,10 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
   const mini = page.getByRole("region", { name: /Επόμενες αφίξεις · Ομόνοια/ });
   await expect(mini).toBeVisible();
   await expect(mini).toContainText("Επόμενες αφίξεις");
+  // Another line at the same stop, and how soon it comes.
+  await expect(mini).toContainText("Επίσης βολεύουν:");
+  await expect(mini).toContainText("040");
+  await expect(mini).toContainText("σε 4′");
   await expect(mini).toContainText("M1");
   await expect(mini).toContainText("Κηφισιά");
   await expect(mini).toContainText("2′");
@@ -209,7 +217,7 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
   await expect(page.locator(".trip .summary")).toBeVisible();
   await page.locator(".trip .summary").click();
   await expect(steps).toBeVisible();
-  expect(net.missing.filter(u => !/fonts|sprites|vehicles\/tiles|\/v2\/lines\/stasy/.test(u))).toEqual([]);
+  expect(net.missing.filter(u => !/fonts|sprites|vehicles\/tiles|\/v2\/lines\/(stasy|oasa)/.test(u))).toEqual([]);
   expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
 });
 

@@ -9,7 +9,7 @@
   import type { AppState } from "../state.svelte";
   import { stopRows, type StopRow, type V2Arrival, type V2Stop } from "../v2";
 
-  let { app, stopId, name, oncard }: { app: AppState; stopId: string; name: string; oncard: () => void } = $props();
+  let { app, stopId, name, line, oncard }: { app: AppState; stopId: string; name: string; line?: string; oncard: () => void } = $props();
 
   const POLL_MS = 30_000;
   const v2Id = $derived(stopId.includes(":") ? stopId : busId(stopId));
@@ -53,6 +53,26 @@
     const m = Math.round((at * 1000 - app.serverNow) / 60_000);
     return m <= 0 ? "τώρα" : m < 60 ? `${m}′` : clock(at).slice(0, 5);
   };
+  const soon = (at: number) => {
+    const m = Math.round((at * 1000 - app.serverNow) / 60_000);
+    return m <= 0 ? "τώρα" : m < 60 ? `σε ${m}′` : `στις ${clock(at).slice(0, 5)}`;
+  };
+  // «Επίσης βολεύουν»: other lines at the same stop and when the next one comes, besides the route line.
+  const routeLabel = $derived(line ? labelOf(line) : null);
+  const ownRows = $derived(routeLabel ? rows.filter(r => labelOf(r.line) === routeLabel) : rows);
+  const also = $derived.by(() => {
+    if (!routeLabel) return [];
+    const seen = new Set<string>();
+    const out: { label: string; at: number }[] = [];
+    for (const r of rows) {
+      const lb = labelOf(r.line);
+      if (lb === routeLabel || seen.has(lb)) continue;
+      seen.add(lb);
+      out.push({ label: lb, at: r.times[0].at });
+    }
+    return out.slice(0, 4);
+  });
+  const shown = $derived((ownRows.length ? ownRows : rows).slice(0, 3));
 </script>
 
 <div class="mini" role="region" aria-label="Επόμενες αφίξεις · {name}">
@@ -66,7 +86,7 @@
     <p class="muted">Δεν φόρτωσαν οι αφίξεις. <button type="button" class="retry" onclick={reload}>Ξανά</button></p>
   {:else if rows.length}
     <ul class="minirows">
-      {#each rows.slice(0, 3) as r (r.line + "|" + (r.dir ?? r.headsign))}
+      {#each shown as r (r.line + "|" + (r.dir ?? r.headsign))}
         {@const c = colorOf(r.line)}
         {@const t = r.times[0]}
         <li>
@@ -76,6 +96,9 @@
         </li>
       {/each}
     </ul>
+    {#if also.length}
+      <p class="also"><b>Επίσης βολεύουν:</b> {#each also as a, i (a.label)}{#if i > 0} · {/if}{a.label} <span>{soon(a.at)}</span>{/each}</p>
+    {/if}
   {:else if lineNames.length}
     <p class="muted">Περνούν: {lineNames.slice(0, 8).join(" · ")}{lineNames.length > 8 ? " …" : ""}. Καμία άφιξη τώρα.</p>
   {:else}
@@ -103,5 +126,8 @@
   .dest small { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
   .when { flex: none; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .when.live { color: var(--accent); }
+  .also { margin: 6px 0 0; padding-top: 6px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; line-height: 1.4; }
+  .also b { color: var(--fg); font-weight: 700; }
+  .also span { color: var(--accent); font-weight: 600; }
   .poll { display: block; margin-top: 4px; color: var(--muted); font-size: 10.5px; }
 </style>

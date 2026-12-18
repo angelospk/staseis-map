@@ -433,6 +433,10 @@
     if (prev?.kind === "walk") return `αλλαγή σε άλλη στάση · περπάτημα ${prev.min}′`;
     return "αλλαγή στην ίδια στάση";
   }
+  function nextRideLine(k: number): string | undefined {
+    const r = steps.slice(k).find(x => x.kind === "ride");
+    return r?.kind === "ride" ? r.ride.line : undefined;
+  }
   function toggleStepStop(key: string, stopId: string | null, name: string, at?: [number, number]) {
     if (!stopId) { openStopCard(null, name, at); return; }
     openInline = openInline === key ? null : key;
@@ -814,7 +818,7 @@
                 aria-label="Οδηγίες με τα πόδια {st.toName ? `ως ${st.toName}` : "ως τον προορισμό"}, στο Google Maps">Οδηγίες</a>
             </span>
             {#if openInline === `${k}:walk` && walkStopId(k) && st.toName}
-              <div class="inline"><StopBoardMini {app} stopId={walkStopId(k)!} name={st.toName} oncard={() => openStopCard(walkStopId(k), st.toName!, st.to)} /></div>
+              <div class="inline"><StopBoardMini {app} stopId={walkStopId(k)!} name={st.toName} line={nextRideLine(k)} oncard={() => openStopCard(walkStopId(k), st.toName!, st.to)} /></div>
             {/if}
           </li>
         {:else}
@@ -831,10 +835,10 @@
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
               <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:to`} onclick={() => toggleStepStop(`${k}:to`, st.toStop, st.ride.to, st.toAt)}>Αποβίβαση: {st.ride.to} <span class="caret" class:open={openInline === `${k}:to`} aria-hidden="true"></span></button></span>
             {#if openInline === `${k}:from` && st.fromStop}
-              <div class="inline"><StopBoardMini {app} stopId={st.fromStop} name={st.ride.from} oncard={() => openStopCard(st.fromStop, st.ride.from, st.fromAt)} /></div>
+              <div class="inline"><StopBoardMini {app} stopId={st.fromStop} name={st.ride.from} line={st.ride.line} oncard={() => openStopCard(st.fromStop, st.ride.from, st.fromAt)} /></div>
             {/if}
             {#if openInline === `${k}:to` && st.toStop}
-              <div class="inline"><StopBoardMini {app} stopId={st.toStop} name={st.ride.to} oncard={() => openStopCard(st.toStop, st.ride.to, st.toAt)} /></div>
+              <div class="inline"><StopBoardMini {app} stopId={st.toStop} name={st.ride.to} line={st.ride.line} oncard={() => openStopCard(st.toStop, st.ride.to, st.toAt)} /></div>
             {/if}
           </li>
         {/if}
