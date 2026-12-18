@@ -150,7 +150,7 @@
         <div class="exits-head">
           <h3 id="station-exits-h">Έξοδοι σταθμού</h3>
           {#if stationExits.length > 4}
-            <button type="button" class="link more" onclick={() => (allExits = !allExits)}>{allExits ? "Λιγότερες" : `Όλες (${stationExits.length})`}</button>
+            <button type="button" class="link more" aria-expanded={allExits} onclick={() => (allExits = !allExits)}>{allExits ? "Λιγότερες" : `Όλες (${stationExits.length})`}</button>
           {/if}
         </div>
         <ul aria-label="Έξοδοι σταθμού">

@@ -195,42 +195,49 @@ export function planSteps(it: Itinerary, r: PlanResponse): PlanStep[] {
       });
       rode = true;
       afterRail = rail;
-    } else if (l.kind === "walk") {
-      const next = n + 1 < it.legs.length ? it.legs[n + 1] : null;
-      const from = l.from.stop ? stopName(r, l.from.stop) : "";
-      const fromAt: [number, number] = [l.from.lat, l.from.lon];
-      const toAt: [number, number] = [l.to.lat, l.to.lon];
-      const dist = l.distance_m ?? 0;
-      const extra = l.arrive_at - l.depart_at - dist / WALK_MPS;   // the station's minutes in this walk
-      // A change from train to train inside one station: its minutes are the station's.
-      if (afterRail && railRide(next) && l.from.stop != null && dist < WALK_MIN_M) {
-        out.push({ kind: "station", station: from, at: fromAt, min: Math.max(0, Math.round((l.arrive_at - l.depart_at) / 60)),
-          change: true, line: lineLabel(next!.line ?? "") });
-      } else {
-        // Before a train: the way in, down to the platform, after the walk to the station.
-        const into = !afterRail && railRide(next) && l.to.stop != null ? extra : 0;
-        if (dist < WALK_MIN_M) {
-          // A trip that starts in the station: no street to walk, only the way down.
-          if (into >= 60) {
-            out.push({ kind: "station", station: stopName(r, l.to.stop!), at: toAt, min: Math.round(into / 60), entry: true });
-          }
-        } else {
-          let walkMin = Math.max(0, Math.round((l.arrive_at - l.depart_at) / 60));
-          // After a train the planner counts the station's way out in this walk: its own station step first.
-          const outExtra = afterRail && l.from.stop != null ? extra : 0;
-          if (outExtra >= 60) {
-            const outMin = Math.min(walkMin, Math.round(outExtra / 60));
-            out.push({ kind: "station", station: from, at: fromAt, min: outMin, exit: true });
-            walkMin -= outMin;
-          }
-          const inMin = into >= 60 ? Math.min(walkMin, Math.round(into / 60)) : 0;
-          walkMin -= inMin;
-          out.push({ kind: "walk", m: dist, min: walkMin, from: fromAt, to: toAt, toName: l.to.stop ? stopName(r, l.to.stop) : null, first: n === 0 });
-          if (inMin > 0) {
-            out.push({ kind: "station", station: stopName(r, l.to.stop!), at: toAt, min: inMin, entry: true });
-          }
-        }
+      prevEnd = l.arrive_at;
+      return;
+    }
+    if (l.kind !== "walk") return;
+    const next = n + 1 < it.legs.length ? it.legs[n + 1] : null;
+    const from = l.from.stop ? stopName(r, l.from.stop) : "";
+    const fromAt: [number, number] = [l.from.lat, l.from.lon];
+    const toAt: [number, number] = [l.to.lat, l.to.lon];
+    const dist = l.distance_m ?? 0;
+    const extra = l.arrive_at - l.depart_at - dist / WALK_MPS;   // the station's minutes in this walk
+    const totalMin = Math.max(0, Math.ceil((l.arrive_at - l.depart_at) / 60));
+    // A change from train to train inside one station: its minutes are the station's.
+    if (afterRail && railRide(next) && l.from.stop != null && dist < WALK_MIN_M) {
+      out.push({ kind: "station", station: from, at: fromAt, min: totalMin, change: true, line: lineLabel(next!.line ?? "") });
+      prevEnd = l.arrive_at;
+      return;
+    }
+    // Before a train: the way in, down to the platform, after the walk to the station.
+    const into = !afterRail && railRide(next) && l.to.stop != null ? extra : 0;
+    // After a train the planner counts the station's way out in this walk.
+    const outExtra = afterRail && l.from.stop != null ? extra : 0;
+    if (dist < WALK_MIN_M) {
+      // No street to walk (under 40 m): the station's own way in or out is still a step.
+      if (into >= 60) {
+        out.push({ kind: "station", station: stopName(r, l.to.stop!), at: toAt, min: Math.round(into / 60), entry: true });
+        prevEnd = l.arrive_at;
+      } else if (outExtra >= 60) {
+        out.push({ kind: "station", station: from, at: fromAt, min: Math.min(totalMin, Math.round(outExtra / 60)), exit: true });
+        prevEnd = l.arrive_at;
       }
+      return;
+    }
+    let walkMin = totalMin;
+    if (outExtra >= 60) {
+      const outMin = Math.min(walkMin, Math.round(outExtra / 60));
+      out.push({ kind: "station", station: from, at: fromAt, min: outMin, exit: true });
+      walkMin -= outMin;
+    }
+    const inMin = into >= 60 ? Math.min(walkMin, Math.round(into / 60)) : 0;
+    walkMin -= inMin;
+    out.push({ kind: "walk", m: dist, min: walkMin, from: fromAt, to: toAt, toName: l.to.stop ? stopName(r, l.to.stop) : null, first: n === 0 });
+    if (inMin > 0) {
+      out.push({ kind: "station", station: stopName(r, l.to.stop!), at: toAt, min: inMin, entry: true });
     }
     prevEnd = l.arrive_at;
   });

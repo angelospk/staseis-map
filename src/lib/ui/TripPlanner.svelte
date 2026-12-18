@@ -386,6 +386,7 @@
     return () => { live = false; };
   });
   const exitFor = (k: number) => metroExits && from && to ? stepExit(metroExits, steps, k, from.pts[0], to.pts[0]) : null;
+  const hasExitStep = (k: number) => { const n = steps[k + 1]; return n?.kind === "station" && !!n.exit; };
   type StationStep = Extract<PlanStep, { kind: "station" }>;
   function stationTitle(st: StationStep): string {
     if (st.entry) return `Στην αποβάθρα · σταθμός ${st.station}`;
@@ -667,6 +668,16 @@
             <span class="body">
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
               <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′</small>
+              {#if !hasExitStep(k)}
+                {@const ex = exitFor(k)}
+                {#if ex}
+                  <span class="via">
+                    <Icon name="exit" size={14} />
+                    <span>Έξοδος: {ex.exit.name}</span>
+                    {#if ex.exit.wheelchair}<span class="lift" role="img" aria-label="Ανελκυστήρας" title="Ανελκυστήρας"><Icon name="lift" size={14} /></span>{/if}
+                  </span>
+                {/if}
+              {/if}
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
               <button type="button" class="sname" title="Η στάση στον χάρτη" onclick={() => focusStop(st.toAt)}>Αποβίβαση: {st.ride.to}</button></span>

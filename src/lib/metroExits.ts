@@ -136,41 +136,55 @@ let loading: Promise<MetroExits> | null = null;
 /** The exits once loaded; null before. */
 export const cachedMetroExits = () => cache;
 
-/** The asset, read once. Without it (offline, a broken file): none, never an error. */
+/** The asset, read once. Without it (offline, a broken file): none, never an error. A failed read is not
+ *  cached, so a later card or trip tries again. */
 export function loadMetroExits(): Promise<MetroExits> {
   if (cache) return Promise.resolve(cache);
   if (!loading) {
     loading = fetch(`${import.meta.env.BASE_URL}metro-exits.json`)
-      .then(r => (r.ok ? r.text() : ""))
-      .then(text => (cache = parseMetroExits(text)), () => (cache = MetroExits.empty))
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); })
+      .then(text => (cache = parseMetroExits(text)))
+      .catch(() => MetroExits.empty)
       .finally(() => { loading = null; });
   }
   return loading;
 }
 
+const isTram = (kind: string, label: string) => kind === "tram" || /^T\d/.test(label);
+
 /** «Έξοδος: …»/«Είσοδος: …» of a station step ([index] in [steps]): the named exit nearest to where the trip
- *  goes on (out) or comes from (in). Null: not an entry/exit step, a tram, or no named exit. */
+ *  goes on (out) or comes from (in). A ride that goes straight to a street walk (no exit step) names its exit
+ *  too, as on the app. An outer walk uses the chosen place (from/to), not its snapped backend point. Null: not
+ *  such a step, a tram, or no named exit. */
 export function stepExit(
   exits: MetroExits | null, steps: PlanStep[], index: number, from: Pt, to: Pt,
 ): { exit: NamedMetroExit; entry: boolean } | null {
   if (!exits || index < 0 || index >= steps.length) return null;
   const s = steps[index];
+  if (s.kind === "ride") {
+    // Timed results can go directly from a ride to a street walk, without an exit leg.
+    if (s.ride.kind === "bus" || isTram(s.ride.kind, s.ride.label) || index + 1 >= steps.length) return null;
+    const next = steps[index + 1];
+    if (next?.kind !== "walk" || !s.ride.to) return null;   // no named exit for an internal transfer
+    const e = exits.bestExit(s.ride.to, next.toName === null ? to : next.to, s.toAt);
+    return e ? { exit: e, entry: false } : null;
+  }
   if (s.kind !== "station" || !(s.entry || s.exit)) return null;
   // The train it leaves or boards: a tram stop has no exits.
   const ride = s.exit
     ? steps.slice(0, index).reverse().find(x => x.kind === "ride")
     : steps.slice(index + 1).find(x => x.kind === "ride");
-  if (ride?.kind === "ride" && (ride.ride.kind === "tram" || /^T\d/.test(ride.ride.label))) return null;
+  if (ride?.kind === "ride" && isTram(ride.ride.kind, ride.ride.label)) return null;
   let p: Pt | null = null;
   if (s.exit) {
     const next = steps[index + 1];
-    if (next?.kind === "walk") p = next.to;
+    if (next?.kind === "walk") p = next.toName === null ? to : next.to;
     else if (next?.kind === "ride") p = next.fromAt;
     else if (next?.kind === "station") p = next.at;
     p ??= to;
   } else {
     const prev = steps[index - 1];
-    if (prev?.kind === "walk") p = prev.from;
+    if (prev?.kind === "walk") p = prev.first ? from : prev.from;
     else if (prev?.kind === "ride") p = prev.toAt;
     else if (prev?.kind === "station") p = prev.at;
     p ??= from;

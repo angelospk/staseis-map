@@ -1,8 +1,8 @@
 // Metro station exits (public/metro-exits.json, OSM): the lookup by a station's name in any spelling, the exit
 // nearest to a place, and stepExit's «Έξοδος: …»/«Είσοδος: …» toward the surrounding walk (as on the app).
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { normStation, parseMetroExits, stepExit } from "../src/lib/metroExits";
+import { describe, expect, it, vi } from "vitest";
+import { cachedMetroExits, loadMetroExits, normStation, parseMetroExits, stepExit } from "../src/lib/metroExits";
 import { planSteps, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../src/lib/plan";
 import type { Pt } from "../src/lib/geo";
 
@@ -16,7 +16,7 @@ const square: Pt = [37.9752, 23.735];     // south-west: Πλατεία Συντ
 
 const ride = (line: string, mode = "metro", kind: "metro" | "tram" = "metro"): PlanRide =>
   ({ line, label: line, color: "#0072bc", text: "#ffffff", mode, kind, headsign: "Σύνταγμα", from: "Ομόνοια", to: "Σύνταγμα" });
-const rideStep = (line: string, kind: "metro" | "tram" = "metro"): PlanStep => ({
+const rideStep = (line: string, kind: "metro" | "tram" = "metro"): Extract<PlanStep, { kind: "ride" }> => ({
   kind: "ride", ride: ride(line, kind === "tram" ? "tram" : "metro", kind), depart: "10:00", arrive: "10:03", hops: 2, min: 3, wait: 2,
   change: false, fromStop: "stasy:ομονοια-metro", toStop: "stasy:συνταγμα-metro", fromAt: [37.98418, 23.72869], toAt: [37.9751, 23.73574],
 });
@@ -96,6 +96,52 @@ describe("the lookup", () => {
     const tram: PlanStep[] = [rideStep("T6", "tram"), { kind: "station", station: "Σύνταγμα", at: [37.9751, 23.73574], min: 1, exit: true }];
     expect(stepExit(exits, tram, 1, home, vasSofias)).toBeNull();
   });
+
+  it("stepExit: an outer walk uses the chosen place, not its snapped backend point", () => {
+    const dest: Pt = [37.974496, 23.733739];   // Πλατεία Συντάγματος exit
+    const snapped: Pt = [37.97375, 23.73375];  // the planner's grid cell: Αμαλίας / Εθνικός Κήπος
+    const outer = trip.map((s, i) => (i === 4 && s.kind === "walk" ? { ...s, to: snapped, toName: null } : s));
+    expect(stepExit(exits, outer, 3, home, snapped)?.exit.name).toBe("Αμαλίας / Εθνικός Κήπος");
+    expect(stepExit(exits, outer, 3, home, dest)).toMatchObject({ exit: { name: "Πλατεία Συντάγματος", wheelchair: true } });
+    const entry: PlanStep[] = [
+      { kind: "walk", m: 250, min: 3, from: snapped, to: [37.9751, 23.73574], toName: "Σύνταγμα", first: true },
+      { kind: "station", station: "Σύνταγμα", at: [37.9751, 23.73574], min: 1, entry: true },
+    ];
+    expect(stepExit(exits, entry, 1, dest, vasSofias)?.exit.name).toBe("Πλατεία Συντάγματος");
+    const mid = entry.map(s => (s.kind === "walk" ? { ...s, first: false } : s));
+    expect(stepExit(exits, mid, 1, dest, vasSofias)?.exit.name).toBe("Αμαλίας / Εθνικός Κήπος");
+  });
+
+  it("stepExit: a ride followed straight by a street walk (no exit step) names its exit too", () => {
+    const dest: Pt = [37.974496, 23.733739];
+    const snapped: Pt = [37.97375, 23.73375];
+    const rideOnly: PlanStep[] = [rideStep("M3"),
+      { kind: "walk", m: 120, min: 2, from: [37.9751, 23.73574], to: snapped, toName: null, first: false }];
+    expect(stepExit(exits, rideOnly, 0, home, dest)).toMatchObject({ entry: false, exit: { name: "Πλατεία Συντάγματος", wheelchair: true } });
+    // A bus has no station exits; a ride followed by a station step is not an outdoor walk.
+    const bus: PlanStep[] = [{ ...rideStep("040"), ride: { ...rideStep("040").ride, kind: "bus", mode: "bus", label: "040" } }, rideOnly[1]];
+    expect(stepExit(exits, bus, 0, home, dest)).toBeNull();
+    const viaStation: PlanStep[] = [rideStep("M3"), { kind: "station", station: "Σύνταγμα", at: [37.9751, 23.73574], min: 2, exit: true }];
+    expect(stepExit(exits, viaStation, 0, home, dest)).toBeNull();
+  });
+
+  it("loadMetroExits: a failed read is not cached, so a later read tries again", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => {
+      calls++;
+      if (calls === 1) throw new Error("offline");
+      return { ok: true, text: async () => raw };
+    });
+    try {
+      expect((await loadMetroExits()).isEmpty).toBe(true);
+      expect(cachedMetroExits()).toBeNull();
+      const got = await loadMetroExits();
+      expect(got.namedExitsOf("ΣΥΝΤΑΓΜΑ")).toHaveLength(3);
+      expect(cachedMetroExits()).toBe(got);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("planSteps station steps", () => {
@@ -142,14 +188,49 @@ describe("planSteps station steps", () => {
       legs: [
         itinerary.legs[1],
         { kind: "walk", from: { stop: "stasy:ευαγγελισμος-metro", lat: 37.976201, lon: 23.747363 },
-          to: { stop: "stasy:ευαγγελισμος-metro", lat: 37.976201, lon: 23.747363 }, depart_at: 1360, arrive_at: 1600, distance_m: 0, shape: [] },
+          to: { stop: "stasy:ευαγγελισμος-metro", lat: 37.976201, lon: 23.747363 }, depart_at: 1360, arrive_at: 1560, distance_m: 0, shape: [] },
         { kind: "ride", line: "stasy:M3", mode: "metro", headsign: "ΔΗΜΟΤΙΚΟ ΘΕΑΤΡΟ", from: { stop: "stasy:ευαγγελισμος-metro", lat: 37.976201, lon: 23.747363 },
-          to: { stop: "stasy:συνταγμα-metro", lat: 37.975096, lon: 23.735739 }, depart_at: 1660, arrive_at: 1780, hops: 1, shape: [] },
+          to: { stop: "stasy:συνταγμα-metro", lat: 37.975096, lon: 23.735739 }, depart_at: 1620, arrive_at: 1740, hops: 1, shape: [] },
       ],
     };
     const st = planSteps(change, plan);
     expect(st[0]).toMatchObject({ kind: "ride", change: false });
-    expect(st[1]).toMatchObject({ kind: "station", station: "Ευαγγελισμός", change: true, min: 4, line: "M3" });
+    expect(st[1]).toMatchObject({ kind: "station", station: "Ευαγγελισμός", change: true, min: 4, line: "M3" });   // 200 s → 4′
     expect(st[2]).toMatchObject({ kind: "ride", change: true, wait: 1 });
+  });
+
+  it("a short final walk after a metro still shows the station exit step and its minutes", () => {
+    const short: Itinerary = {
+      ...itinerary,
+      legs: [itinerary.legs[0], itinerary.legs[1],
+        { kind: "walk", from: { stop: "stasy:ευαγγελισμος-metro", lat: 37.976201, lon: 23.747363 }, to: { stop: null, lat: 37.9757, lon: 23.746 },
+          depart_at: 1360, arrive_at: 1480, distance_m: 0, shape: [] }],
+    };
+    const st = planSteps(short, plan);
+    expect(st.map(s => (s.kind === "station" ? (s.entry ? "entry" : "exit") : s.kind))).toEqual(["entry", "ride", "exit"]);
+    expect(st[2]).toMatchObject({ kind: "station", station: "Ευαγγελισμός", exit: true, min: 2 });
+    expect(stepExit(exits, st, 2, [37.9752, 23.7356] as Pt, [37.9757, 23.746] as Pt)).toMatchObject({
+      entry: false, exit: { name: "Βασιλίσσης Σοφίας/Ριζάρη", wheelchair: true },
+    });
+  });
+
+  it("a skipped short walk keeps its minutes in the next ride's wait", () => {
+    const withBus: PlanResponse = {
+      ...plan,
+      lines: { ...plan.lines, "oasa:040": { id: "oasa:040", mode: "bus", label: "040", name: "040", name_en: null, color: "#3b5bdb", text_color: "#ffffff", source: "oasa" } },
+    };
+    const transfer: Itinerary = {
+      ...itinerary,
+      legs: [
+        itinerary.legs[1],   // metro arrives 1360
+        { kind: "walk", from: { stop: "stasy:ευαγγελισμος-metro", lat: 37.976201, lon: 23.747363 }, to: { stop: "stasy:αγιος", lat: 37.976, lon: 23.747 },
+          depart_at: 1360, arrive_at: 1420, distance_m: 30, shape: [] },
+        { kind: "ride", line: "oasa:040", mode: "bus", headsign: "ΣΥΝΤΑΓΜΑ", from: { stop: "stasy:αγιος", lat: 37.976, lon: 23.747 },
+          to: { stop: "stasy:συνταγμα-metro", lat: 37.975096, lon: 23.735739 }, depart_at: 1480, arrive_at: 1580, hops: 3, shape: [] },
+      ],
+    };
+    const st = planSteps(transfer, withBus);
+    expect(st.map(s => s.kind)).toEqual(["ride", "ride"]);
+    expect(st[1]).toMatchObject({ kind: "ride", wait: 2 });   // 1360 → 1480, not from the skipped walk's 1420
   });
 });

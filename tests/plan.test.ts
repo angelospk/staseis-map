@@ -203,9 +203,9 @@ describe("planSteps", () => {
     expect(steps[0]).toMatchObject({ kind: "ride", depart: "10:30", arrive: "10:46", hops: 10, min: 17, change: false,
       fromStop: "stasy:syn", toStop: "stasy:ell", fromAt: [37.97527, 23.73552], toAt: [37.8926, 23.7471] });
     expect(steps[0].kind === "ride" && steps[0].ride).toMatchObject({ label: "M2", kind: "metro", headsign: "Ελληνικό", from: "Σύνταγμα", to: "Ελληνικό" });
-    // The way out of Ελληνικό: 128 s of the 200 s walk above walking the 95 m; the street walk is the rest.
+    // The way out of Ελληνικό: 128 s of the 200 s walk above walking the 95 m; the 200 s walk is 4′ (ceil): 2′ out, 2′ street.
     expect(steps[1]).toEqual({ kind: "station", station: "Ελληνικό", at: [37.8926, 23.7471], min: 2, exit: true });
-    expect(steps[2]).toEqual({ kind: "walk", m: 95, min: 1, from: [37.8926, 23.7471], to: [37.8921, 23.748], toName: "Ελληνικό (λεωφ.)", first: false });
+    expect(steps[2]).toEqual({ kind: "walk", m: 95, min: 2, from: [37.8926, 23.7471], to: [37.8921, 23.748], toName: "Ελληνικό (λεωφ.)", first: false });
     // The change: 100 s between the walk's arrival and the bus → 2′ wait.
     expect(steps[3]).toMatchObject({ kind: "ride", change: true, wait: 2, depart: "10:51", arrive: "11:06", hops: 9, min: 15 });
     expect(steps[4]).toMatchObject({ kind: "walk", m: 515, min: 7, toName: null });
