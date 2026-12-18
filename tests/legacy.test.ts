@@ -7,6 +7,17 @@ describe("cards for today's map taps", () => {
     expect(busVehicleCard("021", "12216")).toMatchObject({ kind: "vehicle", id: "oasa:12216", line: "oasa:021" });
     expect(busStopCard("400012", "Πλ. Καραϊσκάκη").id).toBe("oasa:400012");
     expect(stationCard("ΣΥΝΤΑΓΜΑ", ["M2", "M3"]).id).toBe("stasy:συνταγμα-metro");
+    // Transfer-expanded map labels must use the backend's canonical stop id, not a
+    // derived metro id that does not exist in /v2/stops.
+    for (const [name, id] of [
+      ["Γήπεδο ΚαραΙσκάκη", "stasy:γηπεδο-καραισκακη-tram"],
+      ["Δημαρχείο", "stasy:δημαρχειο-tram"],
+      ["Νέος Κόσμος", "stasy:νεοσ-κοσμοσ-tram"],
+      ["Φιξ", "stasy:φιξ-tram"],
+      ["Σύνταγμα (Κέντρο)", "stasy:συνταγμα-(κεντρο)-tram"],
+    ] as const) {
+      expect(stationCard(name, ["M2", "T6"]).id).toBe(id);
+    }
     expect(stationCard("Άγιος  Νικόλαος", ["T6"]).id).toBe("stasy:αγιοσ νικολαοσ-tram");
     expect(railStationCard("abc", "Πειραιάς").id).toBe("proastiakos:abc");
     expect(trainCard({ kind: "metro", id: "40028" }, "M1", "M1", "stasy:run:40028:2026-10-29").id).toBe("stasy:run:40028:2026-10-29");
