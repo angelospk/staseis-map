@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ADDRESS = re.compile(r"^(.+?)\s+([1-9][0-9]{0,3})(?:\s*,\s*([^,]+))?$")
-DESCRIPTOR = re.compile(r"^(?:ΛΕΩΦΟΡΟΣ|ΛΕΩΦ\.?|ΟΔΟΣ|ΟΔ\.?)\s+")
+DESCRIPTOR = re.compile(r"^(ΛΕΩΦΟΡΟΣ|ΛΕΩΦ\.?|ΟΔΟΣ|ΟΔ\.?)\s+")
 GREEK_ENDINGS = "ΣΝΟΥΗΑ"
 HOP_HEADERS = {"connection", "transfer-encoding", "content-length", "date", "server"}
 
@@ -34,8 +34,21 @@ def norm(value):
     return " ".join("".join(c for c in text if not unicodedata.combining(c)).split())
 
 
-def street_key(value):
-    return DESCRIPTOR.sub("", norm(value))
+def _street_parts(value):
+    text = norm(value)
+    match = DESCRIPTOR.match(text)
+    if not match:
+        return None, text
+    kind = "avenue" if match.group(1).startswith("ΛΕΩΦ") else "road"
+    return kind, text[match.end():].strip()
+
+
+def same_street(left, right):
+    left_kind, left_rest = _street_parts(left)
+    right_kind, right_rest = _street_parts(right)
+    if not left_rest or left_rest != right_rest:
+        return False
+    return not (left_kind and right_kind and left_kind != right_kind)
 
 
 def parse_query(query):
@@ -154,7 +167,7 @@ class GeocodeProxy(BaseHTTPRequestHandler):
             self._send(404, {}, body)
             return
         pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
-        hint = any(key == "hint" and value in ("1", "cadastre") for key, value in pairs)
+        hint = any(key == "hint" and value == "1" for key, value in pairs)
         params = [(key, value) for key, value in pairs if key != "hint"]
         try:
             status, headers, body = self._backend(parsed.path, params)
@@ -164,9 +177,14 @@ class GeocodeProxy(BaseHTTPRequestHandler):
 
         layer = next((value for key, value in params if key == "layer"), None)
         if status == 200 and hint and layer == "address":
-            hinted = self._hint(parsed.path, params, headers)
-            if hinted is not None:
-                status, headers, body = 200, hinted[0], hinted[1]
+            try:
+                features = json.loads(body).get("features", [])
+            except (ValueError, AttributeError):
+                features = None
+            if isinstance(features, list) and not features:
+                hinted = self._hint(parsed.path, params, headers)
+                if hinted is not None:
+                    status, headers, body = 200, hinted[0], hinted[1]
         self._send(status, headers, body, headers.get("Content-Type", "application/json; charset=utf-8"))
 
     def _hint(self, path, params, base_headers):
@@ -194,7 +212,7 @@ class GeocodeProxy(BaseHTTPRequestHandler):
             feature for feature in features
             if isinstance(feature, dict)
             and feature.get("properties", {}).get("type") == "street"
-            and street_key(feature.get("properties", {}).get("name")) == street_key(street)
+            and same_street(street, feature.get("properties", {}).get("name"))
         ]
         if not streets:
             return None
@@ -214,7 +232,7 @@ class GeocodeProxy(BaseHTTPRequestHandler):
         feature["properties"]["declaration"] = {
             "source": "cadastre",
             "count": len(rows),
-            "candidates": [[round(lat, 6), round(lon, 6)] for lon, lat in rows[:20]],
+            "candidates": [[round(lat, 6), round(lon, 6)] for lon, lat in rows],
         }
         output = json.dumps(
             {"type": "FeatureCollection", "features": [feature]}, ensure_ascii=False

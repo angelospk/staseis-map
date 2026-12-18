@@ -48,6 +48,10 @@ class FakeTachyon(http.server.BaseHTTPRequestHandler):
         layer = params.get("layer", [None])[0]
         if layer == "address":
             features = [HOUSE] if q.startswith("Διονυσιου") else []
+        elif q.startswith("Διονυσιου"):
+            features = [{**STREET, "properties": {
+                **STREET["properties"], "name": "Διονυσίου Αρεοπαγίτου",
+            }}]
         else:
             features = [STREET]
         body = json.dumps({"type": "FeatureCollection", "features": features}).encode()
@@ -72,6 +76,7 @@ def make_cadastre(path: Path) -> None:
         INSERT INTO point VALUES('ΦΩΤΟΜΑΡΑ', 56, '4501', 23726719, 37961782);
         INSERT INTO point VALUES('ΦΩΤΟΜΑΡΑ', 56, '4501', 23726593, 37961842);
         INSERT INTO point VALUES('ΦΩΤΟΜΑΡΑ', 56, '5104', 23634799, 37979170);
+        INSERT INTO point VALUES('ΔΙΟΝΥΣΙΟΥ ΑΡΕΟΠΑΓΙΤΟΥ', 15, '4501', 23740408, 37975939);
         """
     )
     db.commit()
@@ -134,16 +139,25 @@ class ProxyTest(unittest.TestCase):
         self.assertTrue(all("hint" not in params for _, params in FakeTachyon.requests))
 
     def test_hint_requires_opt_in(self):
-        body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", limit="8")
-        self.assertEqual(body["features"], [])
-        self.assertEqual(len(FakeTachyon.requests), 1)
+        for extra in ({}, {"hint": "cadastre"}):
+            with self.subTest(extra=extra):
+                body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", limit="8", **extra)
+                self.assertEqual(body["features"], [])
+                self.assertEqual(len(FakeTachyon.requests), 1)
+                FakeTachyon.requests.clear()
 
     def test_existing_address_result_is_not_overridden(self):
         body = self.get(
-            q="Διονυσιου Αρεοπαγιτου 15", layer="address", hint="1", limit="8",
+            q="Διονυσιου Αρεοπαγιτου 15, Αθήνα",
+            layer="address", hint="1", limit="8",
         )
         self.assertEqual(body["features"], [HOUSE])
         self.assertEqual(len(FakeTachyon.requests), 1)
+
+    def test_street_descriptor_conflict_is_rejected(self):
+        self.assertFalse(gh.same_street("Λεωφόρος Στρατού", "Οδός Στρατού"))
+        self.assertTrue(gh.same_street("Λεωφόρος Στρατού", "ΛΕΩΦ. ΣΤΡΑΤΟΥ"))
+        self.assertTrue(gh.same_street("Φωτομάρα", "ΦΩΤΟΜΑΡΑ"))
 
     def test_no_hint_without_matching_municipality_or_rows(self):
         for q in (

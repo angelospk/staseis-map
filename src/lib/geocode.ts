@@ -46,9 +46,9 @@ const declarationOf = (raw: unknown): Declaration | null => {
   const d = raw as { count?: unknown; candidates?: unknown };
   if (typeof d.count !== "number" || !Number.isInteger(d.count) || d.count < 1 || !Array.isArray(d.candidates)) return null;
   const candidates = d.candidates.flatMap((c): Pt[] => {
-    if (!Array.isArray(c) || c.length !== 2) return [];
-    const [lat, lon] = c.map(Number);
-    return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [[lat, lon]] : [];
+    if (!Array.isArray(c) || c.length !== 2 || !c.every(x => typeof x === "number" && Number.isFinite(x))) return [];
+    const [lat, lon] = c as [number, number];
+    return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [[lat, lon]] : [];
   });
   return candidates.length ? { count: d.count, candidates } : null;
 };

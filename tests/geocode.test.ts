@@ -288,7 +288,7 @@ describe("numbered addresses", () => {
       address: "unconfirmed",
     });
     stubFetch((_q, url) => url.searchParams.get("layer") === "address"
-      ? [declaration(1, [[37.961782, 23.726719]])] : []);
+      ? [declaration(1, [[37.961782, 23.726719], [null, null]])] : []);
     const found = await geocode("Φωτομάρα 58, Αθήνα");
     expect(found[0].pts).toEqual([[37.961782, 23.726719]]);
     expect(found[0].hint).toContain("Δήλωση Κτηματολογίου");
