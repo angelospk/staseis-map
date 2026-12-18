@@ -258,20 +258,27 @@ export function planShareText(from: string, to: string, s: PlanSummary): string 
   ].join("\n");
 }
 
-// «Οριακά»: leaving now or a change with two minutes or less to spare. Null when the trip is comfortable.
-export function planTight(it: Itinerary, s: PlanSummary): string | null {
-  if (s.leaveIn <= 1) return s.leaveIn === 0 ? "Οριακά: ξεκίνα τώρα" : "Οριακά: 1′ για να ξεκινήσεις";
-  let prevEnd = it.depart_at, rode = false;
+// The shortest wait at a change (minutes from a ride's arrival to the next ride's departure); null without changes.
+export function planChangeWait(it: Itinerary): number | null {
+  let prevEnd = it.depart_at, rode = false, min: number | null = null;
   for (const l of it.legs) {
     if (l.kind === "ride") {
       if (rode) {
         const wait = Math.max(0, Math.round((l.depart_at - prevEnd) / 60));
-        if (wait <= 2) return wait === 0 ? "Οριακά: αλλαγή χωρίς αναμονή" : `Οριακά: αλλαγή με ${wait}′ αναμονή`;
+        min = min == null ? wait : Math.min(min, wait);
       }
       rode = true;
     }
     prevEnd = l.arrive_at;
   }
+  return min;
+}
+
+// «Οριακά»: leaving now or a change with two minutes or less to spare. Null when the trip is comfortable.
+export function planTight(it: Itinerary, s: PlanSummary): string | null {
+  if (s.leaveIn <= 1) return s.leaveIn === 0 ? "Οριακά: ξεκίνα τώρα" : "Οριακά: 1′ για να ξεκινήσεις";
+  const wait = planChangeWait(it);
+  if (wait != null && wait <= 2) return wait === 0 ? "Οριακά: αλλαγή χωρίς αναμονή" : `Οριακά: αλλαγή με ${wait}′ αναμονή`;
   return null;
 }
 

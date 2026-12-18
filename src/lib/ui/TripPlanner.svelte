@@ -13,7 +13,7 @@
   import { API_BASE } from "../config";
   import { loadAccents, titleCase } from "../nearby";
   import { PLAN_RETRY_MS, changesText, departAfter, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
-    planSteps, planStops, planSummary, planTight, planUrl, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
+    planChangeWait, planSteps, planStops, planSummary, planTight, planUrl, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
   import type { AppState } from "../state.svelte";
@@ -398,6 +398,7 @@
   const detailSum = $derived.by(() => { void accents; return detailIt && plan ? planSummary(detailIt, plan.r, nowS) : null; });
   const steps = $derived.by((): PlanStep[] => { void accents; return detailIt && plan ? planSteps(detailIt, plan.r) : []; });
   const detailTight = $derived(detailIt && detailSum ? planTight(detailIt, detailSum) : null);
+  const changeWait = $derived(detailIt ? planChangeWait(detailIt) : null);
   const detailAlt = $derived.by(() => {
     if (!detail || !detailTight || !detailSum) return null;
     const alt = planAlternative(planRows, detail);
@@ -737,14 +738,14 @@
     <div class="dsum">
       <span class="top"><b class="dur">{s.mins}′</b><span class="span tnum">{s.depart} → {s.arrive}</span>{#if leave}<span class="leave" class:now={!s.leaveIn}>{leave}</span>{/if}</span>
       <small>{changesText(s.transfers)} · {walkText(s.walk_m)}</small>
-      <small class="feas" class:tight={!!detailTight}>{detailTight ?? "Προλαβαίνεις"}</small>
+      <small class="feas" class:tight={!!detailTight}>{detailTight ?? (changeWait != null ? `Προλαβαίνεις · φτάνεις ${changeWait}′ πριν την αλλαγή` : "Προλαβαίνεις")}</small>
     </div>
     {#if detailTight}
       <div class="tightbox" role="status">
         <span>
           <b>{detailTight}</b>
           {#if detailAlt}
-            <small>Εναλλακτική: {detailAlt.depart} → {detailAlt.arrive} · {detailAlt.mins}′{detailAlt.diff === 0 ? " · ίδια διάρκεια" : ` (${detailAlt.diff > 0 ? "+" : ""}${detailAlt.diff}′)`}</small>
+            <small>Πιο άνετη επιλογή: {detailAlt.depart} → {detailAlt.arrive} · {detailAlt.mins}′{detailAlt.diff === 0 ? " · ίδια διάρκεια" : ` (${detailAlt.diff > 0 ? "+" : ""}${detailAlt.diff}′)`}</small>
           {/if}
         </span>
         {#if detailAlt}<button type="button" class="altshow" onclick={() => openDetail(detailAlt.at)}>Δες την</button>{/if}
@@ -781,7 +782,7 @@
         <input type="checkbox" class="tog" checked={remindOn} onchange={e => toggleRemind(e.currentTarget.checked)} />
       </label>
       <label class="rrow">
-        <span class="txt"><b>Στείλε το στο Telegram</b><small>Η διαδρομή και η ώρα έναρξης.</small></span>
+        <span class="txt"><b>Στείλε το στο Telegram</b><small>{tgOn ? `Άνοιξε το Telegram · Ξεκίνα στις ${s.depart}` : "Η διαδρομή και η ώρα έναρξης."}</small></span>
         <input type="checkbox" class="tog" checked={tgOn} onchange={e => { tgOn = e.currentTarget.checked; if (tgOn) shareTelegram(); }} />
       </label>
     </div>
@@ -793,7 +794,7 @@
           <li class="st station" class:following={follow && followK === k} style:--c={stationColor(k)}>
             <span class="body">
               <button type="button" class="stile" title="Γραμμές που περνούν από τον σταθμό" aria-expanded={openInline === `${k}:station`} onclick={() => toggleStepStop(`${k}:station`, stationStopId(k), st.station, st.at)}>
-                <Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span>
+                <Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span><span class="caret" aria-hidden="true">{openInline === `${k}:station` ? "▴" : "▾"}</span>
               </button>
               {#if ex}{@render via(ex, st.entry ? "Είσοδος" : "Έξοδος")}{/if}
             </span>
@@ -806,7 +807,7 @@
             <span class="body">
               <span class="wline"><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</span>
               {#if st.toName && walkStopId(k)}
-                <button type="button" class="sname inline" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:walk`} onclick={() => toggleStepStop(`${k}:walk`, walkStopId(k), st.toName!, st.to)}>ως {st.toName}</button>
+                <button type="button" class="sname inline" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:walk`} onclick={() => toggleStepStop(`${k}:walk`, walkStopId(k), st.toName!, st.to)}>ως {st.toName} <span class="caret" aria-hidden="true">{openInline === `${k}:walk` ? "▴" : "▾"}</span></button>
               {:else}
                 <small>{st.toName ? `ως ${st.toName}` : `ως ${to?.label ?? "τον προορισμό"}`}</small>
               {/if}
@@ -822,14 +823,14 @@
           {#if st.change}<li class="st xfer" class:following={follow && followK === k}><span class="body"><Icon name="swap" size={14} /> {changeKind(k)} · αναμονή {st.wait}′</span></li>{/if}
           <li class="st ride" class:following={follow && followK === k} style:--c={st.ride.color}>
             <span class="sl"><span class="t tnum">{st.depart}</span><i class="node" aria-hidden="true"></i>
-              <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from}</button></span>
+              <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from} <span class="caret" aria-hidden="true">{openInline === `${k}:from` ? "▴" : "▾"}</span></button></span>
             <span class="body">
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
               <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′</small>
               {#if ex}{@render via(ex, "Έξοδος")}{/if}
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
-              <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:to`} onclick={() => toggleStepStop(`${k}:to`, st.toStop, st.ride.to, st.toAt)}>Αποβίβαση: {st.ride.to}</button></span>
+              <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:to`} onclick={() => toggleStepStop(`${k}:to`, st.toStop, st.ride.to, st.toAt)}>Αποβίβαση: {st.ride.to} <span class="caret" aria-hidden="true">{openInline === `${k}:to` ? "▴" : "▾"}</span></button></span>
             {#if openInline === `${k}:from` && st.fromStop}
               <div class="inline"><StopBoardMini {app} stopId={st.fromStop} name={st.ride.from} oncard={() => openStopCard(st.fromStop, st.ride.from, st.fromAt)} /></div>
             {/if}
@@ -1110,6 +1111,8 @@
   .tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { .tog, .tog::after { transition: none; } }
   .inline { padding: 0 0 8px calc(var(--tw) + 36px); }
+  @media (max-width: 719px) { .followbox { position: sticky; top: 0; z-index: 2; } }
+  .caret { color: var(--accent); font-size: 11px; line-height: 1; }
   .st.following { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; background: var(--accent-soft); }
   .st.end.following { background: none; }
   .back { flex: 1; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 8px; margin-left: -6px; border: 0;

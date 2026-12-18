@@ -33,6 +33,11 @@
     status = "ok";
   }
 
+  function reload() {
+    status = "loading";
+    void load(v2Id, gen);
+  }
+
   $effect(() => {
     const id = v2Id;
     const g = ++gen;
@@ -50,18 +55,18 @@
   };
 </script>
 
-<div class="mini" role="region" aria-label="Γραμμές που περνούν από {name}">
+<div class="mini" role="region" aria-label="Επόμενες αφίξεις · {name}">
   <div class="minihead">
-    <b>Γραμμές που περνούν</b>
-    <button type="button" class="cardlink" onclick={oncard} title="Η κάρτα της στάσης {name}">{name} ›</button>
+    <b>Επόμενες αφίξεις</b>
+    <button type="button" class="cardlink" onclick={oncard} title="Η κάρτα της στάσης {name}" aria-label="Πλήρης κάρτα στάσης: {name}">Κάρτα στάσης ›</button>
   </div>
   {#if status === "loading" && !rows.length}
     <p class="muted">Φόρτωση αφίξεων…</p>
   {:else if status === "error"}
-    <p class="muted">Δεν φόρτωσαν οι αφίξεις.</p>
+    <p class="muted">Δεν φόρτωσαν οι αφίξεις. <button type="button" class="retry" onclick={reload}>Ξανά</button></p>
   {:else if rows.length}
     <ul class="minirows">
-      {#each rows as r (r.line + "|" + (r.dir ?? r.headsign))}
+      {#each rows.slice(0, 3) as r (r.line + "|" + (r.dir ?? r.headsign))}
         {@const c = colorOf(r.line)}
         {@const t = r.times[0]}
         <li>
@@ -88,6 +93,7 @@
     font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cardlink:hover { text-decoration: underline; }
   .muted { margin: 4px 0; color: var(--muted); font-size: 12px; }
+  .retry { padding: 2px 6px; border: 0; border-radius: 6px; background: var(--control); color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
   .minirows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
   .minirows li { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .pill { flex: none; min-width: 42px; padding: 2px 7px; border-radius: 9px; background: var(--c); color: var(--t); font-size: 12px;

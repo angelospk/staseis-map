@@ -190,9 +190,9 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
   const stopReq = page.waitForRequest(/\/v2\/stops\/stasy/);
   await steps.locator(".st.ride .sname").first().click();
   await stopReq;
-  const mini = page.getByRole("region", { name: /Γραμμές που περνούν από Ομόνοια/ });
+  const mini = page.getByRole("region", { name: /Επόμενες αφίξεις · Ομόνοια/ });
   await expect(mini).toBeVisible();
-  await expect(mini).toContainText("Γραμμές που περνούν");
+  await expect(mini).toContainText("Επόμενες αφίξεις");
   await expect(mini).toContainText("M1");
   await expect(mini).toContainText("Κηφισιά");
   await expect(mini).toContainText("2′");
@@ -222,7 +222,7 @@ test("a tight trip suggests an alternative with its time difference, and «Δε�
   await cards.nth(1).click();
   const box = page.locator(".tightbox");
   await expect(box).toContainText("Οριακά");
-  await expect(box).toContainText("Εναλλακτική");
+  await expect(box).toContainText("Πιο άνετη επιλογή");
   await expect(box).toContainText("+4′");
   await box.getByRole("button", { name: "Δες την" }).click();
   await expect(page.locator(".tightbox")).toHaveCount(0);
@@ -268,6 +268,7 @@ test("the start reminder and the Telegram switch: «Πες μου πότε να 
   await rem.check();
   await expect(rem).toBeChecked();
   await expect(page.locator(".rrow").first()).toContainText("Θα σου πω στις 21:27");
+  await expect(page.locator(".rrow").nth(1)).toContainText("Άνοιξε το Telegram");
   await page.clock.fastForward(5 * 60_000);
   await expect(page.getByRole("alert")).toContainText("Ώρα να ξεκινήσεις");
   await expect(page.getByRole("alert")).toContainText("ξεκίνα στις 21:27");

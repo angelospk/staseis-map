@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, rideKind, walkText,
+import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planChangeWait, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, rideKind, walkText,
   type Itinerary, type PlanResponse, type PlanSummary } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
