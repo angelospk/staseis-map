@@ -568,6 +568,7 @@ export class AppState {
 
   // A station from a link knows only its folded name: found once the metro data is in.
   private pendingStation = $state<string | null>(null);
+  // Shared station links may carry the canonical hyphenated STASY id; resolve them through stationCard.
   private findStation() {
     const want = this.pendingStation;
     if (!want || !this.metro) return;
