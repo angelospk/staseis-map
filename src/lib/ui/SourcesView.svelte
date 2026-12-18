@@ -74,7 +74,7 @@
       <p>Οι διαδρομές, οι στάσεις και το πρόγραμμα του {city.agency}.</p>
       <p class="src"><a href={city.gtfsPage} target="_blank" rel="noopener">{city.gtfsHost === "citybus.gr" ? `Δρομολόγια και στάσεις του ${city.agency} (citybus.gr)` : `Αρχείο GTFS του ${city.agency} (${city.gtfsHost})`}</a></p>
       {#if city.rail}
-      <p>Μετρό, ΗΣΑΠ και τραμ: σταθμοί από το GTFS της ΣΤΑΣΥ, χάραξη γραμμών από το OpenStreetMap.</p>
+      <p>Μετρό, ΗΣΑΠ και τραμ: σταθμοί από το GTFS της ΣΤΑΣΥ, χάραξη γραμμών και έξοδοι σταθμών από το OpenStreetMap.</p>
       <p class="src"><a href={STASY_GTFS_PAGE} target="_blank" rel="noopener">GTFS της ΣΤΑΣΥ (data.gov.gr)</a><span aria-hidden="true">&nbsp;·&nbsp;</span><a
         href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap (ODbL)</a></p>
       <p>Δημοτικά λεωφορεία: διαδρομές και στάσεις από το OpenStreetMap, χωρίς ώρες· το πρόγραμμα είναι στη σελίδα κάθε δήμου.</p>

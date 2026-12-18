@@ -20,6 +20,7 @@
   import Bell from "./Bell.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import { walkUrl } from "../maps";
+  import { cachedMetroExits, loadMetroExits, stepExit, type MetroExits, type NamedMetroExit } from "../metroExits";
   import { alertTargets, anyMetro, boardings, centre, distM, findTransfers, findTrips, geocode, legTrip, loadTripIndex, metroDirect, metroPlaces, nearestStation, places, searchPlaces,
     staleIndex, suggest, termini, toggleTripLine, type Pt, type TripIndex, type TripLine, type TripTransfer } from "../trip";
 
@@ -376,6 +377,39 @@
   const detailSum = $derived.by(() => { void accents; return detailIt && plan ? planSummary(detailIt, plan.r, nowS) : null; });
   const steps = $derived.by((): PlanStep[] => { void accents; return detailIt && plan ? planSteps(detailIt, plan.r) : []; });
   const stepIcon = (r: PlanRide): IconName => r.kind;
+  // The station exits (OSM, offline): loaded once, named on the entry/exit steps.
+  let metroExits = $state.raw<MetroExits | null>(cachedMetroExits());
+  $effect(() => {
+    if (!detailIt) return;
+    let live = true;
+    if (!metroExits) void loadMetroExits().then(() => { if (live) metroExits = cachedMetroExits(); });
+    return () => { live = false; };
+  });
+  const exitFor = (k: number) => metroExits && from && to ? stepExit(metroExits, steps, k, from.pts[0], to.pts[0]) : null;
+  type StationStep = Extract<PlanStep, { kind: "station" }>;
+  function stationTitle(st: StationStep): string {
+    if (st.entry) return `Στην αποβάθρα · σταθμός ${st.station}`;
+    if (st.exit) return `Έξοδος από τον σταθμό ${st.station}`;
+    return st.line ? `Αλλαγή στη ${st.line} · ${st.station}` : `Αλλαγή · ${st.station}`;
+  }
+  function stationColor(k: number): string {
+    const st = steps[k];
+    if (st?.kind !== "station") return "var(--muted)";
+    if (st.exit) {
+      for (let i = k - 1; i >= 0; i--) {
+        const p = steps[i];
+        if (p.kind === "ride") return p.ride.color;
+        if (p.kind === "station") break;
+      }
+      return "var(--muted)";
+    }
+    for (let i = k + 1; i < steps.length; i++) {
+      const p = steps[i];
+      if (p.kind === "ride") return p.ride.color;
+      if (p.kind === "station") break;
+    }
+    return "var(--muted)";
+  }
   // A stop of a step tapped: the map goes there (on a phone the planner folds so it shows).
   function focusStop(at: [number, number]) {
     app.flyTo([at[1], at[0]]);
@@ -558,6 +592,14 @@
   <span class="mode" style:--c={r.color} style:--t={r.text}><Icon name={stepIcon(r)} size={14} />{r.label}</span>
 {/snippet}
 
+{#snippet via(ex: { exit: NamedMetroExit; entry: boolean }, label: string)}
+  <span class="via">
+    <Icon name="exit" size={14} />
+    <span>{label}: {ex.exit.name}</span>
+    {#if ex.exit.wheelchair}<span class="lift" role="img" aria-label="Ανελκυστήρας" title="Ανελκυστήρας"><Icon name="lift" size={14} /></span>{/if}
+  </span>
+{/snippet}
+
 <div class="trip" role="dialog" tabindex="-1" aria-labelledby="trip-h" {@attach focusIn}
   onkeydown={e => { if (e.key === "Escape" && !openField) { e.stopPropagation(); if (detail) backToList(); else close(); } }}>
   {#if folded && from && to && (planShown || detailSum || trips || planRows.length)}
@@ -602,7 +644,15 @@
     <ol class="steps" aria-label="Βήματα">
       <li class="st end start"><span class="t tnum">{s.depart}</span><i class="node" aria-hidden="true"></i><b>{from?.label}</b></li>
       {#each steps as st, k (k)}
-        {#if st.kind === "walk"}
+        {#if st.kind === "station"}
+          {@const ex = st.entry || st.exit ? exitFor(k) : null}
+          <li class="st station" style:--c={stationColor(k)}>
+            <span class="body">
+              <span class="stile"><Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span></span>
+              {#if ex}{@render via(ex, st.entry ? "Είσοδος" : "Έξοδος")}{/if}
+            </span>
+          </li>
+        {:else if st.kind === "walk"}
           <li class="st walk">
             <span class="body">
               <span class="wline"><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</span>
@@ -612,6 +662,7 @@
             </span>
           </li>
         {:else}
+          {@const ex = exitFor(k)}
           {#if st.change}<li class="st xfer"><span class="body"><Icon name="swap" size={14} /> Αλλαγή · αναμονή {st.wait}′</span></li>{/if}
           <li class="st ride" style:--c={st.ride.color}>
             <span class="sl"><span class="t tnum">{st.depart}</span><i class="node" aria-hidden="true"></i>
@@ -619,6 +670,7 @@
             <span class="body">
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
               <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′</small>
+              {#if ex}{@render via(ex, "Έξοδος")}{/if}
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
               <button type="button" class="sname" title="Η στάση στον χάρτη" onclick={() => focusStop(st.toAt)}>Αποβίβαση: {st.ride.to}</button></span>
@@ -948,6 +1000,13 @@
   .st.start::before { top: 50%; }
   .st.end:not(.start)::before { bottom: 50%; }
   .st.ride::before { left: calc(var(--rx) - 2px); top: 14px; bottom: 14px; border-left: 0; width: 5px; border-radius: 3px; background: var(--c); opacity: 1; }
+  .st.station::before { left: calc(var(--rx) - 2px); top: 14px; bottom: 14px; border-left: 0; width: 5px; border-radius: 3px; background: var(--c); opacity: 1; }
+  .st.station .body { padding-top: 8px; padding-bottom: 8px; }
+  .stile { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; max-width: 100%; padding: 6px 10px; border-radius: 10px;
+    background: var(--surface); border: 1px solid var(--border); color: var(--fg); font-size: 14px; font-weight: 600; line-height: 1.3; }
+  .stile .tnum { margin-left: 4px; color: var(--muted); font-weight: 600; font-size: 13px; }
+  .via { display: inline-flex; align-items: center; gap: 5px; margin-top: 5px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+  .via .lift { display: inline-grid; place-items: center; color: var(--muted); }
   .st.end, .sl { display: grid; grid-template-columns: var(--tw) 20px 1fr; align-items: center; column-gap: 8px; min-height: 30px; }
   .t { justify-self: end; font-size: 12.5px; font-weight: 700; }
   .node { position: relative; z-index: 1; justify-self: center; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%;
