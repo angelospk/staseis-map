@@ -174,6 +174,11 @@ describe("titleCase", () => {
     expect(titleCase("ΘΡΑΚΟΜΑΚΕΔΟΝΩΝ")).toBe("Θρακομακεδόνων");
     expect(titleCase("ΠΑΡΝΗΘΟΣ")).toBe("Πάρνηθος");
   });
+  it("keeps the Heraklion place name Gazi in parity with the app", () => {
+    expect(titleCase("ΛΙΜΑΝΙ-ΓΑΖΙ")).toBe("Λιμάνι-Γάζι");
+    expect(titleCase("ΑΕΡΟΔΡΟΜΙΟ-ΓΑΖΙ")).toBe("Αεροδρόμιο-Γάζι");
+    expect(titleCase("ΓΑΖΙΑΣ")).toBe("Γαζίας");
+  });
   it("acronyms stay in capitals", () => {
     expect(titleCase("ΙΚΑ ΚΥΨΕΛΗΣ")).toBe("ΙΚΑ Κυψέλης");
     expect(titleCase("ΣΤ. ΗΣΑΠ")).toBe("Στ. ΗΣΑΠ");
