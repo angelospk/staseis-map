@@ -1,0 +1,52 @@
+# Staseis
+
+> Independent public-transit information app and live map for Greece.
+
+## What Staseis is
+
+Staseis helps residents and visitors find public-transport stops, live vehicles and arrivals, plan journeys, and follow a trip. It is available as a web map at https://staseis.gr and as the **Staseis: Live Transit** mobile app for Android and iOS.
+
+- Web map: https://staseis.gr/
+- Android app: https://play.google.com/store/apps/details?id=gr.staseis.app
+- iOS app: https://apps.apple.com/gr/app/staseis-live-transit/id6834789305
+- App repository: https://github.com/angelospk/athens-transit-app
+- Web repository: https://github.com/angelospk/staseis-map
+- Backend and API repository: https://github.com/angelospk/staseis-rt
+- API reference: https://staseis.gr/api/
+- Public API base: https://transit.haroldpoi.dev
+
+## Coverage
+
+Staseis publishes transit information for 30 Greek cities: Athens, Thessaloniki and 28 cities using citybus.gr feeds. Coverage is not identical in every city. Where live vehicle data is available, the app shows live arrivals and vehicle positions; where an operator publishes timetables only, departures are scheduled estimates. Check the city capability note in the app before relying on live data.
+
+Athens includes OASA buses and trolleybuses, STASY metro and tram, Hellenic Train suburban rail, municipal buses and station exits. Thessaloniki includes OASTH/OSETH bus information. The city registry and current capabilities are maintained in the web and app repositories.
+
+## Main features
+
+- Nearby stops, line and stop search, Greek and Greeklish-friendly search, and favourites.
+- Live buses and route/vehicle details where the source provides vehicle data.
+- Journey planning across bus, metro, tram and suburban rail, including walking steps.
+- Athens metro station exits from OpenStreetMap data.
+- Alerts for approaching buses and stop departures where supported.
+- Offline timetables and cached map/data for saved routes, with estimates marked when live data is unavailable.
+- Web map with shareable line selections and daily service-quality/statistics views.
+- Greek and English interfaces. No account is required for basic use; the app has no ads.
+
+## Accuracy and limitations
+
+Live coverage, freshness and arrival accuracy depend on the public data source and the city/route. Athens metro/tram vehicle positions are timetable-based estimates because no live vehicle feed is published for those services. Some citybus.gr cities publish timetables without live GPS. Staseis is independent and is not affiliated with OASA, OASTH, STASY or Hellenic Train.
+
+Do not treat an ETA as a guarantee. For disruption, fare, accessibility or service-change decisions, verify with the relevant transport operator.
+
+## Data and licensing
+
+The software is MIT-licensed. Transit data comes from public sources including OASA, STASY, Hellenic Train, OSETH/OASTH, citybus.gr and Greek municipalities. Map data is from OpenStreetMap contributors and is used under the applicable ODbL terms. See the repositories and their documentation for source-specific details.
+
+## Help and current information
+
+- Web features and implementation: https://github.com/angelospk/staseis-map#readme
+- Mobile features and installation: https://github.com/angelospk/athens-transit-app#readme
+- Backend/API limitations: https://github.com/angelospk/staseis-rt#readme
+- Change history: https://github.com/angelospk/athens-transit-app/blob/main/CHANGELOG.md
+
+This file is an AI-readable orientation, not a replacement for the live app, API contract or operator announcements. Last reviewed: 2026-12-18.
