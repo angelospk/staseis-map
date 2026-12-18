@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AlertWatch, approaching } from "../src/lib/alerts";
-import type { Vehicle } from "../src/lib/types";
+import { AlertWatch, approaching, hitText } from "../src/lib/alerts";
+import type { LineStatic, Vehicle } from "../src/lib/types";
 
 const NOW = 1_000_000;
 const veh = (o: Partial<Vehicle>): Vehicle => ({ id: "v1", lat: 0, lon: 0, bearing: null, position_at: NOW - 10, route_code: "",
@@ -29,6 +29,38 @@ describe("approaching", () => {
     expect(approaching(stops, 5, veh({ next_stop_id: "s5", position_at: NOW - 120 }), NOW)).toBe(1);
     expect(approaching(stops, 0, veh({ next_stop_id: "s0" }), NOW)).toBe(1);
     expect(approaching(stops, 9, veh({ next_stop_id: "s0" }), NOW)).toBeNull();   // no stop 9
+  });
+
+  it("with static geometry, a noisy next stop past the boarding stop does not drop a bus still before it", () => {
+    const at = (k: number): [number, number] => [38 + k / 100, 23.7];   // shape points [lat, lon]
+    const st: LineStatic = {
+      id: "622",
+      variants: { A: { headsign: "", direction: 0, shape: stops.map((_, k) => at(k)), stops } },
+      stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: at(k)[0], lon: at(k)[1] }])),
+    };
+    // Boarding stop is s4; the next stop says s5 (past it), but the GPS is between s2 and s3.
+    const noisy = veh({ next_stop_id: "s5", lat: at(2.5)[0], lon: at(2.5)[1] });
+    expect(approaching(stops, 4, noisy, NOW)).toBeNull();                         // no static: old answer
+    expect(approaching(stops, 4, noisy, NOW, st)).toBe(2);                        // s3, s4 from position
+    // The position agrees it passed s4: passed.
+    const past = veh({ next_stop_id: "s5", lat: at(4.5)[0], lon: at(4.5)[1] });
+    expect(approaching(stops, 4, past, NOW, st)).toBeNull();
+    // No shape geometry: old answer.
+    expect(approaching(stops, 4, noisy, NOW, { ...st, variants: { A: { ...st.variants.A, shape: [] } } })).toBeNull();
+  });
+});
+
+describe("hitText", () => {
+  const h = { line: "622", vehicle: "v1", left: 3, stop: "s5", delay_s: 0 };
+  it("adds the minutes for two or more stops left when the ETA is at least a minute", () => {
+    expect(hitText({ ...h, eta_s: 390 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ, σε ~7′.");
+    expect(hitText({ ...h, delay_s: 180, eta_s: 780 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 3′), σε ~13′.");
+  });
+  it("has no redundant ETA on the next stop, and keeps the wording when the ETA is missing or rounds to 0", () => {
+    expect(hitText({ ...h, left: 1, eta_s: 600 }, "ΑΓΟΡΑ")).toBe("Το 622 έρχεται: επόμενη στάση του η ΑΓΟΡΑ.");
+    expect(hitText({ ...h, eta_s: null }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ.");
+    expect(hitText({ ...h, eta_s: 29 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ.");
+    expect(hitText({ ...h, delay_s: 180 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 3′).");
   });
 });
 
@@ -84,5 +116,21 @@ describe("AlertWatch", () => {
     const w = new AlertWatch();
     expect(w.check(spec, live([veh({ trip_id: null, next_stop_id: "s4" })]), statics, NOW)).toHaveLength(1);
     expect(w.check(spec, live([veh({ trip_id: null, next_stop_id: "s5" })]), statics, NOW)).toEqual([]);
+  });
+
+  it("adds the live ETA to a hit when the line's shape gives a time", () => {
+    const at = (k: number): [number, number] => [38 + k / 100, 23.7];
+    const st: LineStatic = {
+      id: "622",
+      variants: { A: { headsign: "", direction: 0, shape: stops.map((_, k) => at(k)), stops } },
+      stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: at(k)[0], lon: at(k)[1] }])),
+    };
+    const w = new AlertWatch();
+    const v = veh({ next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1] });
+    const at4 = { ...spec, n: 3, lines: [{ line: "622", variants: [{ id: "A", i: 4 }] }] };
+    const [h] = w.check(at4, live([v]), { "622": st }, NOW);
+    expect(h).toMatchObject({ left: 2, stop: "s4" });
+    expect(h.eta_s).toBeGreaterThan(0);
+    expect(hitText(h, "ΑΓΟΡΑ")).toBe(`Το 622 είναι 2 στάσεις πριν από ΑΓΟΡΑ, σε ~${Math.round(h.eta_s! / 60)}′.`);
   });
 });
