@@ -16,7 +16,11 @@ import json
 import os
 import re
 import sqlite3
+import sys
+import threading
+import time
 import unicodedata
+from collections import OrderedDict
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,6 +28,8 @@ from pathlib import Path
 ADDRESS = re.compile(r"^(.+?)\s+([1-9][0-9]{0,3})(?:\s*,\s*([^,]+))?$")
 DESCRIPTOR = re.compile(r"^(ΛΕΩΦΟΡΟΣ|ΛΕΩΦ\.?|ΟΔΟΣ|ΟΔ\.?)\s+")
 HOP_HEADERS = {"connection", "transfer-encoding", "content-length", "date", "server"}
+CACHE_HEADERS = {"etag", "last-modified", "cache-control", "expires", "age"}
+SKIP = object()
 
 
 def norm(value):
@@ -74,7 +80,10 @@ class Cadastre:
         finally:
             db.close()
         self.path = path
-        self.cities = [(code, self._base_label(label)) for code, label in rows]
+        self.label_codes = {}
+        for code, label in rows:
+            self.label_codes.setdefault(self._base_label(label), set()).add(code)
+        self._local = threading.local()
 
     @staticmethod
     def _base_label(label):
@@ -89,32 +98,52 @@ class Cadastre:
             text = self._base_label(raw)
             if not text:
                 continue
-            for code, label in self.cities:
-                if text == label:
-                    out.add(code)
-                elif text == "ΑΘΗΝΑ" and label == "ΑΘΗΝΑΙΩΝ":
-                    out.add(code)
-                elif text == "ΘΕΣΣΑΛΟΝΙΚΗ" and label == "ΘΕΣΣΑΛΟΝΙΚΗΣ":
-                    out.add(code)
+            out.update(self.label_codes.get(text, ()))
+            if text == "ΑΘΗΝΑ":
+                out.update(self.label_codes.get("ΑΘΗΝΑΙΩΝ", ()))
+            elif text == "ΘΕΣΣΑΛΟΝΙΚΗ":
+                out.update(self.label_codes.get("ΘΕΣΣΑΛΟΝΙΚΗΣ", ()))
         return out
 
+    def _connection(self):
+        db = getattr(self._local, "conn", None)
+        if db is None:
+            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=0.5)
+            self._local.conn = db
+        return db
+
     def lookup(self, street, number, code):
-        db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
-        try:
-            rows = db.execute(
-                "SELECT x, y FROM point WHERE street=? AND num=? AND city=?",
-                (norm(street), int(number), code),
-            ).fetchall()
-        finally:
-            db.close()
+        rows = self._connection().execute(
+            "SELECT x, y FROM point WHERE street=? AND num=? AND city=?",
+            (norm(street), int(number), code),
+        ).fetchall()
         return [(x / 1e6, y / 1e6) for x, y in rows]
+
+    def close_thread(self):
+        db = getattr(self._local, "conn", None)
+        if db is not None:
+            db.close()
+            self._local.conn = None
 
 
 class GeocodeProxy(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
 
     def log_message(self, *_args):
         pass  # never log the query text
+
+    def finish(self):
+        server = getattr(self, "server", None)
+        local = getattr(server, "backend_local", None)
+        conn = getattr(local, "conn", None) if local is not None else None
+        if conn is not None:
+            conn.close()
+            local.conn = None
+        cadastre = getattr(server, "cadastre", None)
+        if cadastre is not None:
+            cadastre.close_thread()
+        super().finish()
 
     def _cors_headers(self):
         self.send_header("Access-Control-Allow-Origin", self.server.cors_origin)
@@ -134,19 +163,32 @@ class GeocodeProxy(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _backend(self, path, params):
+    def _backend(self, path, params, timeout=10):
         query = urllib.parse.urlencode(params)
         target = path + (f"?{query}" if query else "")
         host, port = self.server.tachyon
-        conn = http.client.HTTPConnection(host, port, timeout=10)
+        local = self.server.backend_local
+        conn = getattr(local, "conn", None)
+        if conn is None:
+            conn = http.client.HTTPConnection(host, port, timeout=timeout)
+            local.conn = conn
+        else:
+            conn.timeout = timeout
+            if conn.sock is not None:
+                conn.sock.settimeout(timeout)
         try:
             conn.request("GET", target, headers={"Accept": "application/json"})
             response = conn.getresponse()
             body = response.read()
             headers = dict(response.getheaders())
+            if response.will_close:
+                conn.close()
+                local.conn = None
             return response.status, headers, body
-        finally:
+        except Exception:
             conn.close()
+            local.conn = None
+            raise
 
     def do_OPTIONS(self):
         parsed = urllib.parse.urlsplit(self.path)
@@ -167,23 +209,42 @@ class GeocodeProxy(BaseHTTPRequestHandler):
         pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
         hint = any(key == "hint" and value == "1" for key, value in pairs)
         params = [(key, value) for key, value in pairs if key != "hint"]
+        key = (parsed.path, tuple(params), hint)
+        cached = self.server.cache.get(key)
+        if cached is not None:
+            status, headers, body = cached
+            self._send(status, headers, body, headers.get("Content-Type", "application/json; charset=utf-8"))
+            return
         try:
             status, headers, body = self._backend(parsed.path, params)
-        except OSError:
+        except (OSError, http.client.HTTPException):
             self._send(502, {"Cache-Control": "no-store"}, b'{"error":"geocoder_unavailable"}')
             return
 
+        cacheable = status == 200
         layer = next((value for key, value in params if key == "layer"), None)
-        if status == 200 and hint and layer == "address":
+        if hint and layer == "address" and status == 200:
             try:
                 data = json.loads(body)
             except (ValueError, AttributeError):
                 data = None
             features = data.get("features") if isinstance(data, dict) else None
-            if isinstance(features, list) and not features:
-                hinted = self._hint(parsed.path, params, headers)
-                if hinted is not None:
-                    status, headers, body = 200, hinted[0], hinted[1]
+            if not isinstance(features, list):
+                cacheable = False
+            elif not features:
+                if self.server.cadastre is None or not self.server.hint_slots.acquire(blocking=False):
+                    cacheable = False
+                else:
+                    try:
+                        hinted = self._hint(parsed.path, params, headers)
+                    finally:
+                        self.server.hint_slots.release()
+                    if hinted is SKIP:
+                        cacheable = False
+                    elif hinted is not None:
+                        status, headers, body = 200, hinted[0], hinted[1]
+        if cacheable:
+            self.server.cache.put(key, (status, dict(headers), body))
         self._send(status, headers, body, headers.get("Content-Type", "application/json; charset=utf-8"))
 
     def _hint(self, path, params, base_headers):
@@ -192,24 +253,30 @@ class GeocodeProxy(BaseHTTPRequestHandler):
         if not query:
             return None
         street, number, locality = query
-        locality_codes = self.server.cadastre.codes_for([locality])
+        cadastre = self.server.cadastre
+        if cadastre is None:
+            return SKIP
+        try:
+            locality_codes = cadastre.codes_for([locality])
+        except (sqlite3.Error, OSError):
+            return SKIP
         if len(locality_codes) != 1:
             return None
         try:
             status, street_headers, body = self._backend(
-                path, [(key, value) for key, value in params if key != "layer"],
+                path, [(key, value) for key, value in params if key != "layer"], timeout=3,
             )
-        except OSError:
-            return None
+        except (OSError, http.client.HTTPException):
+            return SKIP
         if status != 200:
-            return None
+            return SKIP
         try:
             data = json.loads(body)
         except (ValueError, AttributeError):
-            return None
+            return SKIP
         features = data.get("features") if isinstance(data, dict) else None
         if not isinstance(features, list):
-            return None
+            return SKIP
         streets = []
         for feature in features:
             properties = feature.get("properties") if isinstance(feature, dict) else None
@@ -221,14 +288,17 @@ class GeocodeProxy(BaseHTTPRequestHandler):
             return None
         source = streets[0]
         properties = source["properties"]
-        tachyon_codes = self.server.cadastre.codes_for(
-            [properties.get("city"), properties.get("district")]
-        )
-        codes = locality_codes & tachyon_codes
-        if len(codes) != 1:
-            return None
-        code = next(iter(codes))
-        rows = self.server.cadastre.lookup(properties.get("name") or street, number, code)
+        try:
+            tachyon_codes = cadastre.codes_for(
+                [properties.get("city"), properties.get("district")]
+            )
+            codes = locality_codes & tachyon_codes
+            if len(codes) != 1:
+                return None
+            code = next(iter(codes))
+            rows = cadastre.lookup(properties.get("name") or street, number, code)
+        except (sqlite3.Error, OSError):
+            return SKIP
         if not rows:
             return None
         feature = copy.deepcopy(source)
@@ -241,7 +311,11 @@ class GeocodeProxy(BaseHTTPRequestHandler):
             {"type": "FeatureCollection", "features": [feature]}, ensure_ascii=False
         ).encode()
         headers = {**base_headers, **street_headers}
+        for key in list(headers):
+            if key.lower() in CACHE_HEADERS:
+                del headers[key]
         headers["Content-Type"] = "application/json; charset=utf-8"
+        headers["Cache-Control"] = "no-store"
         return headers, output
 
 
@@ -250,11 +324,53 @@ class HintServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
+class ResponseCache:
+    def __init__(self, max_entries=2000, ttl=600, max_body=65536):
+        self.max_entries = max_entries
+        self.ttl = ttl
+        self.max_body = max_body
+        self._items = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key):
+        now = time.monotonic()
+        with self._lock:
+            item = self._items.get(key)
+            if item is None:
+                return None
+            expires, value = item
+            if expires <= now:
+                del self._items[key]
+                return None
+            self._items.move_to_end(key)
+            return value
+
+    def put(self, key, value):
+        if len(value[2]) > self.max_body:
+            return
+        with self._lock:
+            self._items[key] = (time.monotonic() + self.ttl, value)
+            self._items.move_to_end(key)
+            while len(self._items) > self.max_entries:
+                self._items.popitem(last=False)
+
+    def clear(self):
+        with self._lock:
+            self._items.clear()
+
+
 def make_server(listen, tachyon_url, db_path, cors_origin="*"):
     parsed = urllib.parse.urlsplit(tachyon_url)
     server = HintServer(listen, GeocodeProxy)
     server.tachyon = (parsed.hostname or "127.0.0.1", parsed.port or 80)
-    server.cadastre = Cadastre(db_path)
+    try:
+        server.cadastre = Cadastre(db_path)
+    except (OSError, sqlite3.Error) as exc:
+        print(f"staseis geocode: Cadastre hint disabled: {type(exc).__name__}", file=sys.stderr, flush=True)
+        server.cadastre = None
+    server.hint_slots = threading.BoundedSemaphore(4)
+    server.cache = ResponseCache()
+    server.backend_local = threading.local()
     server.cors_origin = cors_origin
     return server
 

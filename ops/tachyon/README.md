@@ -16,6 +16,28 @@ street and number from the Cadastre, plus candidate coordinates). The client
 only pre-positions the manual confirmation pin; declarations never become
 exact or routable addresses. The proxy adds CORS and never logs query text.
 
+Phase 0 resilience and Phase 1 performance safeguards:
+
+- Cadastre load is optional at startup and fail-open at lookup. A missing or
+  broken database logs one query-free warning (`Cadastre hint disabled`) and
+  the proxy keeps serving Tachyon. Hint lookup or secondary-backend failures
+  return the original response instead of an error.
+- Primary upstream errors, including truncated `HTTPException` responses,
+  return `502` with `Cache-Control: no-store`. Rewritten hint responses strip
+  upstream `ETag`, `Last-Modified`, `Cache-Control`, `Expires` and `Age` and
+  send `Cache-Control: no-store`.
+- At most 4 hint enrichments run at once (non-blocking semaphore). Extra hint
+  requests return the original response immediately. Secondary Tachyon timeout
+  is 3 s; SQLite lookup timeout is 0.5 s; primary timeout stays 10 s.
+- A bounded in-process cache holds 2,000 responses for 10 minutes (entries up
+  to 64 KiB). It caches definitive negatives; transient hint errors and
+  busy-slot responses are not cached. It is memory-only, per-process, and
+  never persisted. Do not enable Cloudflare/edge caching for `/api`: URLs
+  contain user queries.
+- Each client thread keeps a read-only SQLite connection, uses a municipality
+  lookup map, reuses a keep-alive connection to Tachyon, and disables Nagle on
+  client responses. Thread resources close with the client connection.
+
 Files in `/opt/staseis-geocode`, root-owned and read-only to the services:
 
 - `tachyon`: official v0.2.1 Linux x86_64 binary, SHA-256
@@ -54,9 +76,11 @@ Photon with the city centre.
 
 Both production build and E2E tests use `VITE_GEOCODE_URL` from `deploy.yml`.
 To roll back to Photon, remove this variable and rebuild/deploy. To roll back
-to Tachyon alone, install the prior single unit on `127.0.0.1:18789` and
-disable `staseis-geocode-tachyon`. Do not stop the geocoder until clients with
-the preceding build have had time to update.
+to Tachyon alone at the same hostname, stop `staseis-geocode`, point the
+backend unit at `127.0.0.1:18789` (it already passes `--cors-origin *`), and
+restart `staseis-geocode-tachyon`; keep the Cloudflare tunnel unchanged. Do not
+stop the geocoder until clients with the preceding build have had time to
+update.
 
 The benchmark verifies result labels, not all building coordinates. Rizari 2
 has two OSM address entries in different neighbourhoods; the first-result

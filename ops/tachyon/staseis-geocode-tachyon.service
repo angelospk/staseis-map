@@ -6,7 +6,7 @@ StartLimitBurst=5
 
 [Service]
 DynamicUser=yes
-ExecStart=/opt/staseis-geocode/tachyon serve --data /opt/staseis-geocode/shards --listen 127.0.0.1:18790 --workers 2
+ExecStart=/opt/staseis-geocode/tachyon serve --data /opt/staseis-geocode/shards --listen 127.0.0.1:18790 --workers 2 --cors-origin *
 Restart=on-failure
 RestartSec=5
 MemoryMax=256M

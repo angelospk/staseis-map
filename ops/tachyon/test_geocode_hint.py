@@ -1,6 +1,8 @@
 """Tests for the local geocoder proxy and its Cadastre pin hint."""
 
+import contextlib
 import http.server
+import io
 import json
 import sqlite3
 import tempfile
@@ -10,6 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 import geocode_hint as gh
 
@@ -39,8 +42,10 @@ HOUSE = {
 
 
 class FakeTachyon(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     requests = []
     override = None
+    extra_headers = {}
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -50,6 +55,14 @@ class FakeTachyon(http.server.BaseHTTPRequestHandler):
         layer = params.get("layer", [None])[0]
         if FakeTachyon.override is not None:
             body = FakeTachyon.override(q, layer)
+            if body == b"__truncated__":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", "100")
+                self.end_headers()
+                self.wfile.write(b'{"features":')
+                self.close_connection = True
+                return
         else:
             if layer == "address":
                 features = [HOUSE] if q.startswith("Διονυσιου") else []
@@ -63,6 +76,8 @@ class FakeTachyon(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        for key, value in FakeTachyon.extra_headers.items():
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -117,12 +132,25 @@ class ProxyTest(unittest.TestCase):
     def setUp(self):
         FakeTachyon.requests.clear()
         FakeTachyon.override = None
+        FakeTachyon.extra_headers = {}
+        self.server.cache.clear()
         self.addCleanup(setattr, FakeTachyon, "override", None)
+        self.addCleanup(setattr, FakeTachyon, "extra_headers", {})
 
     def get(self, **params):
         url = self.base + "?" + urllib.parse.urlencode(params)
         with urllib.request.urlopen(url) as response:
             return json.load(response)
+
+    def get_http(self, base=None, **params):
+        url = (base or self.base) + "?" + urllib.parse.urlencode(params)
+        try:
+            response = urllib.request.urlopen(url)
+        except urllib.error.HTTPError as exc:
+            with exc:
+                return exc.code, dict(exc.headers.items()), exc.read()
+        with response:
+            return response.status, dict(response.headers.items()), response.read()
 
     def test_hint_added_for_matching_municipality(self):
         body = self.get(
@@ -149,10 +177,11 @@ class ProxyTest(unittest.TestCase):
     def test_hint_requires_opt_in(self):
         for extra in ({}, {"hint": "cadastre"}):
             with self.subTest(extra=extra):
+                self.server.cache.clear()
+                FakeTachyon.requests.clear()
                 body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", limit="8", **extra)
                 self.assertEqual(body["features"], [])
                 self.assertEqual(len(FakeTachyon.requests), 1)
-                FakeTachyon.requests.clear()
 
     def test_existing_address_result_is_not_overridden(self):
         body = self.get(
@@ -179,11 +208,13 @@ class ProxyTest(unittest.TestCase):
         for bad in (b"{}", b'{"features":null}', b'{"features":"x"}',
                     b'{"features":[1]}', b'{"features":[{"properties":null}]}'):
             with self.subTest(bad=bad):
+                self.server.cache.clear()
                 FakeTachyon.requests.clear()
                 FakeTachyon.override = lambda q, layer, bad=bad: empty if layer == "address" else bad
                 body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
                 self.assertEqual(body["features"], [])
                 self.assertEqual(len(FakeTachyon.requests), 2)
+        self.server.cache.clear()
         FakeTachyon.requests.clear()
         FakeTachyon.override = lambda q, layer: b"{}"
         body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
@@ -211,6 +242,148 @@ class ProxyTest(unittest.TestCase):
                 body = self.get(q=q, layer="address", hint="1", limit="8")
                 self.assertEqual(body["features"], [])
                 self.assertTrue(all("hint" not in params for _, params in FakeTachyon.requests))
+
+
+    def start_server(self, db_path):
+        server = gh.make_server(
+            ("127.0.0.1", 0),
+            f"http://127.0.0.1:{self.backend.server_port}",
+            db_path,
+        )
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}/api", server
+
+    def test_startup_without_cadastre_serves_legacy(self):
+        missing = Path(self.tmp.name) / "missing.sqlite"
+        corrupt = Path(self.tmp.name) / "corrupt.sqlite"
+        corrupt.write_bytes(b"not a sqlite database")
+        for path in (missing, corrupt):
+            with self.subTest(path=path.name):
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    base, server = self.start_server(path)
+                self.assertIsNone(server.cadastre)
+                self.assertIn("Cadastre hint disabled", stderr.getvalue())
+                self.assertNotIn("Φωτομάρα", stderr.getvalue())
+                status, _, body = self.get_http(base, q="Φωτομάρα 56, Αθήνα", limit="8")
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["features"], [STREET])
+                FakeTachyon.requests.clear()
+                hinted = self.get_http(base, q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
+                self.assertEqual(hinted[0], 200)
+                self.assertEqual(json.loads(hinted[2])["features"], [])
+                self.assertEqual(len(FakeTachyon.requests), 1)
+
+    def test_lookup_failure_returns_empty_and_legacy_survives(self):
+        with mock.patch.object(self.server.cadastre, "lookup", side_effect=sqlite3.OperationalError("disk")):
+            status, _, body = self.get_http(
+                q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8",
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["features"], [])
+        status, _, body = self.get_http(q="Φωτομάρα 56, Αθήνα", limit="8")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["features"], [STREET])
+
+    def test_truncated_upstream(self):
+        empty = b'{"type":"FeatureCollection","features":[]}'
+        FakeTachyon.override = lambda q, layer: b"__truncated__"
+        status, headers, body = self.get_http(q="Διονυσιου Αρεοπαγιτου 15", limit="8")
+        self.assertEqual(status, 502)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        self.assertEqual(json.loads(body), {"error": "geocoder_unavailable"})
+        FakeTachyon.override = None
+        status, _, body = self.get_http(q="Φωτομάρα 56, Αθήνα", limit="8")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["features"], [STREET])
+        FakeTachyon.override = lambda q, layer: empty if layer == "address" else b"__truncated__"
+        status, _, body = self.get_http(
+            q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["features"], [])
+        FakeTachyon.override = None
+        FakeTachyon.requests.clear()
+        body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
+        self.assertEqual(body["features"][0]["properties"]["declaration"]["count"], 2)
+        self.assertEqual(len(FakeTachyon.requests), 2)
+        status, _, body = self.get_http(q="Φωτομάρα 56, Αθήνα", limit="8")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["features"], [STREET])
+
+    def test_hint_headers_no_store(self):
+        FakeTachyon.extra_headers = {
+            "ETag": '"x"', "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT",
+            "Cache-Control": "public, max-age=60", "Expires": "Mon, 01 Jan 2024 00:01:00 GMT",
+            "Age": "5",
+        }
+        status, headers, body = self.get_http(
+            q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["features"][0]["properties"]["declaration"]["count"], 2)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        for key in ("ETag", "Last-Modified", "Expires", "Age"):
+            self.assertIsNone(headers.get(key))
+        status, headers, _ = self.get_http(q="Διονυσιου Αρεοπαγιτου 15", limit="8")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("ETag"), '"x"')
+
+    def test_hint_slot_limit_nonblocking(self):
+        for _ in range(4):
+            self.assertTrue(self.server.hint_slots.acquire(blocking=False))
+        try:
+            status, _, body = self.get_http(q="Φωτομάρα 56, Αθήνα", limit="8")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["features"], [STREET])
+            FakeTachyon.requests.clear()
+            status, _, body = self.get_http(
+                q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8",
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["features"], [])
+            self.assertEqual(len(FakeTachyon.requests), 1)
+        finally:
+            for _ in range(4):
+                self.server.hint_slots.release()
+        body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
+        self.assertEqual(body["features"][0]["properties"]["declaration"]["count"], 2)
+
+
+    def test_response_cache_serves_repeat_and_negative(self):
+        first = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
+        self.assertEqual(first["features"][0]["properties"]["declaration"]["count"], 2)
+        self.assertEqual(len(FakeTachyon.requests), 2)
+        FakeTachyon.requests.clear()
+        second = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
+        self.assertEqual(second, first)
+        self.assertEqual(FakeTachyon.requests, [])
+        FakeTachyon.requests.clear()
+        negative = self.get(q="Φωτομάρα 57, Αθήνα", layer="address", hint="1", limit="8")
+        self.assertEqual(negative["features"], [])
+        self.assertEqual(len(FakeTachyon.requests), 2)
+        FakeTachyon.requests.clear()
+        self.assertEqual(
+            self.get(q="Φωτομάρα 57, Αθήνα", layer="address", hint="1", limit="8"),
+            negative,
+        )
+        self.assertEqual(FakeTachyon.requests, [])
+
+    def test_response_cache_is_bounded_and_expires(self):
+        cache = gh.ResponseCache(max_entries=2, ttl=10, max_body=4)
+        cache.put("a", (200, {}, b"1"))
+        cache.put("b", (200, {}, b"2"))
+        cache.put("c", (200, {}, b"3"))
+        self.assertIsNone(cache.get("a"))
+        self.assertIsNotNone(cache.get("b"))
+        self.assertIsNotNone(cache.get("c"))
+        cache.put("d", (200, {}, b"12345"))
+        self.assertIsNone(cache.get("d"))
+        expired = gh.ResponseCache(ttl=-1)
+        expired.put("x", (200, {}, b"1"))
+        self.assertIsNone(expired.get("x"))
 
 
 if __name__ == "__main__":
