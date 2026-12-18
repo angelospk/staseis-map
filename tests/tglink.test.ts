@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeAlert, encodeAlert, MAX_PAYLOAD } from "../src/lib/tglink";
+import { decodeAlert, encodeAlert, MAX_PAYLOAD, tgStart } from "../src/lib/tglink";
 import type { TripIndex } from "../src/lib/trip";
 
 const ix: TripIndex = {
@@ -10,6 +10,22 @@ const ix: TripIndex = {
 const pick = (line: string, id: string, i: number) => ({ line, variants: [{ id, i }] });
 
 describe("encodeAlert / decodeAlert", () => {
+  it("shares the iOS suspension version and rejects links across closures", () => {
+    const plain = { ...ix, v: "2026-11-18", l: { "622": { "5433": [0, 1, 2] } } };
+    const closed = { ...plain, v: "2026-11-18-closed-400507" };
+    const lines = [pick("622", "5433", 2)];
+    const p = encodeAlert(closed, 3, lines)!;
+    expect(p).toBe("31qw7nod0xsp86300002");
+    expect(decodeAlert(closed, p)).toEqual({ ok: true, n: 3, lines });
+    expect(decodeAlert(plain, p)).toEqual({ ok: false, why: "old" });
+    expect(decodeAlert(closed, encodeAlert(plain, 3, lines)!)).toEqual({ ok: false, why: "old" });
+    expect(decodeAlert({ ...closed, v: closed.v + ",400508" }, p)).toEqual({ ok: false, why: "old" });
+    const rep = { days: 31, start: 480, len: 60 };
+    const link = tgStart("athens", closed, 3, Array(20).fill(lines[0]), rep)!;
+    expect(link.length).toBeLessThanOrEqual(MAX_PAYLOAD);
+    expect(decodeAlert(closed, link)).toMatchObject({ ok: true, n: 3, rep });
+  });
+
   it("round-trips lines, variants, boarding positions and n, in the link alphabet", () => {
     const lines = [{ line: "622", variants: [{ id: "5433", i: 2 }, { id: "5432", i: 1 }] }, pick("Α1", "10", 45)];
     const p = encodeAlert(ix, 3, lines)!;
