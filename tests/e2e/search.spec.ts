@@ -74,6 +74,26 @@ test("Tachyon: an accentless address opens its pin and becomes the trip destinat
   expect(net.missing).toEqual([]);
 });
 
+test("Greeklish address matches the Greek street, locality and suffix for a direct trip (app parity)", async ({ page, net }) => {
+  await net.replay("athens-tachyon");
+  net.answer(geocoder, { type: "FeatureCollection", features: [
+    { type: "Feature", geometry: { type: "Point", coordinates: [23.726, 37.977] },
+      properties: { type: "house", street: "Ερμού", housenumber: "15", city: "Αθήνα" } },
+    { type: "Feature", geometry: { type: "Point", coordinates: [23.727, 37.976] },
+      properties: { type: "house", street: "Ερμού", housenumber: "15Α", city: "Αθήνα" } },
+  ] });
+  await page.goto("/athens/");
+  await openSearch(page);
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Ermou 15A, Athina");
+  await expect(page.getByRole("button", { name: /Ερμού 15Α/ }).first()).toBeVisible();
+  const go = page.getByRole("button", { name: /Διαδρομή προς Ερμού 15Α/ });
+  await expect(go).toBeVisible();
+  await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός")).toHaveCount(0);
+  await go.click();
+  await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Ερμού 15Α");
+  expect(net.missing).toEqual([]);
+});
+
 test("numbered query: a street fallback needs a pin preview, not one-click routing", async ({ page, net }) => {
   await net.replay("athens-tachyon");
   net.answer(geocoder, { features: [tachyonAddress.features[1]] });

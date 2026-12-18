@@ -19,6 +19,7 @@
   import { serviceTag } from "../service";
   import { firstEta } from "../etaPing";
   import EveningCard from "./EveningCard.svelte";
+  import SmartHomeCard from "./SmartHomeCard.svelte";
 
   let { app }: { app: AppState } = $props();
 
@@ -142,6 +143,7 @@
     {/snippet}
     <!-- Smart card slot: evening «Τελευταία για σπίτι» (web#108); the generic home card (#107) goes beside it. -->
     <EveningCard {app} />
+    {#if !away && app.cityInfo.ready}<SmartHomeCard {app} />{/if}
     {#if away === "go" && fixCity}
       <p class="muted">Η θέση σου είναι στην {CITIES[fixCity].name}.</p>
       <button type="button" class="use" onclick={() => app.setCity(fixCity, false)}>Πήγαινε στην {CITIES[fixCity].name}</button>
