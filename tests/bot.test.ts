@@ -226,6 +226,18 @@ describe("Bot web push", () => {
     ({ endpoint, keys: { p256dh: "B" + "A".repeat(86), auth: "A".repeat(22) } });
   const post = (t: ReturnType<typeof setup>, body: unknown) => t.bot.web({ method: "POST", path: "/alerts", body });
 
+  it("accepts suspended-index links via web push and Telegram, and rejects pre-closure links", async () => {
+    const trips = { ...ix, v: ix.v + "-closed-400507" };
+    const t = setup({ trips, staticVer: trips.v });
+    const p = encodeAlert(trips, 3, [{ line: "622", variants: [{ id: "A", i: 4 }] }])!;
+    expect((await post(t, { p: payload, sub: sub() })).status).toBe(409);
+    expect((await post(t, { p, sub: sub() })).status).toBe(201);
+    await t.bot.handle([msg(`/start ${p}`)]);
+    await t.bot.flush();
+    expect(t.saved()?.alerts).toHaveLength(2);
+    expect(t.texts()[0]).toMatch(/622 στη στάση ΣΤΑΣΗ 4/);
+  });
+
   it("starts an alert for a push subscription and pushes each hit, not to Telegram", async () => {
     const t = setup();
     const r = await post(t, { p: payload, sub: sub() });

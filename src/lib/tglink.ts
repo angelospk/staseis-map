@@ -2,6 +2,8 @@
 // stops to watch, in at most 64 characters of [A-Za-z0-9_-]. Indexes refer to the trip index
 // (public/trips.json), whose version the payload carries: the bot refuses a link made from other data.
 //
+// With stop suspensions, "3"/"4" replace "1"/"2" and carry a 13-digit FNV-1a 64 fingerprint
+// of the full ASCII version. Plain dates keep their original wire format.
 //   "1" · version (3, base36 days since 2020-01-01) · n (1) · entries of 5:
 //   line (2, index in the sorted line ids) · variant (1, index in the line's sorted variant ids) · i (2)
 //
@@ -18,7 +20,16 @@ export const MAX_N = 7;
 const EPOCH = Date.UTC(2020, 0, 1);
 const b36 = (n: number, w: number) => (n >= 0 && n < 36 ** w ? n.toString(36).padStart(w, "0") : null);
 const un36 = (s: string) => (/^[0-9a-z]+$/.test(s) ? parseInt(s, 36) : NaN);
-const ver = (v: string) => b36(Math.round((Date.parse(`${v}T00:00:00Z`) - EPOCH) / 86_400_000), 3);
+function ver(v: string): string | null {
+  const match = /^(\d{4}-\d{2}-\d{2})(?:-closed-(.+))?$/.exec(v);
+  if (!match) return null;
+  const date = Date.parse(`${match[1]}T00:00:00Z`);
+  if (!Number.isFinite(date) || new Date(date).toISOString().slice(0, 10) !== match[1]) return null;
+  if (!match[2]) return b36(Math.round((date - EPOCH) / 86_400_000), 3);
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < v.length; i++) hash = BigInt.asUintN(64, (hash ^ BigInt(v.charCodeAt(i))) * 0x100000001b3n);
+  return hash.toString(36).padStart(13, "0");
+}
 const lineIds = (ix: TripIndex) => Object.keys(ix.l).sort();
 const variantIds = (ix: TripIndex, line: string) => Object.keys(ix.l[line]).sort();
 
@@ -34,10 +45,10 @@ const validRep = (r: Rep) => Number.isInteger(r.days) && r.days >= 1 && r.days <
 export function encodeAlert(ix: TripIndex, n: number, lines: AlertLines[], rep?: Rep, max = MAX_PAYLOAD): string | null {
   const v = ver(ix.v);
   if (!v || !Number.isInteger(n) || n < 1 || n > MAX_N) return null;
-  let head = `1${v}${n}`;
+  let head = `${v.length === 3 ? 1 : 3}${v}${n}`;
   if (rep) {
     if (!validRep(rep)) return null;
-    head = `2${v}${n}${b36(rep.days, 2)}${b36(rep.start / 5, 2)}${b36(rep.len / 15, 1)}`;
+    head = `${v.length === 3 ? 2 : 4}${v}${n}${b36(rep.days, 2)}${b36(rep.start / 5, 2)}${b36(rep.len / 15, 1)}`;
   }
   const ids = lineIds(ix);
   let out = head, entries = 0;
@@ -69,14 +80,16 @@ export function tgStart(city: string, ix: TripIndex, n: number, lines: AlertLine
 export type Decoded = { ok: true; n: number; lines: AlertLines[]; rep?: Rep } | { ok: false; why: "bad" | "old" };
 
 export function decodeAlert(ix: TripIndex, p: string): Decoded {
-  const head = p[0] === "1" ? 5 : p[0] === "2" ? 10 : 0;
-  if (!head || p.length > MAX_PAYLOAD || p.length < head + 5 || (p.length - head) % 5 || !/^[0-9a-z]+$/.test(p)) return { ok: false, why: "bad" };
-  if (p.slice(1, 4) !== ver(ix.v)) return { ok: false, why: "old" };
-  const n = un36(p[4]);
+  const weekly = p[0] === "2" || p[0] === "4";
+  const pos = p[0] === "3" || p[0] === "4" ? 14 : 4;
+  const head = pos + (weekly ? 6 : 1);
+  if (!/^[1-4]/.test(p) || p.length > MAX_PAYLOAD || p.length < head + 5 || (p.length - head) % 5 || !/^[0-9a-z]+$/.test(p)) return { ok: false, why: "bad" };
+  if (p.slice(1, pos) !== ver(ix.v)) return { ok: false, why: "old" };
+  const n = un36(p[pos]);
   if (!(n >= 1 && n <= MAX_N)) return { ok: false, why: "bad" };
   let rep: Rep | undefined;
-  if (head === 10) {
-    rep = { days: un36(p.slice(5, 7)), start: un36(p.slice(7, 9)) * 5, len: un36(p[9]) * 15 };
+  if (weekly) {
+    rep = { days: un36(p.slice(pos + 1, pos + 3)), start: un36(p.slice(pos + 3, pos + 5)) * 5, len: un36(p[pos + 5]) * 15 };
     if (!validRep(rep)) return { ok: false, why: "bad" };
   }
   const ids = lineIds(ix), lines: AlertLines[] = [];
