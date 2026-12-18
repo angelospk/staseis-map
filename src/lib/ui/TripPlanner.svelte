@@ -738,7 +738,7 @@
     <div class="dsum">
       <span class="top"><b class="dur">{s.mins}′</b><span class="span tnum">{s.depart} → {s.arrive}</span>{#if leave}<span class="leave" class:now={!s.leaveIn}>{leave}</span>{/if}</span>
       <small>{changesText(s.transfers)} · {walkText(s.walk_m)}</small>
-      <small class="feas" class:tight={!!detailTight}>{detailTight ?? (changeWait != null ? `Προλαβαίνεις · φτάνεις ${changeWait}′ πριν την αλλαγή` : "Προλαβαίνεις")}</small>
+      <small class="feas" class:tight={!!detailTight}>{detailTight ? "Οριακά" : (changeWait != null ? `Προλαβαίνεις · φτάνεις ${changeWait}′ πριν την αλλαγή` : "Προλαβαίνεις")}</small>
     </div>
     {#if detailTight}
       <div class="tightbox" role="status">
@@ -773,7 +773,6 @@
       </div>
     {/if}
     <div class="acts">
-      <button type="button" class="share" onclick={shareTelegram}>Στείλε το στο Telegram</button>
       <button type="button" class="share followstart" class:on={follow} aria-pressed={follow} onclick={() => { follow = !follow; followK = 0; if (follow) void tick().then(() => document.querySelector(".steps .st.following")?.scrollIntoView({ block: "nearest" })); }}>{follow ? "Ακολουθείς τη διαδρομή" : "Ακολούθησέ τη"}</button>
     </div>
     <div class="remind">
@@ -794,7 +793,7 @@
           <li class="st station" class:following={follow && followK === k} style:--c={stationColor(k)}>
             <span class="body">
               <button type="button" class="stile" title="Γραμμές που περνούν από τον σταθμό" aria-expanded={openInline === `${k}:station`} onclick={() => toggleStepStop(`${k}:station`, stationStopId(k), st.station, st.at)}>
-                <Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span><span class="caret" aria-hidden="true">{openInline === `${k}:station` ? "▴" : "▾"}</span>
+                <Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span><span class="caret" class:open={openInline === `${k}:station`} aria-hidden="true"></span>
               </button>
               {#if ex}{@render via(ex, st.entry ? "Είσοδος" : "Έξοδος")}{/if}
             </span>
@@ -807,7 +806,7 @@
             <span class="body">
               <span class="wline"><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</span>
               {#if st.toName && walkStopId(k)}
-                <button type="button" class="sname inline" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:walk`} onclick={() => toggleStepStop(`${k}:walk`, walkStopId(k), st.toName!, st.to)}>ως {st.toName} <span class="caret" aria-hidden="true">{openInline === `${k}:walk` ? "▴" : "▾"}</span></button>
+                <button type="button" class="sname inline" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:walk`} onclick={() => toggleStepStop(`${k}:walk`, walkStopId(k), st.toName!, st.to)}>ως {st.toName} <span class="caret" class:open={openInline === `${k}:walk`} aria-hidden="true"></span></button>
               {:else}
                 <small>{st.toName ? `ως ${st.toName}` : `ως ${to?.label ?? "τον προορισμό"}`}</small>
               {/if}
@@ -823,14 +822,14 @@
           {#if st.change}<li class="st xfer" class:following={follow && followK === k}><span class="body"><Icon name="swap" size={14} /> {changeKind(k)} · αναμονή {st.wait}′</span></li>{/if}
           <li class="st ride" class:following={follow && followK === k} style:--c={st.ride.color}>
             <span class="sl"><span class="t tnum">{st.depart}</span><i class="node" aria-hidden="true"></i>
-              <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from} <span class="caret" aria-hidden="true">{openInline === `${k}:from` ? "▴" : "▾"}</span></button></span>
+              <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from} <span class="caret" class:open={openInline === `${k}:from`} aria-hidden="true"></span></button></span>
             <span class="body">
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
               <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′</small>
               {#if ex}{@render via(ex, "Έξοδος")}{/if}
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
-              <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:to`} onclick={() => toggleStepStop(`${k}:to`, st.toStop, st.ride.to, st.toAt)}>Αποβίβαση: {st.ride.to} <span class="caret" aria-hidden="true">{openInline === `${k}:to` ? "▴" : "▾"}</span></button></span>
+              <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:to`} onclick={() => toggleStepStop(`${k}:to`, st.toStop, st.ride.to, st.toAt)}>Αποβίβαση: {st.ride.to} <span class="caret" class:open={openInline === `${k}:to`} aria-hidden="true"></span></button></span>
             {#if openInline === `${k}:from` && st.fromStop}
               <div class="inline"><StopBoardMini {app} stopId={st.fromStop} name={st.ride.from} oncard={() => openStopCard(st.fromStop, st.ride.from, st.fromAt)} /></div>
             {/if}
@@ -1112,7 +1111,10 @@
   @media (prefers-reduced-motion: reduce) { .tog, .tog::after { transition: none; } }
   .inline { padding: 0 0 8px calc(var(--tw) + 36px); }
   @media (max-width: 719px) { .followbox { position: sticky; top: 0; z-index: 2; } }
-  .caret { color: var(--accent); font-size: 11px; line-height: 1; }
+  .caret { display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent;
+    border-top: 5px solid var(--accent); vertical-align: middle; transition: transform .15s; }
+  .caret.open { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: reduce) { .caret { transition: none; } }
   .st.following { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; background: var(--accent-soft); }
   .st.end.following { background: none; }
   .back { flex: 1; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 8px; margin-left: -6px; border: 0;

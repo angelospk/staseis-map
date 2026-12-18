@@ -176,7 +176,7 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
     w.__open = [];
     window.open = (u?: string | URL) => { w.__open.push(String(u)); return null; };
   });
-  await page.getByRole("button", { name: "Στείλε το στο Telegram" }).click();
+  await page.getByRole("checkbox", { name: /Στείλε το στο Telegram/ }).check();
   const opened = new URL(await page.evaluate(() => (window as unknown as { __open: string[] }).__open[0]));
   expect(opened.origin + opened.pathname).toBe("https://t.me/share/url");
   const text = opened.searchParams.get("text")!;
