@@ -615,6 +615,8 @@
   // The view's padding around the open sheet (set once the map loads).
   let padNow: () => PaddingOptions = () => ({ top: 0, bottom: 0, left: 0, right: 0 });
   let flyOnFix = false;
+  let automaticFollow = false;
+  let locationChosen = false;
   // The first fix after locateMe (the page's own locate on open, or a tap) may switch the city; a city named in the URL
   // (app.cityLocked) stops it until the user taps locate. The quiet restart of the dot (a link, a hand pick, the ★ panel)
   // never does: it would reload the page away from what it opened on.
@@ -624,11 +626,9 @@
     geo: navigator.geolocation,
     onState: s => {
       locState = app.locState = s;
-      if (s === "on") store("geoLast", "granted");   // for a browser without the Permissions API (nearby.ts onOpen)
       if (s === "denied") {
         follow = false;
         store("locOn", false);
-        store("geoLast", "denied");   // «Κοντά σου» stays open: it asks for the city instead
         app.notify("Ο browser δεν επιτρέπει πρόσβαση στην τοποθεσία. Άλλαξέ το από τις ρυθμίσεις του.");
       } else if (s === "unavailable") app.notify("Δεν βρέθηκε η τοποθεσία σου. Νέα προσπάθεια σε λίγο.");
     },
@@ -689,6 +689,8 @@
   // The locate button: off → find me and follow; following → off; not following → follow again.
   // Each tap that leaves the location on also opens «Κοντά σου»; turning it off closes it.
   function locateClick() {
+    locationChosen = true;
+    automaticFollow = false;
     if (locState === "off" || locState === "denied") {
       app.cityLocked = false;   // a tap asks for the city the user is in
       locateMe();
@@ -711,7 +713,8 @@
       dropMe();
     }
   }
-  function locateMe() {
+  function locateMe(automatic = false) {
+    automaticFollow = automatic;
     follow = true;
     flyOnFix = true;
     cityOnFix = true;
@@ -1033,26 +1036,37 @@
     document.addEventListener("visibilitychange", onVisible);
     const onOnline = () => { const d = untrack(() => dark); if (loaded && d !== styleDark) restyle(m, d); };   // a theme chosen offline
     addEventListener("online", onOnline);
-    // On open, «Κοντά σου» (nearby.ts onOpen): location allowed → find me and show the stops near me; not decided
-    // yet → the browser asks once, later a button in the panel asks; refused or a linked card → nothing; favourites in
-    // this city → the ★ panel, no question (the location dot still starts when it was on and allowed). A link with
-    // the location turned on last time and still allowed starts it again (no fly-to: the map shows the link).
-    let disposed = false;
-    const raw = (k: string): unknown => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
-    const read = (k: string) => !!raw(k);
-    const last = raw("geoLast") === "granted" ? "granted" : raw("geoLast") === "denied" ? "denied" : undefined;
-    const perm: Promise<Perm> = navigator.permissions
-      ? navigator.permissions.query({ name: "geolocation" }).then(r => r.state, () => "unknown" as const)
-      : Promise.resolve("unknown");
+    let disposed = false, interacted = false;
+    const interruptStartupFocus = (event: Event) => {
+      if ((event.target as Element | null)?.closest?.("button.locate")) return;
+      interacted = true;
+      if (!automaticFollow) return;
+      automaticFollow = follow = flyOnFix = cityOnFix = false;
+      m.stop();
+    };
+    document.addEventListener("pointerdown", interruptStartupFocus, true);
+    document.addEventListener("keydown", interruptStartupFocus, true);
+    document.addEventListener("wheel", interruptStartupFocus, { capture: true, passive: true });
+
+    const perm: Promise<Perm> = Promise.resolve()
+      .then(() => navigator.permissions?.query({ name: "geolocation" }))
+      .then(r => r?.state ?? "unknown", () => "unknown");
     void perm.then(p => {
-      if (disposed) return;
+      if (disposed || locationChosen) return;
+      if (interacted) {
+        if (p === "granted") locator.start();
+        return;
+      }
       const favs = app.favs.stops.length + app.favs.lines.length > 0;
-      const what = onOpen({ linked: app.linked, perm: p, asked: read("nearAsked"), last, picked: app.cityPicked, favs });
+      const what = onOpen({ linked: app.linked, perm: p, picked: app.cityPicked, favs });
       if (what === "favs") app.favsOpen = true;
-      if (what === "none" || what === "favs") { if (p === "granted" && read("locOn")) locator.start(); return; }
-      if (what === "ask") store("nearAsked", true);
-      if (what === "button") app.showNear();
-      else locateMe();
+      if (what === "load") locateMe(true);
+      else if (what === "button") app.showNear();
+      else if (p === "granted") {
+        try {
+          if (localStorage.getItem("locOn") === "true") locator.start();
+        } catch { /* private mode */ }
+      }
     });
     // One dispatcher: DOM marker (its own handler) → train right under the finger → station right under the finger (drawn over the city
     // vehicles, under a picked line's stops) → city vehicle → stop → station near the finger → route → municipal route or
@@ -1154,7 +1168,12 @@
     map = m;
     app.fit = fitTo;
     // «Χρήση της θέσης μου» (NearbyPanel): a tap, so the user's city wins over a ?city= in the URL.
-    app.locate = () => { if (locState === "off" || locState === "denied") { app.cityLocked = false; locateMe(); } };
+    app.locate = () => {
+      if (locState !== "off" && locState !== "denied") return;
+      locationChosen = true;
+      app.cityLocked = false;
+      locateMe();
+    };
     app.showCity = c => {
       follow = false;
       m.flyTo({ center: CITIES[c].center, zoom: CITIES[c].zoom, duration: reducedMotion.matches ? 0 : 1200 });
@@ -1210,6 +1229,9 @@
       reportSoon.cancel();
       reportFollow.cancel();
       document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("pointerdown", interruptStartupFocus, true);
+      document.removeEventListener("keydown", interruptStartupFocus, true);
+      document.removeEventListener("wheel", interruptStartupFocus, true);
       removeEventListener("online", onOnline);
       locator.stop();
       dropMe();
