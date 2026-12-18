@@ -146,6 +146,10 @@ export class AppState {
   cityPicked = false;
   // The search modal (B8): closed, or open on a kind filter.
   finder = $state<"all" | "lines" | "stops" | "places" | null>(null);
+  // A trip start reminder (TripPlanner): armed at a unix second, announced once then cleared.
+  tripRemind = $state.raw<{ key: string; at: number; text: string } | null>(null);
+  tripReminded = $state.raw<{ key: string; text: string } | null>(null);
+  private tripRemindTimer: ReturnType<typeof setTimeout> | undefined;
   // A place from the search modal to plan a trip to: the panel opens the trip planner, which takes it as its end.
   tripTo = $state.raw<Place | null>(null);
   // The same from a stop card's «Ταξίδι από εδώ»: the planner takes it as its start.
@@ -375,6 +379,11 @@ export class AppState {
     try {
       this.cityPicked = sessionStorage.getItem("cityPicked") === "1";
       sessionStorage.removeItem("cityPicked");
+      // A city chosen from the search suggestions brings search back in the new city.
+      if (sessionStorage.getItem("searchResume") === "1") {
+        sessionStorage.removeItem("searchResume");
+        this.finder = "all";
+      }
     } catch { this.cityPicked = false; }
     this.cityId = pageCityOf(location.pathname, location.search, stored<unknown>("city", null, () => true));
     store("city", this.cityId);
@@ -657,6 +666,7 @@ export class AppState {
     if (c !== this.cityId) {
       store("city", c);
       if (fly) { try { sessionStorage.setItem("cityPicked", "1"); } catch { /* private mode */ } }
+      if (this.finder) { try { sessionStorage.setItem("searchResume", "1"); } catch { /* private mode */ } }
       if (typeof location !== "undefined") location.replace(cityUrl(c));
       return;
     }
@@ -801,6 +811,28 @@ export class AppState {
     this.scheduleEveningReminder();
     return true;
   }
+
+  // «Πες μου πότε να ξεκινήσω»: one armed reminder for the open trip; it fires at `at` (unix seconds).
+  setTripRemind(r: { key: string; at: number; text: string } | null) {
+    clearTimeout(this.tripRemindTimer);
+    this.tripRemindTimer = undefined;
+    this.tripRemind = r;
+    if (!r) return;
+    const fire = () => {
+      if (this.tripRemind?.key !== r.key) return;
+      this.tripRemind = null;
+      this.tripReminded = { key: r.key, text: r.text };
+      this.say(`Ώρα να ξεκινήσεις! ${r.text}`);
+      try {
+        if (typeof Notification !== "undefined" && Notification.permission === "granted")
+          new Notification("Ώρα να ξεκινήσεις", { body: r.text });
+      } catch { /* no notifications */ }
+    };
+    const wait = Math.max(0, r.at * 1000 - (Date.now() + this.clock.ms));
+    if (wait <= 0) fire();
+    else this.tripRemindTimer = setTimeout(fire, wait);
+  }
+  clearTripReminded() { this.tripReminded = null; }
 
   private restoreEveningReminder() {
     const r = this.eveningReminder;

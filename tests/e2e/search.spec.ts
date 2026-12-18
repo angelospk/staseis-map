@@ -126,3 +126,27 @@ test("/ opens search from the map, not while typing in a field", async ({ page, 
   await expect(input).toHaveValue("040/");
   expect(net.missing).toEqual([]);
 });
+
+test("searching a city suggests switching to it and brings search back in the new city", async ({ page, net }) => {
+  await net.replay("athens-search");
+  await page.goto("/athens/");
+  await openSearch(page);
+  const input = page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους");
+  // The city change is visible in search too, not only in Settings.
+  await expect(page.getByRole("button", { name: /Πόλη: Αθήνα/ })).toBeVisible();
+  await input.fill("Πάτρα");
+  const hit = page.getByRole("button", { name: "Αλλαγή πόλης: Πάτρα" });
+  await expect(hit).toBeVisible();
+  await expect(hit).toContainText("Πόλη · πάτα για αλλαγή πόλης");
+  await net.replay("patras-line");
+  net.answer(/staseis-rt\.haroldpoi\.dev\/pat\/v2\/lines/, { lines: [] });
+  net.answer(/staseis-rt\.haroldpoi\.dev\/pat\/v2\/stops/, { stops: [] });
+  await hit.click();
+  await expect(page).toHaveURL(/\/patras\/$/);
+  const reopened = page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους");
+  await expect(reopened).toBeVisible();
+  await expect(reopened).toBeFocused();
+  await expect(reopened).toHaveValue("");
+  await expect(page.getByRole("button", { name: /Πόλη: Πάτρα/ })).toBeVisible();
+  expect(net.missing.filter(u => !/fonts|sprites|vehicles\/tiles/.test(u))).toEqual([]);
+});

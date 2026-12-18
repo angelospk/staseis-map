@@ -248,13 +248,40 @@ export function planSteps(it: Itinerary, r: PlanResponse): PlanStep[] {
   return out;
 }
 
-// A trip as a message to share (Telegram): the ends, the times and changes, and each ride's line and direction.
+// A trip as a message to share (Telegram): the ends, when to start, the times and changes, and each ride's line and direction.
 export function planShareText(from: string, to: string, s: PlanSummary): string {
   return [
     `Διαδρομή: ${from} → ${to}`,
+    `Ξεκίνα στις ${s.depart}`,
     `${s.depart} → ${s.arrive} · ${s.mins}′ · ${changesText(s.transfers)}`,
     ...s.rides.map(r => `${r.label}${r.headsign ? ` προς ${r.headsign}` : ""}: ${r.from} → ${r.to}`),
   ].join("\n");
+}
+
+// «Οριακά»: leaving now or a change with two minutes or less to spare. Null when the trip is comfortable.
+export function planTight(it: Itinerary, s: PlanSummary): string | null {
+  if (s.leaveIn <= 1) return s.leaveIn === 0 ? "Οριακά: ξεκίνα τώρα" : "Οριακά: 1′ για να ξεκινήσεις";
+  let prevEnd = it.depart_at, rode = false;
+  for (const l of it.legs) {
+    if (l.kind === "ride") {
+      if (rode) {
+        const wait = Math.max(0, Math.round((l.depart_at - prevEnd) / 60));
+        if (wait <= 2) return wait === 0 ? "Οριακά: αλλαγή χωρίς αναμονή" : `Οριακά: αλλαγή με ${wait}′ αναμονή`;
+      }
+      rode = true;
+    }
+    prevEnd = l.arrive_at;
+  }
+  return null;
+}
+
+// The best alternative to a tight trip: a trip that is not tight when there is one, else the closest in time.
+export function planAlternative<T extends { at: string; mins: number; tight?: string | null }>(rows: readonly T[], currentAt: string): T | null {
+  const others = rows.filter(r => r.at !== currentAt);
+  if (!others.length) return null;
+  const cur = rows.find(r => r.at === currentAt);
+  const rank = (r: T) => (r.tight ? 1000 : 0) + Math.abs(r.mins - (cur?.mins ?? r.mins));
+  return [...others].sort((a, b) => rank(a) - rank(b))[0];
 }
 
 export const changesText = (n: number) => (n === 0 ? "χωρίς αλλαγή" : n === 1 ? "1 αλλαγή" : `${n} αλλαγές`);
