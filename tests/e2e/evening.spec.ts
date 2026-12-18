@@ -118,6 +118,15 @@ test("evening home card lists last rides, backup and leave reminder", async ({ p
   expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
 });
 
+test("evening card says when departure times are unavailable", async ({ page, net }) => {
+  net.answer(/\/v2\/plan\?/, { error: "busy" }, 503);
+  await page.goto("/athens/");
+  const card = page.getByRole("region", { name: "Τελευταία για σπίτι" });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Οι ώρες αναχώρησης δεν είναι διαθέσιμες.");
+  expect(net.errors.filter(e => !e.includes("404") && !e.includes("503"))).toEqual([]);
+});
+
 test("evening leave reminder fires a notification at leave time", async ({ page, net }) => {
   const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
   // Departure at now + 50 s: walk 120 s, live board at now + 170 s.

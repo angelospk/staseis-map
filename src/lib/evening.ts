@@ -58,7 +58,7 @@ export function validTiming(trip: Itinerary): boolean {
 export function planChangeSlacks(it: Itinerary): number[] {
   const out: number[] = [];
   let rode = false;
-  for (let n = 1; n < it.legs.length; n++) {
+  for (let n = 0; n < it.legs.length; n++) {
     const leg = it.legs[n];
     if (leg.kind !== "ride") continue;
     if (rode) out.push(leg.depart_at - it.legs[n - 1].arrive_at);
@@ -73,13 +73,22 @@ export class EveningOption {
   first: PlanLeg;
   boarding: Boarding | null;
   dropped: boolean;
+  seenLive: boolean;
 
-  constructor(plan: PlanResponse, trip: Itinerary, first: PlanLeg, boarding: Boarding | null, dropped = false) {
+  constructor(
+    plan: PlanResponse,
+    trip: Itinerary,
+    first: PlanLeg,
+    boarding: Boarding | null,
+    dropped = false,
+    seenLive = boarding?.live === true,
+  ) {
     this.plan = plan;
     this.trip = trip;
     this.first = first;
     this.boarding = boarding;
     this.dropped = dropped;
+    this.seenLive = seenLive;
   }
 
   // Several itineraries can start on the same vehicle. Those aren't backups for missing that vehicle.
@@ -155,19 +164,20 @@ export function eveningOptions(
       if (!first || !validTiming(trip)) continue;
       const stop = first.from.stop;
       const rows = stop == null ? null : boards[stop];
-      const arrival = first.run == null ? null : rows?.find(a => a.run === first.run) ?? null;
-      const option = new EveningOption(plan, trip, first, arrival);
-      // A run previously seen live can disappear from a successful board. A failed board request
-      // instead falls back to the timetable for runs that haven't disappeared.
-      const old = prior.get(option.key);
-      const dropped = arrival == null &&
-        (old?.dropped === true || old?.boarding?.cancelled === true || (rows != null && old?.live === true));
-      if (!out.has(option.key)) {
-        out.set(option.key, dropped ? new EveningOption(plan, trip, first, null, true) : option);
-      }
+      const old = prior.get(new EveningOption(plan, trip, first, null).key);
+      let arrival = first.run == null || rows == null ? null : rows.find(a => a.run === first.run) ?? null;
+      // A failed board request falls back to the timetable, but keeps a known cancellation and the
+      // record of a run seen live before, so a later successful empty board still drops it.
+      if (rows == null && old?.boarding?.cancelled === true) arrival = old.boarding;
+      const seenLive = old?.seenLive === true || arrival?.live === true;
+      const dropped = rows == null
+        ? old?.dropped === true
+        : arrival == null && (old?.dropped === true || old?.boarding?.cancelled === true || old?.seenLive === true);
+      const option = new EveningOption(plan, trip, first, arrival, dropped, seenLive);
+      if (!out.has(option.key)) out.set(option.key, option);
     }
   }
-  return [...out.values()].sort((a, b) => a.leaveAt - b.leaveAt || a.trip.arrive_at - b.trip.arrive_at);
+  return [...out.values()].sort((a, b) => a.leaveAt - b.leaveAt || a.adjusted.arrive_at - b.adjusted.arrive_at);
 }
 
 export function eveningBackup(chosen: EveningOption, options: readonly EveningOption[]): EveningOption | null {

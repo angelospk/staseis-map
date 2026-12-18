@@ -14,7 +14,7 @@
     type PlanResponse, type PlanStep,
   } from "../plan";
   import {
-    awayFromHome, eveningBackup, eveningHomeActive, eveningOptions, parseBoardings, walkOnlyS,
+    eveningBackup, eveningHomeActive, eveningOptions, parseBoardings, walkOnlyS,
     type Boarding, type EveningOption, type LeaveReminder,
   } from "../evening";
   import type { AppState } from "../state.svelte";
@@ -26,8 +26,6 @@
 
   const POLL_MS = 20_000;
   const LEAVE_NOW = "Φύγε τώρα";
-  const ALERT_TITLE = "Φύγε τώρα";
-  const ALERT_BODY = "Τελευταία για σπίτι";
   const TIMETABLE = "βάσει προγράμματος";
   const ALERT_LABEL = "Ειδοποίηση αναχώρησης για το τελευταίο";
   const CANCEL_LABEL = "Ακύρωση ειδοποίησης";
@@ -100,20 +98,6 @@
       return eveningOptions(plans, boards, untrack(() => options));
     }
 
-    function changeAlert(option: EveningOption | null, ifCurrent?: (cur: LeaveReminder | null) => boolean) {
-      if (ifCurrent) {
-        if (option == null) { app.setEveningReminder(null, ifCurrent); return; }
-        const latest = untrack(() => options).find(o => o.key === option.key);
-        if (!latest || !latest.canCatch(clock())) return;
-        app.setEveningReminder({ trip: latest.key, at: latest.leaveAt }, ifCurrent);
-      } else {
-        if (option == null) { app.setEveningReminder(null); return; }
-        const latest = untrack(() => options).find(o => o.key === option.key);
-        if (!latest || !latest.canCatch(clock())) return;
-        app.setEveningReminder({ trip: latest.key, at: latest.leaveAt });
-      }
-    }
-
     function updateAlert(
       saved: LeaveReminder,
       boards: Record<string, Boarding[] | null>,
@@ -123,14 +107,14 @@
       const trip = untrack(() => options).find(o => o.key === saved.trip);
       if (!trip) {
         // A missing run can still be in the next-rides plan. Only clear it after that lookup succeeds.
-        if (freshLookup) changeAlert(null, isCurrent);
+        if (freshLookup) app.setEveningReminder(null, isCurrent);
         return;
       }
       if (boards[trip.first.from.stop ?? ""] == null) return;
       if (!trip.canCatch(clock())) {
-        if (freshLookup) changeAlert(null, isCurrent);
+        if (freshLookup) app.setEveningReminder(null, isCurrent);
       } else if (trip.live && trip.leaveAt !== saved.at) {
-        changeAlert(trip, isCurrent);
+        app.setEveningReminder({ trip: trip.key, at: trip.leaveAt }, isCurrent);
       }
     }
 
@@ -185,7 +169,7 @@
         options = next;
         failed = false;
         recommended = next.filter(o => o.canCatch(clock()))[0]?.key ?? null;
-        if (!freshFailed && savedReminder != null && savedReminder.at > clock() && currentAlert()) {
+        if (savedReminder != null && savedReminder.at > clock() && currentAlert()) {
           updateAlert(savedReminder, boards, freshLookup, currentAlert);
         }
       } catch {
@@ -296,7 +280,7 @@
   }
 </script>
 
-{#if active && !(failed && best == null && walk == null)}
+{#if active}
   <section class="eve" aria-label="Τελευταία για σπίτι">
     {#if !expanded}
       {#if !best && walk != null && me && home}
@@ -342,7 +326,7 @@
       {/if}
 
       {#each catchable as o (o.key)}
-        {@const summary = planSummary(o.trip, o.plan, nowS)}
+        {@const summary = planSummary(o.adjusted, o.plan, nowS)}
         {@const backup = eveningBackup(o, catchable)}
         {@const isArmed = armed(o)}
         {@const showReminder = (lastTrip != null && o.key === lastTrip.key) || isArmed}

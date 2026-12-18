@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Itinerary, PlanLeg, PlanResponse } from "../src/lib/plan";
-import { planUrl } from "../src/lib/plan";
+import { planSummary, planUrl } from "../src/lib/plan";
 import {
   awayFromHome, eveningBackup, eveningHomeActive, eveningHour, eveningOptions, loadLeaveReminder,
   parseBoardings, planChangeSlacks, walkOnlyS,
@@ -64,7 +64,7 @@ const board = (firstAt: number, missing = false) => ({
 });
 
 describe("evening rides home (web#108)", () => {
-  const now = 1_000_000;
+  const now = 1_000_029;
 
   it("uses the live first run, leading walk and remaining transfer slack, and offers a distinct backup", () => {
     const p = eveningPlan(now);
@@ -78,6 +78,7 @@ describe("evening rides home (web#108)", () => {
     expect(first.adjusted.legs.filter(l => l.kind === "ride")[1].depart_at)
       .toBe(first.trip.legs.filter(l => l.kind === "ride")[1].depart_at);
     expect(planChangeSlacks(first.adjusted)).toEqual([90]);
+    expect(planSummary(first.adjusted, p, now).depart).not.toBe(planSummary(first.trip, p, now).depart);
     expect(eveningBackup(first, options)?.first.run).toBe("later");
     expect(eveningBackup(first, [first])).toBeNull();
 
@@ -90,6 +91,24 @@ describe("evening rides home (web#108)", () => {
     const offline = eveningOptions([p], { "oasa:1": null }, options);
     expect(offline[0].leaveAt).toBe(now + 480);
     expect(offline[0].live).toBe(false);
+    // A failed board keeps the seen-live history: the next successful empty board still drops the run.
+    const emptyAfter = eveningOptions([p], { "oasa:1": [] }, offline);
+    expect(emptyAfter.find(o => o.first.run === "first")?.canCatch(now)).toBe(false);
+
+    const cancelledRows = parseBoardings({ arrivals: [{ run: "first", at: now + 600, source: "timetable", status: "cancelled" }] });
+    const cancelled = eveningOptions([p], { "oasa:1": cancelledRows }, options);
+    const cancelledFailed = eveningOptions([p], { "oasa:1": null }, cancelled);
+    const afterFailed = cancelledFailed.find(o => o.first.run === "first")!;
+    expect(afterFailed.canCatch(now)).toBe(false);
+    expect(afterFailed.dropped).toBe(false);   // a failed board does not mark it dropped
+    expect(eveningOptions([p], { "oasa:1": [] }, cancelledFailed).find(o => o.first.run === "first")?.dropped).toBe(true);
+
+    // A ride-first itinerary checks its first connection too.
+    const legs = p.itineraries[0].legs, [r1, r2] = legs.filter(l => l.kind === "ride");
+    const rideFirst: Itinerary = { ...p.itineraries[0], depart_at: r1.depart_at, arrive_at: r2.arrive_at, legs: [r1, r2] };
+    const ridePlan: PlanResponse = { ...p, itineraries: [rideFirst] };
+    expect(planChangeSlacks(rideFirst)).toEqual([r2.depart_at - r1.arrive_at]);
+    expect(eveningOptions([ridePlan], { "oasa:1": parseBoardings(board(r1.depart_at + 120)) })[0].canCatch(now)).toBe(false);
   });
 
   it("parses board rows and cancellations, keeps walk-only time and asks for last rides", () => {
