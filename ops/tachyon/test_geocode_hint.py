@@ -1,6 +1,7 @@
 """Tests for the local geocoder proxy and its Cadastre pin hint."""
 
 import contextlib
+import http.client
 import http.server
 import io
 import json
@@ -46,6 +47,12 @@ class FakeTachyon(http.server.BaseHTTPRequestHandler):
     requests = []
     override = None
     extra_headers = {}
+    connections = 0
+    close_silently = False
+
+    def setup(self):
+        FakeTachyon.connections += 1
+        super().setup()
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -80,6 +87,8 @@ class FakeTachyon(http.server.BaseHTTPRequestHandler):
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
+        if FakeTachyon.close_silently:
+            self.close_connection = True
 
     def log_message(self, *_args):
         pass
@@ -133,9 +142,12 @@ class ProxyTest(unittest.TestCase):
         FakeTachyon.requests.clear()
         FakeTachyon.override = None
         FakeTachyon.extra_headers = {}
+        FakeTachyon.connections = 0
+        FakeTachyon.close_silently = False
         self.server.cache.clear()
         self.addCleanup(setattr, FakeTachyon, "override", None)
         self.addCleanup(setattr, FakeTachyon, "extra_headers", {})
+        self.addCleanup(setattr, FakeTachyon, "close_silently", False)
 
     def get(self, **params):
         url = self.base + "?" + urllib.parse.urlencode(params)
@@ -372,18 +384,97 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual(FakeTachyon.requests, [])
 
     def test_response_cache_is_bounded_and_expires(self):
+        key = lambda x: ("/api", (("q", x),), False)
         cache = gh.ResponseCache(max_entries=2, ttl=10, max_body=4)
-        cache.put("a", (200, {}, b"1"))
-        cache.put("b", (200, {}, b"2"))
-        cache.put("c", (200, {}, b"3"))
-        self.assertIsNone(cache.get("a"))
-        self.assertIsNotNone(cache.get("b"))
-        self.assertIsNotNone(cache.get("c"))
-        cache.put("d", (200, {}, b"12345"))
-        self.assertIsNone(cache.get("d"))
+        for name in ("a", "b", "c"):
+            cache.put(key(name), (200, {}, b"1"))
+        self.assertIsNone(cache.get(key("a")))
+        self.assertIsNotNone(cache.get(key("b")))
+        self.assertIsNotNone(cache.get(key("c")))
+        cache.put(key("d"), (200, {}, b"12345"))
+        self.assertIsNone(cache.get(key("d")))
+        capped = gh.ResponseCache(max_entries=10, ttl=10, max_bytes=800, max_body=1000)
+        big = ("/api", tuple(("k", "x" * 120) for _ in range(10)), False)
+        capped.put(big, (200, {}, b"1"))
+        self.assertIsNone(capped.get(big))
+        for name in ("a", "b", "c"):
+            capped.put(key(name), (200, {}, b"x" * 200))
+        self.assertIsNone(capped.get(key("a")))
+        self.assertIsNotNone(capped.get(key("c")))
         expired = gh.ResponseCache(ttl=-1)
-        expired.put("x", (200, {}, b"1"))
-        self.assertIsNone(expired.get("x"))
+        expired.put(key("x"), (200, {}, b"1"))
+        self.assertIsNone(expired.get(key("x")))
+
+
+    def test_malformed_legacy_response_not_cached(self):
+        FakeTachyon.override = lambda q, layer: b"not json"
+        status, _, body = self.get_http(q="Σύνταγμα", limit="8")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"not json")
+        FakeTachyon.override = None
+        FakeTachyon.requests.clear()
+        status, _, body = self.get_http(q="Σύνταγμα", limit="8")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["features"], [STREET])
+        self.assertEqual(len(FakeTachyon.requests), 1)
+
+    def test_malformed_secondary_not_cached_and_recovers(self):
+        empty = b'{"type":"FeatureCollection","features":[]}'
+        for bad in (b'{"features":[1]}', b'{"features":[{"properties":null}]}'):
+            with self.subTest(bad=bad):
+                FakeTachyon.requests.clear()
+                FakeTachyon.override = lambda q, layer, bad=bad: empty if layer == "address" else bad
+                status, _, body = self.get_http(
+                    q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8",
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["features"], [])
+                self.assertEqual(len(FakeTachyon.requests), 2)
+        FakeTachyon.override = None
+        FakeTachyon.requests.clear()
+        body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
+        self.assertEqual(body["features"][0]["properties"]["declaration"]["count"], 2)
+        self.assertEqual(len(FakeTachyon.requests), 2)
+
+    def test_invalid_cadastre_coordinates_fail_open(self):
+        bad_db = Path(self.tmp.name) / "badcoords.sqlite"
+        make_cadastre(bad_db)
+        db = sqlite3.connect(bad_db)
+        db.execute("UPDATE point SET x='bad' WHERE street='ΦΩΤΟΜΑΡΑ' AND num=56 AND city='4501'")
+        db.commit()
+        db.close()
+        base, _ = self.start_server(bad_db)
+        FakeTachyon.requests.clear()
+        for _ in range(2):
+            status, _, body = self.get_http(
+                base, q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8",
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["features"], [])
+        self.assertEqual(len(FakeTachyon.requests), 4)
+        status, _, body = self.get_http(base, q="Φωτομάρα 56, Αθήνα", limit="8")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["features"], [STREET])
+
+    def test_pooled_backend_connection_reuse_and_stale_retry(self):
+        client = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        self.addCleanup(client.close)
+        def get(q):
+            path = "/api?" + urllib.parse.urlencode({"q": q, "limit": "8"})
+            client.request("GET", path)
+            response = client.getresponse()
+            body = response.read()
+            self.assertEqual(response.status, 200)
+            return body
+        before = FakeTachyon.connections
+        get("Σύνταγμα")
+        get("Μοναστηράκι")
+        self.assertEqual(FakeTachyon.connections - before, 1)
+        FakeTachyon.close_silently = True
+        get("Κεραμεικός")
+        FakeTachyon.close_silently = False
+        get("Πλάκα")
+        self.assertEqual(FakeTachyon.connections - before, 2)
 
 
 if __name__ == "__main__":

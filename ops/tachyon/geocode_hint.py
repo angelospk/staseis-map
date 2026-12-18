@@ -56,6 +56,14 @@ def same_street(left, right):
     return not (left_kind and right_kind and left_kind != right_kind)
 
 
+def is_feature_collection(body):
+    try:
+        data = json.loads(body)
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(data, dict) and isinstance(data.get("features"), list)
+
+
 def parse_query(query):
     """Only simple 1-4 digit house numbers with an explicit locality qualify."""
     if not isinstance(query, str) or len(query) > 200:
@@ -117,7 +125,13 @@ class Cadastre:
             "SELECT x, y FROM point WHERE street=? AND num=? AND city=?",
             (norm(street), int(number), code),
         ).fetchall()
-        return [(x / 1e6, y / 1e6) for x, y in rows]
+        points = []
+        for x, y in rows:
+            if (not isinstance(x, (int, float)) or not isinstance(y, (int, float))
+                    or isinstance(x, bool) or isinstance(y, bool)):
+                raise sqlite3.DataError("invalid coordinate")
+            points.append((x / 1e6, y / 1e6))
+        return points
 
     def close_thread(self):
         db = getattr(self._local, "conn", None)
@@ -168,27 +182,34 @@ class GeocodeProxy(BaseHTTPRequestHandler):
         target = path + (f"?{query}" if query else "")
         host, port = self.server.tachyon
         local = self.server.backend_local
-        conn = getattr(local, "conn", None)
-        if conn is None:
-            conn = http.client.HTTPConnection(host, port, timeout=timeout)
-            local.conn = conn
-        else:
-            conn.timeout = timeout
-            if conn.sock is not None:
-                conn.sock.settimeout(timeout)
-        try:
-            conn.request("GET", target, headers={"Accept": "application/json"})
-            response = conn.getresponse()
-            body = response.read()
-            headers = dict(response.getheaders())
-            if response.will_close:
+        for attempt in (1, 2):
+            conn = getattr(local, "conn", None)
+            reused = conn is not None
+            if conn is None:
+                conn = http.client.HTTPConnection(host, port, timeout=timeout)
+                local.conn = conn
+            else:
+                conn.timeout = timeout
+                if conn.sock is not None:
+                    conn.sock.settimeout(timeout)
+            try:
+                conn.request("GET", target, headers={"Accept": "application/json"})
+                response = conn.getresponse()
+                body = response.read()
+                headers = dict(response.getheaders())
+                if response.will_close:
+                    conn.close()
+                    local.conn = None
+                return response.status, headers, body
+            except (OSError, http.client.HTTPException):
                 conn.close()
                 local.conn = None
-            return response.status, headers, body
-        except Exception:
-            conn.close()
-            local.conn = None
-            raise
+                if not reused or attempt == 2:
+                    raise
+            except Exception:
+                conn.close()
+                local.conn = None
+                raise
 
     def do_OPTIONS(self):
         parsed = urllib.parse.urlsplit(self.path)
@@ -243,7 +264,7 @@ class GeocodeProxy(BaseHTTPRequestHandler):
                         cacheable = False
                     elif hinted is not None:
                         status, headers, body = 200, hinted[0], hinted[1]
-        if cacheable:
+        if cacheable and is_feature_collection(body):
             self.server.cache.put(key, (status, dict(headers), body))
         self._send(status, headers, body, headers.get("Content-Type", "application/json; charset=utf-8"))
 
@@ -254,12 +275,7 @@ class GeocodeProxy(BaseHTTPRequestHandler):
             return None
         street, number, locality = query
         cadastre = self.server.cadastre
-        if cadastre is None:
-            return SKIP
-        try:
-            locality_codes = cadastre.codes_for([locality])
-        except (sqlite3.Error, OSError):
-            return SKIP
+        locality_codes = cadastre.codes_for([locality])
         if len(locality_codes) != 1:
             return None
         try:
@@ -280,22 +296,23 @@ class GeocodeProxy(BaseHTTPRequestHandler):
         streets = []
         for feature in features:
             properties = feature.get("properties") if isinstance(feature, dict) else None
-            if (isinstance(properties, dict)
-                    and properties.get("type") == "street"
+            if not isinstance(properties, dict):
+                return SKIP
+            if (properties.get("type") == "street"
                     and same_street(street, properties.get("name"))):
                 streets.append(feature)
         if not streets:
             return None
         source = streets[0]
         properties = source["properties"]
+        tachyon_codes = cadastre.codes_for(
+            [properties.get("city"), properties.get("district")]
+        )
+        codes = locality_codes & tachyon_codes
+        if len(codes) != 1:
+            return None
+        code = next(iter(codes))
         try:
-            tachyon_codes = cadastre.codes_for(
-                [properties.get("city"), properties.get("district")]
-            )
-            codes = locality_codes & tachyon_codes
-            if len(codes) != 1:
-                return None
-            code = next(iter(codes))
             rows = cadastre.lookup(properties.get("name") or street, number, code)
         except (sqlite3.Error, OSError):
             return SKIP
@@ -325,12 +342,27 @@ class HintServer(ThreadingHTTPServer):
 
 
 class ResponseCache:
-    def __init__(self, max_entries=2000, ttl=600, max_body=65536):
+    def __init__(self, max_entries=2000, ttl=600, max_body=65536, max_bytes=16 * 1024 * 1024):
         self.max_entries = max_entries
         self.ttl = ttl
         self.max_body = max_body
+        self.max_bytes = max_bytes
         self._items = OrderedDict()
+        self._bytes = 0
         self._lock = threading.Lock()
+
+    @staticmethod
+    def _size(key, value):
+        path, params, _hint = key
+        size = len(path.encode()) + 24 + len(params) * 24
+        size += sum(len(k.encode()) + len(v.encode()) for k, v in params)
+        headers = value[1]
+        size += len(value[2]) + 64 + sum(len(k.encode()) + len(str(v).encode()) for k, v in headers.items())
+        return size
+
+    def _drop(self, key):
+        item = self._items.pop(key)
+        self._bytes -= item[1]
 
     def get(self, key):
         now = time.monotonic()
@@ -338,9 +370,9 @@ class ResponseCache:
             item = self._items.get(key)
             if item is None:
                 return None
-            expires, value = item
+            expires, size, value = item
             if expires <= now:
-                del self._items[key]
+                self._drop(key)
                 return None
             self._items.move_to_end(key)
             return value
@@ -348,15 +380,23 @@ class ResponseCache:
     def put(self, key, value):
         if len(value[2]) > self.max_body:
             return
+        size = self._size(key, value)
+        if size > self.max_bytes:
+            return
         with self._lock:
-            self._items[key] = (time.monotonic() + self.ttl, value)
+            if key in self._items:
+                self._drop(key)
+            self._items[key] = (time.monotonic() + self.ttl, size, value)
+            self._bytes += size
             self._items.move_to_end(key)
-            while len(self._items) > self.max_entries:
-                self._items.popitem(last=False)
+            while len(self._items) > self.max_entries or self._bytes > self.max_bytes:
+                oldest = next(iter(self._items))
+                self._drop(oldest)
 
     def clear(self):
         with self._lock:
             self._items.clear()
+            self._bytes = 0
 
 
 def make_server(listen, tachyon_url, db_path, cors_origin="*"):
