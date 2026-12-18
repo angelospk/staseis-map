@@ -33,6 +33,7 @@ import { parseAlerts, type Disruption } from "./disruptions";
 import { focusLines, loadAccents, nearbyGroups } from "./nearby";
 import type { LocState } from "./locate";
 import { CITIES, type CityId } from "./cities";
+import { confirmAddressPin as confirmPlacePin } from "./geo";
 import { loadSavedPlaces, placeKey, savePlace, savedPlacesKey, type PlaceKind } from "./savedPlaces";
 import { cityUrl, favKey } from "./cityBases";
 import { cardFromUrl, cityInUrl, pageCityOf, pageUrl } from "./paths";
@@ -141,6 +142,21 @@ export class AppState {
   tripFrom = $state.raw<Place | null>(null);
   // A searched place opened on the map (PlaceCard): pinned and centred, with «Διαδρομή προς εδώ» and nearby stops.
   selectedPlace = $state.raw<Place | null>(null);
+  // Map-pin confirmation for an unconfirmed number or ambiguous address (PlaceCard): the place and the chosen point [lat, lon].
+  addressPin = $state.raw<{ place: Place; at: [number, number] } | null>(null);
+  startAddressPin(place: Place) {
+    if (place.pts.length) this.addressPin = { place, at: place.pts[0] };
+  }
+  moveAddressPin(at: [number, number]) {
+    if (this.addressPin) this.addressPin = { ...this.addressPin, at };
+  }
+  cancelAddressPin() { this.addressPin = null; }
+  confirmAddressPin() {
+    const pin = this.addressPin;
+    if (!pin) return;
+    this.addressPin = null;
+    this.selectedPlace = confirmPlacePin(pin.place, pin.at);
+  }
   savedPlaces = $state.raw(loadSavedPlaces(stored(savedPlacesKey(this.cityId), [], Array.isArray)));
   savePlace(place: Place, kind: PlaceKind) {
     this.savedPlaces = savePlace(this.savedPlaces, place, kind);
@@ -480,7 +496,7 @@ export class AppState {
     if (typeof document !== "undefined") document.title = c ? `${cardTitle(c)} · ${this.baseTitle}` : this.baseTitle;
     const l = c && legacyOf(c);
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
-    if (c) this.selectedPlace = null;
+    if (c) { this.selectedPlace = null; this.addressPin = null; }
     this.pendingStation = null;
     if (l?.kind !== "bus-vehicle" && l?.kind !== "route") this.clearSelection();
     if (!c || !l) return;
@@ -615,6 +631,7 @@ export class AppState {
   toggleFavs() {
     this.nearOpen = false;
     this.selectedPlace = null;
+    this.addressPin = null;
     if (this.stack.length) { this.closeCards(); this.favsOpen = true; return; }
     this.favsOpen = !this.favsOpen;
   }
@@ -624,6 +641,7 @@ export class AppState {
     if (this.stack.length) this.closeCards();
     this.favsOpen = false;
     this.nearOpen = false;
+    this.addressPin = null;
     // Search suggestions add the category to the hint; retain the stored address itself.
     this.selectedPlace = this.savedPlaces.find(s => placeKey(s.place) === placeKey(p))?.place ?? p;
     void this.loadStops();
@@ -723,6 +741,7 @@ export class AppState {
     this.closeCards();   // the trip replaces any card (its fields clear once the move lands)
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
     this.selectedPlace = null;
+    this.addressPin = null;
     this.selection = null;
     if (this.tempLine && ids.includes(this.tempLine)) this.tempLine = null;   // now a pick
     this.dropTemp();
@@ -744,6 +763,7 @@ export class AppState {
     this.closeCards();
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
     this.selectedPlace = null;
+    this.addressPin = null;
     this.selection = null;
     this.dropTemp();
     for (const id of this.selected) this.closeLine(id);
@@ -914,6 +934,7 @@ export class AppState {
   selectCityVehicle(line: string, id: string) {
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
     this.selectedPlace = null;
+    this.addressPin = null;
     if (this.tempLine !== line) {
       this.dropTemp();
       if (!this.selected.includes(line)) {
@@ -940,6 +961,7 @@ export class AppState {
   selectVehicle(line: string, id: string) {
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
     this.selectedPlace = null;
+    this.addressPin = null;
     if (line !== this.tempLine) this.dropTemp();
     this.selection = { kind: "vehicle", line, id };
   }
@@ -947,6 +969,7 @@ export class AppState {
   selectRoute(line: string, variant: string) {
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
     this.selectedPlace = null;
+    this.addressPin = null;
     if (line !== this.tempLine) this.dropTemp();
     this.selection = { kind: "route", line, variant };
   }

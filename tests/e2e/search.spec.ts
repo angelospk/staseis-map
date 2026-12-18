@@ -59,6 +59,7 @@ test("Tachyon: an accentless address opens its pin and becomes the trip destinat
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Διονυσιου Αρεοπαγιτου 15");
   const url = new URL((await request).url());
   expect(url.searchParams.get("q")).toBe("Διονυσιου Αρεοπαγιτου 15");
+  expect(url.searchParams.get("layer")).toBe("address");
   const endpoint = new URL(process.env.VITE_GEOCODE_URL || "https://photon.komoot.io/api/");
   expect(url.origin + url.pathname).toBe(endpoint.origin + endpoint.pathname);
   const address = page.getByRole("button", { name: /Διονυσίου Αρεοπαγίτου 15/ }).first();
@@ -71,6 +72,66 @@ test("Tachyon: an accentless address opens its pin and becomes the trip destinat
   if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the selected address before opening the planner
   await page.getByRole("button", { name: "Διαδρομή προς εδώ" }).click();
   await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Διονυσίου Αρεοπαγίτου 15");
+  expect(net.missing).toEqual([]);
+});
+
+test("Greeklish address matches the Greek street and number for a direct trip (app parity)", async ({ page, net }) => {
+  await net.replay("athens-tachyon");
+  net.answer(geocoder, tachyonAddress);
+  await page.goto("/athens/");
+  await openSearch(page);
+  const request = page.waitForRequest(r => geocoder.test(r.url()));
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Dionysiou Areopagitou 15");
+  const url = new URL((await request).url());
+  expect(url.searchParams.get("q")).toBe("Dionysiou Areopagitou 15");
+  expect(url.searchParams.get("layer")).toBe("address");
+  const address = page.getByRole("button", { name: /Διονυσίου Αρεοπαγίτου 15/ }).first();
+  await expect(address).toBeVisible();
+  await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Διαδρομή προς Διονυσίου Αρεοπαγίτου 15/ })).toBeVisible();
+  await address.click();
+  await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toBeVisible();
+  await page.getByRole("button", { name: "Διαδρομή προς εδώ" }).click();
+  await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Διονυσίου Αρεοπαγίτου 15");
+  expect(net.missing).toEqual([]);
+});
+
+test("ordinal street name: no address layer and no unconfirmed-number warning", async ({ page, net }) => {
+  await net.replay("athens-tachyon");
+  net.answer(geocoder, { type: "FeatureCollection", features: [{
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [23.73, 37.99] },
+    properties: { name: "28ης Οκτωβρίου", osm_key: "highway", type: "street", city: "Αθήνα" },
+  }] });
+  await page.goto("/athens/");
+  await openSearch(page);
+  const request = page.waitForRequest(r => geocoder.test(r.url()));
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("28ης Οκτωβρίου");
+  expect(new URL((await request).url()).searchParams.has("layer")).toBe(false);
+  await expect(page.getByRole("button", { name: /28ης Οκτωβρίου/ }).first()).toBeVisible();
+  await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός")).toHaveCount(0);
+  expect(net.missing).toEqual([]);
+});
+
+test("address-layer miss: one unfiltered street fallback, preview only", async ({ page, net }) => {
+  await net.replay("athens-tachyon");
+  net.answer(geocoder, { type: "FeatureCollection", features: [{
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [23.72989, 37.98367] },
+    properties: { name: "Πανεπιστημίου", osm_key: "highway", type: "street", city: "Αθήνα" },
+  }] });
+  net.answer(/layer=address/, { type: "FeatureCollection", features: [] });
+  await page.goto("/athens/");
+  await openSearch(page);
+  const requests: URL[] = [];
+  page.on("request", r => { if (geocoder.test(r.url())) requests.push(new URL(r.url())); });
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Πανεπιστημίου 30");
+  const street = page.getByRole("button", { name: /Πανεπιστημίου.*Δεν επιβεβαιώθηκε ο αριθμός/ });
+  await expect(street).toBeVisible();
+  expect(requests.map(u => [u.searchParams.get("q"), u.searchParams.get("layer")])).toEqual([
+    ["Πανεπιστημίου 30", "address"], ["Πανεπιστημίου", null],
+  ]);
+  await expect(page.getByRole("button", { name: /Διαδρομή προς Πανεπιστήμιο/ })).toHaveCount(0);
   expect(net.missing).toEqual([]);
 });
 
@@ -89,6 +150,72 @@ test("numbered query: a street fallback needs a pin preview, not one-click routi
   await expect(page.getByText(/Αρεοπαγίτου 98760/)).toHaveCount(0);
   await street.click();
   await expect(page.getByRole("heading", { name: "Διονυσίου Αρεοπαγίτου", exact: true })).toBeVisible();
-  await expect(page.getByText(/Δεν επιβεβαιώθηκε ο αριθμός/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toBeVisible();
+  await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός 9876")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Επιλογή σημείου στον χάρτη" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toHaveCount(0);
+});
+
+test("manual map pin confirms an unconfirmed number and completes a journey", async ({ page, net }) => {
+  await net.replay("athens-address-pin");
+  net.answer(geocoder, { type: "FeatureCollection", features: [{
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [23.72989, 37.98367] },
+    properties: { name: "Πανεπιστημίου", osm_key: "highway", type: "street", city: "Αθήνα" },
+  }] });
+  net.answer(/layer=address/, { type: "FeatureCollection", features: [] });
+  await page.goto("/athens/");
+  await openSearch(page);
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Πανεπιστημίου 30");
+  await page.getByRole("button", { name: /Πανεπιστημίου.*Δεν επιβεβαιώθηκε ο αριθμός 30/ }).click();
+  await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός 30")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Επιλογή σημείου στον χάρτη" }).click();
+  const pin = page.locator(".address-pin");
+  await expect(pin).toBeVisible();
+  await expect(page.getByText("Επίλεξε το ακριβές σημείο στον χάρτη.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toHaveCount(0);
+  await page.waitForTimeout(1000); // the map has settled on the street before the tap
+  if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1000); // show the street before moving the pin
+  const before = await pin.getAttribute("data-at");
+  await page.mouse.click(170, 250);
+  await expect.poll(() => pin.getAttribute("data-at")).not.toBe(before);
+  const chosen = (await pin.getAttribute("data-at"))!;
+  if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1000); // show the moved pin and confirm button
+  await page.getByRole("button", { name: "Επιβεβαίωση σημείου" }).click();
+  await expect(pin).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Πανεπιστημίου 30" })).toBeVisible();
+  await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός 30")).toHaveCount(0);
+  await expect(page.getByText("Επιλεγμένο σημείο")).toBeVisible();
+  await page.getByRole("button", { name: "Διαδρομή προς εδώ" }).click();
+  const destination = page.getByRole("combobox", { name: "Προς" });
+  await expect(destination).toHaveValue("Πανεπιστημίου 30");
+  const start = page.getByRole("combobox", { name: "Από" });
+  const asked = page.waitForRequest(/\/v2\/plan\?/);
+  await start.fill("Σύνταγμα");
+  await start.press("Enter");
+  const url = new URL((await asked).url());
+  const [lat, lon] = chosen.split(",").map(Number);
+  const snap = (x: number) => Number(((Math.floor(x / 0.0025) + 0.5) * 0.0025).toFixed(5));
+  expect(url.searchParams.get("to")).toBe(`${snap(lat)},${snap(lon)}`);
+  await expect(page.locator(".cards .card").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Άλλες διαδρομές" })).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(net.missing).toEqual([]);
+});
+
+test("the planner field refuses an unconfirmed number until a pin is chosen", async ({ page, net }) => {
+  await net.replay("athens-address-pin");
+  net.answer(geocoder, { type: "FeatureCollection", features: [{
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [23.72989, 37.98367] },
+    properties: { name: "Πανεπιστημίου", osm_key: "highway", type: "street", city: "Αθήνα" },
+  }] });
+  net.answer(/layer=address/, { type: "FeatureCollection", features: [] });
+  await page.goto("/athens/");
+  await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
+  const to = page.getByRole("combobox", { name: "Προς" });
+  await to.fill("Πανεπιστημίου 30");
+  await page.getByRole("option", { name: /Πανεπιστημίου/ }).click();
+  await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός 30. Άνοιξε την αναζήτηση και επίλεξε σημείο στον χάρτη.")).toBeVisible();
+  expect(net.missing).toEqual([]);
 });

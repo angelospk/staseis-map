@@ -1,6 +1,7 @@
 <script lang="ts">
   // A searched place on the map: pinned and centred by MapView (stopPin), with a prominent «Διαδρομή προς εδώ»
   // button as the default action and the nearest bus stops underneath.
+  import { needsAddressPin } from "../geo";
   import { placeKey, placeKindLabel, type PlaceKind } from "../savedPlaces";
   import { busId } from "../busNs";
   import { nearbyGroups, nearbyPlatforms, titleCase } from "../nearby";
@@ -13,6 +14,8 @@
   let { app }: { app: AppState } = $props();
 
   const place = $derived(app.selectedPlace);
+  const draft = $derived(needsAddressPin(place));
+  const pinned = $derived(!!place && app.addressPin?.place === place);
   let saving = $state(false);
   const saved = $derived(place && app.savedPlaces.find(s => placeKey(s.place) === placeKey(place)));
   function save(kind: PlaceKind) { if (place) app.savePlace(place, kind); saving = false; }
@@ -29,6 +32,11 @@
     else app.tripFrom = p;
   }
 
+  function close() {
+    app.cancelAddressPin();
+    app.selectedPlace = null;
+  }
+
   function openStop(id: string, name: string) {
     app.selectedPlace = null;
     app.open({ kind: "stop", id: busId(id), title: name });
@@ -36,66 +44,86 @@
 </script>
 
 {#if place}
-  <CardSheet {app} {key} onclose={() => (app.selectedPlace = null)}>
+  <CardSheet {app} {key} onclose={close}>
     {#snippet header()}
       <span class="pin-ic"><Icon name={place.kind === "area" || place.kind === "street" ? place.kind : "pin"} size={18} /></span>
       <h2 class="wrap">{place.label}</h2>
     {/snippet}
 
     {#if place.hint}
-      <p class="hint">{place.hint}</p>
+      <p class="hint" class:warn={draft}>{place.hint}</p>
     {/if}
 
-    <div class="actions">
-      <button type="button" class="primary" onclick={() => go("to")}>
-        <Icon name="directions" size={16} />
-        <span>Διαδρομή προς εδώ</span>
-      </button>
-      <button type="button" class="secondary" onclick={() => go("from")}>Από εδώ</button>
-    </div>
+    {#if pinned}
+      <p class="pick-hint">Επίλεξε το ακριβές σημείο στον χάρτη.</p>
+      <div class="actions">
+        <button type="button" class="primary" onclick={() => app.confirmAddressPin()}>
+          <Icon name="pin" size={16} />
+          <span>Επιβεβαίωση σημείου</span>
+        </button>
+        <button type="button" class="secondary" onclick={() => app.cancelAddressPin()}>Άκυρο</button>
+      </div>
+    {:else if draft}
+      <div class="actions">
+        <button type="button" class="primary" onclick={() => app.startAddressPin(place)}>
+          <Icon name="pin" size={16} />
+          <span>Επιλογή σημείου στον χάρτη</span>
+        </button>
+      </div>
+    {:else}
+      <div class="actions">
+        <button type="button" class="primary" onclick={() => go("to")}>
+          <Icon name="directions" size={16} />
+          <span>Διαδρομή προς εδώ</span>
+        </button>
+        <button type="button" class="secondary" onclick={() => go("from")}>Από εδώ</button>
+      </div>
 
-    <div class="save">
-      {#if saved}
-        <button type="button" class="secondary" aria-label="Αφαίρεση αποθηκευμένου μέρους" onclick={() => place && app.removePlace(place)}><Icon name="star-filled" size={16} /> {placeKindLabel(saved.kind)} · Αποθηκεύτηκε</button>
-      {:else if saving}
-        {#each ["home", "work", "other"] as kind}
-          <button type="button" class="secondary" onclick={() => save(kind as PlaceKind)}>{placeKindLabel(kind as PlaceKind)}</button>
-        {/each}
-      {:else}
-        <button type="button" class="secondary" onclick={() => (saving = true)}><Icon name="star" size={16} /> Αποθήκευση μέρους</button>
-      {/if}
-    </div>
-
-    <div class="near">
-      <h3>Στάσεις κοντά</h3>
-      {#if !app.stopIx}
-        <p class="muted">Φόρτωση στάσεων…</p>
-      {:else if !stops.length}
-        <p class="muted">Δεν βρέθηκαν στάσεις σε 600 μ.</p>
-      {:else}
-        <ul>
-          {#each stops as stop (stop.id)}
-            <li>
-              <button type="button" class="stop" onclick={() => openStop(stop.id, stop.name)}>
-                <span class="ic"><Icon name="bus" size={16} /></span>
-                <span class="info">
-                  <span class="sname">{titleCase(stop.name)}</span>
-                  <Toward dir={towardsOfId(app.stopIx, busId(stop.id))} />
-                  <small>{stop.m} μ.{stop.lines.length ? ` · ${stop.lines.slice(0, 6).join(" · ")}${stop.lines.length > 6 ? " …" : ""}` : ""}</small>
-                </span>
-                <span class="chev" aria-hidden="true">›</span>
-              </button>
-            </li>
+      <div class="save">
+        {#if saved}
+          <button type="button" class="secondary" aria-label="Αφαίρεση αποθηκευμένου μέρους" onclick={() => place && app.removePlace(place)}><Icon name="star-filled" size={16} /> {placeKindLabel(saved.kind)} · Αποθηκεύτηκε</button>
+        {:else if saving}
+          {#each ["home", "work", "other"] as kind}
+            <button type="button" class="secondary" onclick={() => save(kind as PlaceKind)}>{placeKindLabel(kind as PlaceKind)}</button>
           {/each}
-        </ul>
-      {/if}
-    </div>
+        {:else}
+          <button type="button" class="secondary" onclick={() => (saving = true)}><Icon name="star" size={16} /> Αποθήκευση μέρους</button>
+        {/if}
+      </div>
+
+      <div class="near">
+        <h3>Στάσεις κοντά</h3>
+        {#if !app.stopIx}
+          <p class="muted">Φόρτωση στάσεων…</p>
+        {:else if !stops.length}
+          <p class="muted">Δεν βρέθηκαν στάσεις σε 600 μ.</p>
+        {:else}
+          <ul>
+            {#each stops as stop (stop.id)}
+              <li>
+                <button type="button" class="stop" onclick={() => openStop(stop.id, stop.name)}>
+                  <span class="ic"><Icon name="bus" size={16} /></span>
+                  <span class="info">
+                    <span class="sname">{titleCase(stop.name)}</span>
+                    <Toward dir={towardsOfId(app.stopIx, busId(stop.id))} />
+                    <small>{stop.m} μ.{stop.lines.length ? ` · ${stop.lines.slice(0, 6).join(" · ")}${stop.lines.length > 6 ? " …" : ""}` : ""}</small>
+                  </span>
+                  <span class="chev" aria-hidden="true">›</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
   </CardSheet>
 {/if}
 
 <style>
   .pin-ic { flex: none; display: inline-flex; color: var(--accent); }
   .hint { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  .hint.warn { color: var(--bad-text); }
+  .pick-hint { margin: 0 0 10px; color: var(--fg); font-size: 13px; }
   .actions { display: flex; gap: 8px; margin: 4px 0 12px; }
   .primary, .secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     min-height: 44px; padding: 0 14px; border-radius: 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }

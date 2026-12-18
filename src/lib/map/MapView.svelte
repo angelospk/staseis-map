@@ -877,6 +877,7 @@
     el.type = "button";
     el.className = "bus";
     el.onclick = ev => {
+      if (app.stopFix || app.addressPin) return;   // the map dispatcher puts the pin under the finger
       ev.stopPropagation();
       app.open(busVehicleCard(e.line, e.id));
     };
@@ -1059,7 +1060,6 @@
     // stop → speed segment → empty map.
     m.on("click", e => {
       if (!loaded) return;   // the style is being replaced: our layers are not there to hit
-      if ((e.originalEvent.target as Element | null)?.closest?.(".bus")) return;
       // «Λάθος θέση;»: a tap puts the blue pin there (a tap on the pin itself does nothing); nothing else opens.
       if (app.stopFix) {
         if (!(e.originalEvent.target as Element | null)?.closest?.(".fix-pin")) {
@@ -1068,6 +1068,15 @@
         }
         return;
       }
+      // Address confirmation: a tap places the blue pin there; nothing else opens.
+      if (app.addressPin) {
+        if (!(e.originalEvent.target as Element | null)?.closest?.(".address-pin")) {
+          addrPin.setLngLat(e.lngLat);
+          app.moveAddressPin([e.lngLat.lat, e.lngLat.lng]);
+        }
+        return;
+      }
+      if ((e.originalEvent.target as Element | null)?.closest?.(".bus")) return;
       const onTrain = nearestTrain(m, e.point, 4);
       if (onTrain) {
         popup.remove();
@@ -1201,6 +1210,7 @@
       focusOn = () => {};
       pin.remove();
       fixPin.remove();
+      addrPin.remove();
       disposed = true;
       clearTimeout(timer);
       node.removeEventListener("webglcontextcreationerror", onNoWebGL, true);
@@ -1501,7 +1511,7 @@
   let pinKey = "";
   $effect(() => {
     if (!loaded) return;
-    const at = stopPin(app);
+    const at = app.addressPin ? null : stopPin(app);
     const key = at ? at.join(",") : "";
     if (key === pinKey) return;
     pinKey = key;
@@ -1532,6 +1542,33 @@
     const bar = document.querySelector(".fixbar")?.getBoundingClientRect();
     const pad = { top: 70, left: 16, right: 16, bottom: bar && innerWidth < 720 ? innerHeight - bar.top + 24 : 70 };
     untrack(() => map!.easeTo({ center: at, zoom: Math.max(map!.getZoom(), 18), padding: pad, duration: reducedMotion.matches ? 0 : 600 }));
+  });
+
+  // Address confirmation (PlaceCard): a blue pin the user drags or taps onto the chosen point. The view comes
+  // close, above the card, once when the pin starts; only a confirmed point goes to the planner.
+  const addrEl = document.createElement("div");
+  addrEl.className = "address-pin";
+  addrEl.innerHTML = `<svg viewBox="0 0 24 32" width="34" height="45" aria-hidden="true"><path d="M12 31s10-11.2 10-19A10 10 0 0 0 2 12c0 7.8 10 19 10 19z" fill="#1c7ed6" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="3.6" fill="#fff"/></svg>`;
+  const addrPin = new Marker({ element: addrEl, anchor: "bottom", draggable: true });
+  addrPin.on("drag", () => { const p = addrPin.getLngLat(); app.moveAddressPin([p.lat, p.lng]); });
+  let addrKey = "";
+  $effect(() => {
+    if (!loaded) return;
+    const a = app.addressPin;
+    const key = a ? `${a.place.label}:${a.place.pts[0]?.join(",") ?? ""}` : "";
+    addrEl.dataset.at = a ? `${a.at[0]},${a.at[1]}` : "";
+    if (key === addrKey) {
+      if (a && addrPin.getLngLat() && (addrPin.getLngLat()!.lat !== a.at[0] || addrPin.getLngLat()!.lng !== a.at[1]))
+        addrPin.setLngLat([a.at[1], a.at[0]]);
+      return;
+    }
+    addrKey = key;
+    if (!a) { addrPin.remove(); return; }
+    const at: LngLat = [a.at[1], a.at[0]];
+    addrPin.setLngLat(at).addTo(map!);
+    const pad = padNow();
+    if (innerWidth < 720) pad.bottom = Math.max(pad.bottom ?? 0, sheetReserve(innerHeight));
+    untrack(() => map!.easeTo({ center: at, zoom: Math.max(map!.getZoom(), 17), padding: pad, duration: reducedMotion.matches ? 0 : 600 }));
   });
 
   // A tapped vehicle: the map moves to it once, when it is selected (or once its position is in, from a link).
@@ -1668,7 +1705,7 @@
 
 <style>
   .map { position: absolute; inset: 0; }
-  :global(.fix-pin) { cursor: grab; touch-action: none; filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.4)); }
+  :global(.fix-pin), :global(.address-pin) { cursor: grab; touch-action: none; filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.4)); }
   :global(.stop-pin) { pointer-events: none; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35)); }
   :global(.stop-pin.drop svg) { animation: pin-drop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both; transform-origin: 50% 100%; }
   @keyframes pin-drop { from { transform: translateY(-18px) scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }

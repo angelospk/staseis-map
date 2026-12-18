@@ -15,6 +15,7 @@
   import { PLAN_RETRY_MS, changesText, departAfter, hasRail, laterAfter, leaveText, mergePlan, parsePlan, planFC, planRetry, planSteps, planStops,
     otherRoutes, planSummary, planUrl, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
   import { MAX_LINES } from "../selection";
+  import { needsAddressPin } from "../geo";
   import type { AppState } from "../state.svelte";
   import AlertForm from "./AlertForm.svelte";
   import Bell from "./Bell.svelte";
@@ -119,9 +120,12 @@
   const named = (p: Place): Place => ({ ...p, label: titleCase(p.label) });
 
   function choose(f: Field, o: Opt) {
-    if (o.place?.address === "unconfirmed" || o.place?.address === "ambiguous") {
-      const warning = o.place.address === "unconfirmed" ? "Δεν επιβεβαιώθηκε ο αριθμός." : "Βρέθηκαν διαφορετικά σημεία.";
-      if (!window.confirm(warning + " Να χρησιμοποιηθεί το σημείο «" + o.place.label + "»;")) return;
+    if (needsAddressPin(o.place)) {
+      stopSearch();
+      openField = null;
+      const why = o.place!.hint?.split(" · ")[0] ?? (o.place!.address === "ambiguous" ? "Βρέθηκαν διαφορετικά σημεία" : "Δεν επιβεβαιώθηκε ο αριθμός");
+      err = `${why}. Άνοιξε την αναζήτηση και επίλεξε σημείο στον χάρτη.`;
+      return;
     }
     stopSearch();
     openField = null;

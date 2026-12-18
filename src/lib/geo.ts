@@ -23,9 +23,25 @@ export interface Place {
   hint?: string;
   // A matching OSM label is not a verified entrance. Fallbacks and ambiguous pins need a choice.
   address?: "matched" | "ambiguous" | "unconfirmed";
+  // The user's text, when a street fallback has to keep the requested house number.
+  requested?: string;
   pts: Pt[];
   lines: string[];
   kind?: "stop" | "area" | "street" | "poi" | "me" | "metro" | "metro-any";
+}
+
+export const needsAddressPin = (p: Place | null | undefined) =>
+  p?.address === "unconfirmed" || p?.address === "ambiguous";
+
+// The chosen map point is a confirmed destination: no unverified OSM address flag remains.
+export function confirmAddressPin(place: Place, at: Pt): Place {
+  const next: Place = { ...place, label: place.requested?.trim() || place.label, pts: [at] };
+  delete next.address;
+  delete next.requested;
+  const rest = (place.hint ?? "").split(" · ")
+    .filter(part => !part.startsWith("Δεν επιβεβαιώθηκε ο αριθμός") && part !== "Έλεγξε το σημείο");
+  next.hint = [...rest, "Επιλεγμένο σημείο"].filter(Boolean).join(" · ");
+  return next;
 }
 
 export function distM(a: Pt, b: Pt): number {
