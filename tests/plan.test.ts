@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planRetry, planFC, planKey, planSteps, planStops, planSummary, planUrl, hasRail, otherRoutes, rideKind, walkText,
-  type Itinerary, type PlanResponse } from "../src/lib/plan";
+import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planRetry, planFC, planKey, planShareText, planSteps, planStops, planSummary, planUrl, hasRail, otherRoutes, rideKind, walkText,
+  type Itinerary, type PlanResponse, type PlanSummary } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
 
@@ -237,6 +237,30 @@ describe("texts of a row", () => {
   });
   it("says when to leave, only within the hour", () => {
     expect([0, 4, 60, 61].map(leaveText)).toEqual(["φύγε τώρα", "φύγε σε 4′", "φύγε σε 60′", null]);
+  });
+});
+
+describe("planShareText", () => {
+  const sum: PlanSummary = {
+    depart: "08:02", arrive: "08:26", mins: 24, leaveIn: 3, transfers: 1, walk_m: 300,
+    rides: [
+      { line: "oasa:040", label: "040", color: "#000", text: "#fff", mode: "bus", kind: "bus", headsign: "Σύνταγμα", from: "Πλατεία", to: "Ομόνοια" },
+      { line: "stasy:M1", label: "M1", color: "#000", text: "#fff", mode: "metro", kind: "metro", headsign: "Κηφισιά", from: "Ομόνοια", to: "Κηφισιά" },
+    ],
+    chain: [{ kind: "ride", ride: 0 }, { kind: "ride", ride: 1 }],
+  };
+  it("writes the trip, its times, changes and every ride", () => {
+    expect(planShareText("Σύνταγμα", "Κηφισιά", sum)).toBe([
+      "Διαδρομή: Σύνταγμα → Κηφισιά",
+      "08:02 → 08:26 · 24′ · 1 αλλαγή",
+      "040 προς Σύνταγμα: Πλατεία → Ομόνοια",
+      "M1 προς Κηφισιά: Ομόνοια → Κηφισιά",
+    ].join("\n"));
+  });
+  it("a single ride without changes", () => {
+    expect(planShareText("Α", "Β", { ...sum, transfers: 0, rides: [sum.rides[1]] })).toBe([
+      "Διαδρομή: Α → Β", "08:02 → 08:26 · 24′ · χωρίς αλλαγή", "M1 προς Κηφισιά: Ομόνοια → Κηφισιά",
+    ].join("\n"));
   });
 });
 

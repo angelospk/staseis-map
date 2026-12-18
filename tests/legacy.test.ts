@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { busStopCard, busVehicleCard, cardTitle, legacyOf, railLineCard, railStationCard, routeCard, stationCard, trainCard } from "../src/lib/legacy";
+import { busStopCard, busVehicleCard, cardTitle, legacyOf, railLineCard, railStationCard, routeCard, stationCard, stopCardOf, trainCard } from "../src/lib/legacy";
+import type { MetroData } from "../src/lib/metro";
 
 describe("cards for today's map taps", () => {
   it("gives /v2 ids", () => {
@@ -11,6 +12,23 @@ describe("cards for today's map taps", () => {
     expect(trainCard({ kind: "metro", id: "40028" }, "M1", "M1", "stasy:run:40028:2026-10-29").id).toBe("stasy:run:40028:2026-10-29");
     expect(trainCard({ kind: "suburban", id: "1226" }, "PIRAIR", "1226")).toMatchObject({ id: "proastiakos:1226", line: "proastiakos:PIRAIR" });
     expect(railLineCard({ kind: "metro", id: "M2" }).id).toBe("stasy:M2");
+  });
+});
+
+describe("stopCardOf", () => {
+  const metro = { source: "", lines: [], stations: [
+    { name: "ΟΜΟΝΟΙΑ", lat: 37.984183, lon: 23.728692, lines: ["M2", "M1"] },
+    { name: "ΝΙΚΑΙΑ", lat: 37.942, lon: 23.647, lines: ["T6"] },
+  ] } as unknown as MetroData;
+  it("opens the bus stop, the STASY station (its name from the map data) and the Proastiakos station", () => {
+    expect(stopCardOf("oasa:400012", "Πλ. Καραϊσκάκη", metro)).toEqual(busStopCard("400012", "Πλ. Καραϊσκάκη"));
+    // The map's station name, so the pin and highlight match it.
+    expect(stopCardOf("stasy:ομονοια-metro", "Ομόνοια", metro)).toMatchObject({ kind: "stop", id: "stasy:ομονοια-metro", ref: "ΟΜΟΝΟΙΑ", title: "ΟΜΟΝΟΙΑ" });
+    expect(legacyOf(stopCardOf("stasy:ομονοια-metro", "Ομόνοια", metro)!)).toEqual({ kind: "station", name: "ΟΜΟΝΟΙΑ", folded: "ομονοια" });
+    expect(stopCardOf("stasy:νικαια-tram", "Νίκαια", metro)).toMatchObject({ id: "stasy:νικαια-tram", ref: "ΝΙΚΑΙΑ" });
+    expect(stopCardOf("proastiakos:abc", "Πειραιάς", metro)).toMatchObject({ id: "proastiakos:abc", title: "Πειραιάς" });
+    expect(stopCardOf("stasy:αγνωστοσ-metro", "Άγνωστος", metro)).toMatchObject({ id: "stasy:αγνωστοσ-metro", ref: "Άγνωστος" });
+    expect(stopCardOf(null, "x", metro)).toBeNull();
   });
 });
 

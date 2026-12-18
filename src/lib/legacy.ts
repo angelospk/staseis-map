@@ -3,6 +3,7 @@
 
 import { busId, isBusId } from "./busNs";
 import type { Card } from "./cards";
+import type { MetroData } from "./metro";
 import { fold } from "./search";
 import type { TrainSel } from "./trains";
 
@@ -21,6 +22,19 @@ export const stationCard = (name: string, lines: string[]): Card => ({
   id: `stasy:${fold(name).replace(/\s+/g, " ").trim()}-${lines.some(l => l.startsWith("M")) ? "metro" : "tram"}`,
 });
 export const railStationCard = (id: string, name: string): Card => ({ kind: "stop", id: `proastiakos:${id}`, title: name });
+// The card of a stop or station a planner step names: a bus stop, a STASY station (its name from the map data,
+// so the pin and highlight match it) or a Proastiakos station.
+export function stopCardOf(stopId: string | null, name: string, metro?: MetroData | null): Card | null {
+  if (!stopId) return null;
+  if (stopId.startsWith("stasy:")) {
+    const s = metro?.stations.find(x => stationCard(x.name, x.lines).id === stopId);
+    if (s) return stationCard(s.name, s.lines);
+    return stationCard(name, [stopId.endsWith("-tram") ? "T1" : "M1"]);
+  }
+  if (stopId.startsWith("proastiakos:")) return railStationCard(native(stopId), name);
+  if (isBusId(stopId)) return busStopCard(native(stopId), name);
+  return null;
+}
 // A metro train's Vehicle id is its Run id (the /v2 rail feed gives it; without it, the trip alone).
 export const trainCard = (sel: TrainSel, line: string, title: string, runId?: string): Card => sel.kind === "metro"
   ? { kind: "vehicle", id: runId ?? `stasy:run:${sel.id}`, line: `stasy:${line}`, ref: sel.id, title }

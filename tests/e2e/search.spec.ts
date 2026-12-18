@@ -112,3 +112,17 @@ test("numbered query: a street fallback needs a pin preview, not one-click routi
   await expect(page.getByText(/Δεν επιβεβαιώθηκε ο αριθμός/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toBeVisible();
 });
+
+test("/ opens search from the map, not while typing in a field", async ({ page, net }) => {
+  await net.replay("athens-search");
+  await page.goto("/athens/");
+  await expect(page.locator(".find kbd")).toBeHidden();
+  await page.keyboard.press("/");
+  const input = page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους");
+  await expect(input).toBeVisible();
+  await expect(input).toBeFocused();
+  await input.fill("040");
+  await input.press("/");
+  await expect(input).toHaveValue("040/");
+  expect(net.missing).toEqual([]);
+});

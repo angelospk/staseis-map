@@ -386,6 +386,13 @@ export class AppState {
       s => withPageExtras(pageUrl(this.cityId, s[s.length - 1] ?? null, this.selected), location.search, location.hash));
     addEventListener("popstate", e => this.nav?.popped(e.state));
     addEventListener("online", () => this.backOnline());
+    document.addEventListener("keydown", e => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest?.("input, textarea, select, [contenteditable=true]") || this.finder || document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      this.finder = "all";
+    });
     this.nav.start(linkedCard);
     for (const id of this.selected) this.startLine(id);
     void Promise.allSettled(this.selected.map(fetchLineStatic)).then(() => { if (!this.stack.length) this.fit(this.selected); });   // a linked card frames its own
@@ -659,6 +666,15 @@ export class AppState {
   // Metro, tram, Proastiakos, municipal buses and OASA alerts: Athens only.
   private get rail() { return CITIES[this.cityId].rail; }
 
+  // «Αλλαγή πόλης» (desktop panel icon, phone Settings row): the city picker sheet over the map.
+  openCityPicker() {
+    this.closeCards();
+    this.selectedPlace = null;
+    this.finder = null;
+    this.favsOpen = false;
+    this.nearOpen = true;
+    this.choosingCity = true;
+  }
   // «Κοντά σου» opens over the bare map only: an open card stays as it is.
   showNear(chooseCity = false) {
     this.choosingCity = chooseCity;

@@ -56,7 +56,7 @@
     <button type="button" class="find" onclick={onsearch}>
       <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
         <circle cx="8.5" cy="8.5" r="5.5" /><path d="M12.6 12.6L17 17" />
-      </svg><span class="lbl long">Στάση, γραμμή ή μέρος</span><span class="lbl short">Στάση, γραμμή ή μέρος</span>
+      </svg><span class="lbl long">Στάση, γραμμή ή μέρος</span><span class="lbl short">Στάση, γραμμή ή μέρος</span><kbd>/</kbd>
     </button>
   {/if}
 
@@ -97,6 +97,8 @@
   .find { max-width: 100%; }
   .find .lbl { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }   /* one line, even in a wide fallback font */
   .find:hover { background: var(--control-hover); }
+  .find kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted); font: 600 12px var(--mono, monospace); }
+  @media (max-width: 719px), (pointer: coarse) { .find kbd { display: none; } }
   /* On a phone the long label does not fit beside the panel's buttons (about 185 px for 165): a shorter one. Only one
      shows, so the button's name is the shown text. */
   .find .short { display: none; }

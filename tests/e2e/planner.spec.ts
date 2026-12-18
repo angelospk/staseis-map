@@ -152,3 +152,38 @@ test("departure day stays attached to the requested instant when the minute pass
   await expect(page.getByText("Αύριο", { exact: true })).toHaveCount(0);
   expect(requests).toBe(1);
 });
+
+test("a step opens its station and folds the planner; Telegram shares the trip", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  net.answer(/\/v2\/stops\/stasy/, { stop: { id: "stasy:ομονοια-metro", name: "Ομόνοια", lat: 37.98418, lon: 23.72869, modes: ["metro"], lines: [] }, lines: [], arrivals: [] });
+  await plan(page);
+  await page.locator(".cards .card").first().click();
+  const steps = page.getByRole("list", { name: "Βήματα" });
+  await expect(steps).toBeVisible();
+  // Telegram: a visible button, the route as a message and the page as the link.
+  await page.evaluate(() => {
+    const w = window as unknown as { __open: string[] };
+    w.__open = [];
+    window.open = (u?: string | URL) => { w.__open.push(String(u)); return null; };
+  });
+  await page.getByRole("button", { name: "Στείλε το στο Telegram" }).click();
+  const opened = new URL(await page.evaluate(() => (window as unknown as { __open: string[] }).__open[0]));
+  expect(opened.origin + opened.pathname).toBe("https://t.me/share/url");
+  const text = opened.searchParams.get("text")!;
+  expect(text).toContain("Διαδρομή: Σύνταγμα → Κηφισιά");
+  expect(text).toMatch(/→ \d\d:\d\d · \d+′ · /);
+  expect(text).toContain("χωρίς αλλαγή");
+  expect(text).toContain("M1 προς");
+  expect(opened.searchParams.get("url")).toBe(page.url());
+  // Tapping the boarding station opens its card and folds the planner to its summary.
+  await steps.locator(".st.ride .sname").first().click();
+  await expect(page.getByRole("heading", { name: "Ομόνοια" })).toBeVisible();
+  await expect(page.getByText("Καμία άφιξη τώρα.")).toBeVisible();
+  await expect(page.locator(".trip .summary")).toBeVisible();
+  await expect(steps).toHaveCount(0);
+  // Unfolded: the steps are back.
+  await page.locator(".trip .summary").click();
+  await expect(steps).toBeVisible();
+  expect(net.missing.filter(u => !/fonts|sprites|vehicles\/tiles/.test(u))).toEqual([]);
+  expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
+});

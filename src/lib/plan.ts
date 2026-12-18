@@ -248,6 +248,15 @@ export function planSteps(it: Itinerary, r: PlanResponse): PlanStep[] {
   return out;
 }
 
+// A trip as a message to share (Telegram): the ends, the times and changes, and each ride's line and direction.
+export function planShareText(from: string, to: string, s: PlanSummary): string {
+  return [
+    `Διαδρομή: ${from} → ${to}`,
+    `${s.depart} → ${s.arrive} · ${s.mins}′ · ${changesText(s.transfers)}`,
+    ...s.rides.map(r => `${r.label}${r.headsign ? ` προς ${r.headsign}` : ""}: ${r.from} → ${r.to}`),
+  ].join("\n");
+}
+
 export const changesText = (n: number) => (n === 0 ? "χωρίς αλλαγή" : n === 1 ? "1 αλλαγή" : `${n} αλλαγές`);
 export const walkText = (m: number) =>
   m <= 0 ? "χωρίς περπάτημα" : m < 50 ? "ελάχιστο περπάτημα" : `περπάτημα ${Math.round(m / 50) * 50} μ.`;
