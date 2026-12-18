@@ -521,6 +521,23 @@ describe("AppState other vehicles while one is selected", () => {
   });
 });
 
+describe("AppState canonical station links", () => {
+  it("resolves a canonical transfer id from a shared link", () => {
+    const app = new AppState();
+    app.metro = {
+      source: "", lines: [], stations: [
+        { name: "Νέος Κόσμος", lat: 37.9576, lon: 23.7285, lines: ["T6", "M2"] },
+      ],
+    };
+    const back = vi.spyOn(app, "back").mockImplementation(() => {});
+    const c = { kind: "stop", id: "stasy:νεοσ-κοσμοσ-tram" } as const;
+    app.stack = [c];
+    (app as unknown as { show(c: unknown): void }).show(c);
+    expect(app.metroStation).toBe("Νέος Κόσμος");
+    expect(back).not.toHaveBeenCalled();
+  });
+});
+
 describe("AppState metro stations", () => {
   vi.stubGlobal("fetch", () => new Promise(() => {}));
 
