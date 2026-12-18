@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { cleanTerminus, stopDirections, towardsOf, towardsOfId, towardsText } from "../src/lib/towards";
+import { loadAccents } from "../src/lib/nearby";
 import type { TripIndex } from "../src/lib/trip";
 
 // Two stops of one name on both sides of a road (0 runs south-west, 1 north-east), the next stop each way
@@ -213,9 +214,11 @@ describe("towardsOf / towardsOfId / towardsText", () => {
     expect(towardsOfId(null, "oasa:770021")).toBeNull();
   });
 
-  it("writes «προς X · Y», empty with no names", () => {
-    expect(towardsText(["ΜΟΥΣΕΙΟ", "ΕΡΥΘΡΟΣ ΣΤΑΥΡΟΣ"])).toBe("προς ΜΟΥΣΕΙΟ · ΕΡΥΘΡΟΣ ΣΤΑΥΡΟΣ");
-    expect(towardsText(["ΜΟΥΣΕΙΟ"])).toBe("προς ΜΟΥΣΕΙΟ");
+  it("writes «προς X · Y» in title case, empty with no names", async () => {
+    await loadAccents();
+    expect(towardsText(["ΜΟΥΣΕΙΟ", "ΠΟΛΥΓΩΝΟ"])).toBe("προς Μουσείο · Πολύγωνο");
+    expect(towardsText(["ΜΟΥΣΕΙΟ", "ΕΡΥΘΡΟΣ ΣΤΑΥΡΟΣ"])).toBe("προς Μουσείο · Ερυθρός Σταυρός");
+    expect(towardsText(["ΜΟΥΣΕΙΟ"])).toBe("προς Μουσείο");
     expect(towardsText([])).toBe("");
   });
 });

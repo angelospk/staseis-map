@@ -6,6 +6,7 @@ import type { TripIndex } from "./trip";
 import { bearingDeg } from "./heading";
 import { distanceM } from "./glide";
 import { fold } from "./search";
+import { titleCase } from "./nearby";
 
 // n: the unique cleaned terminus names; s: per stop, [] or [bearing, ...indexes into n]; h: line → variant →
 // index into n, the variant's readable end (destination.ts; files before it lack it, loops and unclear names have none).
@@ -131,5 +132,5 @@ export function towardsOfId(ix: TripIndex | null, id: string): { bearing: number
   return k == null ? null : towardsOf(ix, k);
 }
 
-// The directions as one line: «προς ΜΟΥΣΕΙΟ · ΠΟΛΥΓΩΝΟ», empty with no names.
-export const towardsText = (names: string[]) => (names.length ? `προς ${names.join(" · ")}` : "");
+// The directions as one line: «προς Μουσείο · Πολύγωνο», empty with no names.
+export const towardsText = (names: string[]) => (names.length ? `προς ${names.map(titleCase).join(" · ")}` : "");
