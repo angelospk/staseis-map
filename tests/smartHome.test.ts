@@ -58,6 +58,7 @@ describe('pickFavStop (favourite stop by time of day)', () => {
   it('falls back to the other saved place, then the first stop, and none without stops', () => {
     expect(pickFavStop([a, b], { nowS: athens(9, 10), home: null, work: [37.9, 23.73] })).toBe(b);
     expect(pickFavStop([b, a], { nowS: athens(9, 16), home, work: null })).toBe(a);
+    expect(pickFavStop([a, b], { nowS: athens(9, 15), home: null, work: null })).toBe(a);   // no saved places: list order
     expect(pickFavStop([], { nowS: athens(9, 10), home, work })).toBeNull();
   });
 });
