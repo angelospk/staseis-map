@@ -40,7 +40,7 @@ jobs:
       - run: bun run check
       - run: bun run build
         env:
-          VITE_GEOCODE_URL: ${{ env.BRANCH == 'feat/tachyon-geocoder' && 'https://geocode.haroldpoi.dev/api' || '' }}
+          VITE_GEOCODE_URL: ${{ (env.BRANCH == 'feat/tachyon-geocoder' || env.BRANCH == 'feat/address-anywhere') && 'https://geocode.haroldpoi.dev/api' || '' }}
           VITE_FEEDBACK_URL: ${{ vars.VITE_FEEDBACK_URL }} # the Apps Script of docs/feedback; unset = text-only form
           VITE_API_BASE_THESSALONIKI: ${{ vars.VITE_API_BASE_THESSALONIKI }} # Thessaloniki's own instance (web#40)
           SEO_LEGACY: "0" # no moved pages for the old Athens URLs: Cloudflare Pages takes ~20,000 files (web#47)

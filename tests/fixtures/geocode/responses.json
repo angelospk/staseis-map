@@ -1,0 +1,4069 @@
+{
+  "athens|28ης Οκτωβρίου 44, Αθήνα|address": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "athens|28ης Οκτωβρίου 44|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.75395,
+            38.04566
+          ]
+        },
+        "properties": {
+          "street": "28ης Οκτωβρίου",
+          "housenumber": "44",
+          "city": "Νέα Ιωνία",
+          "district": "Νέα Ιωνία",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.41895,
+            37.90747
+          ]
+        },
+        "properties": {
+          "street": "28ης Οκτωβρίου",
+          "housenumber": "44",
+          "city": "Δημοτική Ενότητα Σαλαμίνας",
+          "district": "Κοινότητα Αιαντείου",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.83088,
+            38.03133
+          ]
+        },
+        "properties": {
+          "street": "28ης Οκτωβρίου",
+          "housenumber": "28",
+          "city": "Βριλήσσια",
+          "district": "Βριλήσσια",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.77408,
+            37.96971
+          ]
+        },
+        "properties": {
+          "street": "28ης Οκτωβρίου",
+          "housenumber": "28",
+          "city": "Ζωγράφου",
+          "district": "Ζωγράφου",
+          "locality": "Άνω Ιλίσια",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.74136,
+            37.90739
+          ]
+        },
+        "properties": {
+          "street": "28ης Οκτωβρίου",
+          "housenumber": "28",
+          "city": "Ελληνικό",
+          "district": "Ελληνικό",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|28ης Οκτωβρίου, Αθήνα|": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.70919,
+            37.97394
+          ]
+        },
+        "properties": {
+          "name": "28ης Οκτωβρίου",
+          "city": "Αθήνα",
+          "district": "Πετράλωνα",
+          "locality": "Κάτω Πετράλωνα",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.71661,
+            38.06128
+          ]
+        },
+        "properties": {
+          "name": "ΑΘΗΝΑΣ",
+          "street": "28ης Οκτωβρίου",
+          "city": "Δήμος Αγίων Αναργύρων – Καματερού",
+          "district": "Καματερό",
+          "osm_key": "highway",
+          "osm_value": "bus_stop",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Dionysiou Areopagitou 15|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.72847,
+            37.96853
+          ]
+        },
+        "properties": {
+          "street": "Διονυσίου Αρεοπαγίτου",
+          "housenumber": "15",
+          "city": "Αθήνα",
+          "district": "Πετράλωνα",
+          "locality": "Αστεροσκοπείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Koumpari 1|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.74034,
+            37.97603
+          ]
+        },
+        "properties": {
+          "street": "Κουμπάρη",
+          "housenumber": "1",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Panepistimiou 12|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73539,
+            37.97783
+          ]
+        },
+        "properties": {
+          "street": "Πανεπιστημίου",
+          "housenumber": "12",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Patision 44|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73296,
+            37.98901
+          ]
+        },
+        "properties": {
+          "street": "Πατησίων",
+          "housenumber": "44",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Μουσείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Vasilissis Sofias 80|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.75539,
+            37.98013
+          ]
+        },
+        "properties": {
+          "street": "Λεωφόρος Βασιλίσσης Σοφίας",
+          "housenumber": "80",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Iλίσια",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Αγίου Σπυρίδωνος 28, Αιγάλεω|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.67609,
+            38.00313
+          ]
+        },
+        "properties": {
+          "street": "Αγίου Σπυρίδωνος",
+          "housenumber": "28",
+          "city": "Αιγάλεω",
+          "district": "Αιγάλεω",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.75071,
+            38.02376
+          ]
+        },
+        "properties": {
+          "street": "Αγίου Σπυρίδωνος",
+          "housenumber": "28",
+          "city": "Δήμος Γαλατσίου",
+          "district": "Γαλάτσι",
+          "locality": "Λαμπρινή",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Αγίων Ασωμάτων 22|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.72018,
+            37.97917
+          ]
+        },
+        "properties": {
+          "street": "Αγίων Ασωμάτων",
+          "housenumber": "22",
+          "city": "Αθήνα",
+          "district": "Πετράλωνα",
+          "locality": "Κεραμεικός",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Ακαδημίας 48|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73535,
+            37.98065
+          ]
+        },
+        "properties": {
+          "street": "Ακαδημίας",
+          "housenumber": "48",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Ακαδημία",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Αλέξανδρου Παναγούλη 17, Ζωγράφος|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.76961,
+            37.97983
+          ]
+        },
+        "properties": {
+          "street": "Αλέξανδρου Παναγούλη",
+          "housenumber": "17",
+          "city": "Ζωγράφος",
+          "district": "Ζωγράφου",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Ανδρέα Συγγρού 356|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.69743,
+            37.94257
+          ]
+        },
+        "properties": {
+          "street": "Ανδρέα Συγγρού",
+          "housenumber": "356",
+          "city": "Καλλιθέα",
+          "district": "2η Κοινότητα Καλλιθέας",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Βασιλέως Κωνσταντίνου 50|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.74937,
+            37.97562
+          ]
+        },
+        "properties": {
+          "street": "Βασιλέως Κωνσταντίνου",
+          "housenumber": "50",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Λυκαβηττός",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Βασιλίσσης Σοφίας 80|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.75539,
+            37.98013
+          ]
+        },
+        "properties": {
+          "street": "Λεωφόρος Βασιλίσσης Σοφίας",
+          "housenumber": "80",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Iλίσια",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Διονυσίου Αρεοπαγίτου 15-17|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.72847,
+            37.96853
+          ]
+        },
+        "properties": {
+          "street": "Διονυσίου Αρεοπαγίτου",
+          "housenumber": "15",
+          "city": "Αθήνα",
+          "district": "Πετράλωνα",
+          "locality": "Αστεροσκοπείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Διονυσίου Αρεοπαγίτου 15|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.72847,
+            37.96853
+          ]
+        },
+        "properties": {
+          "street": "Διονυσίου Αρεοπαγίτου",
+          "housenumber": "15",
+          "city": "Αθήνα",
+          "district": "Πετράλωνα",
+          "locality": "Αστεροσκοπείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Διονυσίου Αρεοπογίτου 15|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.72847,
+            37.96853
+          ]
+        },
+        "properties": {
+          "street": "Διονυσίου Αρεοπαγίτου",
+          "housenumber": "15",
+          "city": "Αθήνα",
+          "district": "Πετράλωνα",
+          "locality": "Αστεροσκοπείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Διονυσιου Αρεοπαγιτου 15|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.72847,
+            37.96853
+          ]
+        },
+        "properties": {
+          "street": "Διονυσίου Αρεοπαγίτου",
+          "housenumber": "15",
+          "city": "Αθήνα",
+          "district": "Πετράλωνα",
+          "locality": "Αστεροσκοπείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Ερμού 148|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.71676,
+            37.978
+          ]
+        },
+        "properties": {
+          "street": "Ερμού",
+          "housenumber": "148",
+          "city": "Αθήνα",
+          "district": "Πετράλωνα",
+          "locality": "Κεραμεικός",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Ερμού 15|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.67215,
+            38.03868
+          ]
+        },
+        "properties": {
+          "street": "Ερμού",
+          "housenumber": "15",
+          "city": "Πετρούπολη",
+          "district": "Πετρούπολη",
+          "locality": "Αγία Τριάδα - Πεύκα Βέρδη",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73183,
+            37.97587
+          ]
+        },
+        "properties": {
+          "street": "Ερμού",
+          "housenumber": "15",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.72606,
+            37.9371
+          ]
+        },
+        "properties": {
+          "street": "Ερμού",
+          "housenumber": "15",
+          "city": "Δήμος Αγίου Δημητρίου",
+          "district": "Άγιος Δημήτριος",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.7834,
+            38.08045
+          ]
+        },
+        "properties": {
+          "street": "Ερμού",
+          "housenumber": "15",
+          "city": "Κιφησιά",
+          "district": "Κηφισιά",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.71619,
+            37.9779
+          ]
+        },
+        "properties": {
+          "street": "Ερμού",
+          "housenumber": "152",
+          "city": "Αθήνα",
+          "district": "Πετράλωνα",
+          "locality": "Κεραμεικός",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Ηρακλειδών 16|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.71859,
+            37.97526
+          ]
+        },
+        "properties": {
+          "street": "Ηρακλειδών",
+          "housenumber": "16",
+          "city": "Αθήνα",
+          "district": "Πετράλωνα",
+          "locality": "Αστεροσκοπείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.63909,
+            37.93202
+          ]
+        },
+        "properties": {
+          "street": "Ηρακλειδών",
+          "housenumber": "16",
+          "city": "Πειραιάς",
+          "district": "1η Κοινότητα Πειραιά",
+          "locality": "Πειραϊκή",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.77378,
+            37.83899
+          ]
+        },
+        "properties": {
+          "street": "Ηρακλειδών",
+          "housenumber": "16",
+          "city": "Δήμος Βάρης - Βούλας - Βουλιαγμένης",
+          "district": "Βούλα",
+          "locality": "Apollo Hills",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Καλλισπέρη 12|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.72668,
+            37.9693
+          ]
+        },
+        "properties": {
+          "street": "Καλλισπέρη",
+          "housenumber": "12",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Ακρόπολη",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Κολοκοτρώνη 13|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.74687,
+            38.03215
+          ]
+        },
+        "properties": {
+          "street": "Κολοκοτρώνη",
+          "housenumber": "13",
+          "city": "Νέα Ιωνία",
+          "district": "Νέα Ιωνία",
+          "locality": "Περισσός",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.79849,
+            38.02282
+          ]
+        },
+        "properties": {
+          "street": "Κολοκοτρώνη",
+          "housenumber": "13",
+          "city": "Χαλάνδρι",
+          "district": "Χαλάνδρι",
+          "locality": "Σίδερα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73282,
+            37.97759
+          ]
+        },
+        "properties": {
+          "street": "Κολοκοτρώνη",
+          "housenumber": "13",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Ακαδημία",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.77741,
+            37.84437
+          ]
+        },
+        "properties": {
+          "street": "Κολοκοτρώνη",
+          "housenumber": "13",
+          "city": "Δήμος Βάρης - Βούλας - Βουλιαγμένης",
+          "district": "Βούλα",
+          "locality": "Apollo Hills",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.7505,
+            38.01486
+          ]
+        },
+        "properties": {
+          "street": "Κολοκοτρώνη",
+          "housenumber": "13",
+          "city": "Δήμος Γαλατσίου",
+          "district": "Γαλάτσι",
+          "locality": "Περιβόλια",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.77208,
+            37.96965
+          ]
+        },
+        "properties": {
+          "street": "Κολοκοτρώνη",
+          "housenumber": "13",
+          "city": "Δήμος Ζωγράφου",
+          "district": "Ζωγράφου",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73839,
+            38.0857
+          ]
+        },
+        "properties": {
+          "street": "Κολοκοτρώνη",
+          "housenumber": "13",
+          "city": "Δημοτική Ενότητα Αχαρνών",
+          "district": "Αχαρνές",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.8623,
+            37.89742
+          ]
+        },
+        "properties": {
+          "street": "Κολοκοτρώνη",
+          "housenumber": "130",
+          "city": "Κορωπί",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Κουμπάρη 1, Κηφισιά|address": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "athens|Κουμπάρη 1|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.74034,
+            37.97603
+          ]
+        },
+        "properties": {
+          "street": "Κουμπάρη",
+          "housenumber": "1",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Κουμπάρη 1Α|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.74034,
+            37.97603
+          ]
+        },
+        "properties": {
+          "street": "Κουμπάρη",
+          "housenumber": "1",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Κουμπάρη, Κηφισιά|": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "athens|Κριεζώτου 3|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73636,
+            37.97727
+          ]
+        },
+        "properties": {
+          "street": "Κριεζώτου",
+          "housenumber": "3",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Λεωφόρος Ανδρέα Συγγρού 356|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.69743,
+            37.94257
+          ]
+        },
+        "properties": {
+          "street": "Ανδρέα Συγγρού",
+          "housenumber": "356",
+          "city": "Καλλιθέα",
+          "district": "2η Κοινότητα Καλλιθέας",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Λεωφόρος Μεσογείων 154|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.78369,
+            37.99683
+          ]
+        },
+        "properties": {
+          "street": "Λεωφόρος Μεσογείων",
+          "housenumber": "154",
+          "city": "Αθήνα",
+          "district": "Αμπελόκηποι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Λεωφόρος Πατησίων 44|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73296,
+            37.98901
+          ]
+        },
+        "properties": {
+          "street": "Πατησίων",
+          "housenumber": "44",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Μουσείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Μεσογείων 154|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.78369,
+            37.99683
+          ]
+        },
+        "properties": {
+          "street": "Λεωφόρος Μεσογείων",
+          "housenumber": "154",
+          "city": "Αθήνα",
+          "district": "Αμπελόκηποι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Μητροπόλεως 44|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73081,
+            37.97554
+          ]
+        },
+        "properties": {
+          "street": "Μητροπόλεως",
+          "housenumber": "44",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Μοναστηράκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Νίκης 39|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.7332,
+            37.97292
+          ]
+        },
+        "properties": {
+          "street": "Νίκης",
+          "housenumber": "39",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Νεοφύτου Δούκα 4|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.74231,
+            37.9757
+          ]
+        },
+        "properties": {
+          "street": "Νεοφύτου Δούκα",
+          "housenumber": "4",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Οδ. Πανεπιστημίου 12|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73539,
+            37.97783
+          ]
+        },
+        "properties": {
+          "street": "Πανεπιστημίου",
+          "housenumber": "12",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Οδός Πατησίων 44|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73296,
+            37.98901
+          ]
+        },
+        "properties": {
+          "street": "Πατησίων",
+          "housenumber": "44",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Μουσείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|ΠΑΝΕΠΙΣΤΗΜΙΟΥ 12|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73539,
+            37.97783
+          ]
+        },
+        "properties": {
+          "street": "Πανεπιστημίου",
+          "housenumber": "12",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Πανεπιστημίου 12|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73539,
+            37.97783
+          ]
+        },
+        "properties": {
+          "street": "Πανεπιστημίου",
+          "housenumber": "12",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Πανεπιστημίου 28|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73411,
+            37.98009
+          ]
+        },
+        "properties": {
+          "street": "Πανεπιστημίου",
+          "housenumber": "28",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Εξάρχεια",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Πανεπιστημίου 9999|address": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "athens|Πανεπιστημίου|": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.72989,
+            37.98367
+          ]
+        },
+        "properties": {
+          "name": "Πανεπιστημίου",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Ομόνοια",
+          "osm_key": "highway",
+          "osm_value": "primary",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.72692,
+            37.97315
+          ]
+        },
+        "properties": {
+          "name": "Μουσείο Ιστορίας Πανεπιστημίου Αθηνών",
+          "street": "Θόλου",
+          "housenumber": "5",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Πλάκα",
+          "osm_key": "tourism",
+          "osm_value": "museum",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.72865,
+            37.98421
+          ]
+        },
+        "properties": {
+          "name": "Πανεπιστημίου",
+          "street": "Πλατεία Ομονοίας",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Ομόνοια",
+          "osm_key": "railway",
+          "osm_value": "subway_entrance",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.76466,
+            37.96917
+          ]
+        },
+        "properties": {
+          "name": "Πανεπιστημιούπολη",
+          "street": "Γεωργίου Παπανικολάου",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Iλίσια",
+          "osm_key": "railway",
+          "osm_value": "proposed",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.67224,
+            37.9784
+          ]
+        },
+        "properties": {
+          "name": "Πανεπιστήμιο Δυτικής Αττικής - Πανεπιστημιούπολη Αρχαίου Ελαιώνα",
+          "street": "Θηβών",
+          "city": "Δήμος Αιγάλεω",
+          "district": "Αιγάλεω",
+          "osm_key": "amenity",
+          "osm_value": "university",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.67609,
+            38.00313
+          ]
+        },
+        "properties": {
+          "name": "Πανεπιστήμιο Δυτικής Αττικής - Πανεπιστημιούπολη Άλσους Αιγάλεω",
+          "street": "Αγίου Σπυρίδωνος",
+          "housenumber": "28",
+          "city": "Αιγάλεω",
+          "district": "Αιγάλεω",
+          "osm_key": "amenity",
+          "osm_value": "university",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73302,
+            37.98036
+          ]
+        },
+        "properties": {
+          "name": "Πανεπιστήμιο",
+          "street": "Πανεπιστημίου",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Ακαδημία",
+          "osm_key": "railway",
+          "osm_value": "station",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Πατησίων 42|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.7309,
+            37.98823
+          ]
+        },
+        "properties": {
+          "street": "Πατησίων",
+          "housenumber": "42",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Μουσείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Πατησίων 44, Αθήνα|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73296,
+            37.98901
+          ]
+        },
+        "properties": {
+          "street": "Πατησίων",
+          "housenumber": "44",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Μουσείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Πατησίων 44, Νέα Ιωνία|address": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "athens|Πατησίων 44|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73296,
+            37.98901
+          ]
+        },
+        "properties": {
+          "street": "Πατησίων",
+          "housenumber": "44",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Μουσείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Πατησίων 76|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73248,
+            37.99414
+          ]
+        },
+        "properties": {
+          "street": "Πατησίων",
+          "housenumber": "76",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Μουσείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Πατησίων 9999|address": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "athens|Πατησίων, Νέα Ιωνία|": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.7549,
+            38.0415
+          ]
+        },
+        "properties": {
+          "name": "Νέα Ιωνία",
+          "street": "Διονυσίου Σολωμού",
+          "city": "Δήμος Νέας Ιωνίας",
+          "district": "Νέα Ιωνία",
+          "locality": "Ελευθερούπολη",
+          "osm_key": "railway",
+          "osm_value": "station",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.7584,
+            38.04258
+          ]
+        },
+        "properties": {
+          "name": "Νέα Ιωνία",
+          "city": "Δήμος Νέας Ιωνίας",
+          "osm_key": "place",
+          "osm_value": "suburb",
+          "type": "district"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.75757,
+            38.03937
+          ]
+        },
+        "properties": {
+          "name": "Δήμος Νέας Ιωνίας",
+          "osm_key": "boundary",
+          "osm_value": "administrative",
+          "type": "city"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.75507,
+            38.04135
+          ]
+        },
+        "properties": {
+          "name": "Ιωνία",
+          "street": "Διονυσίου Σολωμού",
+          "city": "Δήμος Νέας Ιωνίας",
+          "district": "Νέα Ιωνία",
+          "locality": "Ελευθερούπολη",
+          "osm_key": "shop",
+          "osm_value": "bakery",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73885,
+            38.03182
+          ]
+        },
+        "properties": {
+          "name": "Ιωνίας",
+          "city": "Νέα Φιλαδέλφεια",
+          "district": "Νέα Φιλαδέλφεια",
+          "locality": "Παραδοσιακός Οικισμός",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.71557,
+            37.95222
+          ]
+        },
+        "properties": {
+          "name": "Ιωνίας",
+          "city": "Νέα Σμύρνη",
+          "district": "Νέα Σμύρνη",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.82045,
+            38.08557
+          ]
+        },
+        "properties": {
+          "name": "Ιωνίας",
+          "city": "Δήμος Κηφισιάς",
+          "district": "Νέα Ερυθραία",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.75798,
+            38.03206
+          ]
+        },
+        "properties": {
+          "name": "(Άνω) Νέα Ιωνία",
+          "street": "Μηδείας",
+          "city": "Δήμος Νέας Ιωνίας",
+          "district": "Νέα Ιωνία",
+          "locality": "Περισσός",
+          "osm_key": "railway",
+          "osm_value": "proposed",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Πατησίων|": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.73566,
+            38.01842
+          ]
+        },
+        "properties": {
+          "name": "Πατησίων",
+          "city": "Αθήνα",
+          "district": "Πατήσια",
+          "locality": "Άγιος Λουκάς",
+          "osm_key": "highway",
+          "osm_value": "primary",
+          "type": "street"
+        }
+      }
+    ]
+  },
+  "athens|Πειραιώς 138|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.7086,
+            37.97447
+          ]
+        },
+        "properties": {
+          "street": "Πειραιώς",
+          "housenumber": "138",
+          "city": "Αθήνα",
+          "district": "Πετράλωνα",
+          "locality": "Γκάζι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Ρίμινι 1|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.66655,
+            38.01711
+          ]
+        },
+        "properties": {
+          "street": "Ρίμινι",
+          "housenumber": "1",
+          "city": "Χαϊδάρι",
+          "district": "Χαϊδάρι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Σουηδίας 61|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.74815,
+            37.98028
+          ]
+        },
+        "properties": {
+          "street": "Σουηδίας",
+          "housenumber": "61",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Λυκαβηττός",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Συγγρού 364|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.69331,
+            37.94104
+          ]
+        },
+        "properties": {
+          "street": "Συγγρού",
+          "housenumber": "364",
+          "city": "Καλλιθέα",
+          "district": "2η Κοινότητα Καλλιθέας",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "athens|Υψηλάντου 45|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.68052,
+            38.04745
+          ]
+        },
+        "properties": {
+          "street": "Υψηλάντου",
+          "housenumber": "45",
+          "city": "Δήμος Πετρούπολης",
+          "district": "Πετρούπολη",
+          "locality": "Αγία Τριάδα - Πεύκα Βέρδη",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.74775,
+            37.97785
+          ]
+        },
+        "properties": {
+          "street": "Υψηλάντου",
+          "housenumber": "45",
+          "city": "Αθήνα",
+          "district": "1η Κοινότητα Αθηνών",
+          "locality": "Κολωνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.65278,
+            37.94539
+          ]
+        },
+        "properties": {
+          "street": "Υψηλάντου",
+          "housenumber": "45",
+          "city": "Πειραιάς",
+          "district": "2η Κοινότητα Πειραιά",
+          "locality": "Ευαγγελίστρια",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|30ής Οκτωβρίου 2|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95647,
+            40.61013
+          ]
+        },
+        "properties": {
+          "street": "28ης Οκτωβρίου",
+          "housenumber": "2",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ανάληψη",
+          "locality": "Φάληρο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.02101,
+            40.64232
+          ]
+        },
+        "properties": {
+          "street": "28ης Οκτωβρίου",
+          "housenumber": "2",
+          "city": "Δημοτική Ενότητα Χορτιάτη",
+          "district": "Κοινότητα Ασβεστοχωρίου",
+          "locality": "Ασβεστοχώρι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94941,
+            40.62512
+          ]
+        },
+        "properties": {
+          "street": "30ής Οκτωβρίου",
+          "housenumber": "2",
+          "city": "Θεσσαλονίκη",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.97054,
+            40.47126
+          ]
+        },
+        "properties": {
+          "street": "28ης Οκτωβρίου 1912",
+          "housenumber": "2",
+          "city": "Τρίλοφος",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.92438,
+            40.64016
+          ]
+        },
+        "properties": {
+          "street": "26ης Οκτωβρίου",
+          "housenumber": "30 Β",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "2η Κοινότητα Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.93209,
+            40.63999
+          ]
+        },
+        "properties": {
+          "street": "26ης Οκτωβρίου",
+          "housenumber": "20",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Φραγκομαχαλάς",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.86145,
+            40.64244
+          ]
+        },
+        "properties": {
+          "street": "28ης Οκτωβρίου",
+          "housenumber": "21",
+          "city": "Καλοχώρι",
+          "district": "Καλοχώρι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95885,
+            40.47539
+          ]
+        },
+        "properties": {
+          "street": "28ης Οκτωβρίου",
+          "housenumber": "24",
+          "city": "Πλαγιάρι",
+          "district": "Οσία Ξένη",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Agias Sofias 51|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94838,
+            40.6365
+          ]
+        },
+        "properties": {
+          "street": "Αγίας Σοφίας",
+          "housenumber": "51",
+          "city": "Θεσσαλονίκη",
+          "district": "Καμάρα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Egnatia 156|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96417,
+            40.60086
+          ]
+        },
+        "properties": {
+          "street": "Κωνσταντίνου Καραμανλή",
+          "housenumber": "156",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ντεπώ",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96026,
+            40.62545
+          ]
+        },
+        "properties": {
+          "street": "Εγνατία",
+          "housenumber": "156",
+          "city": "Θεσσαλονίκη",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Manoli Andronikou 6|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95395,
+            40.62504
+          ]
+        },
+        "properties": {
+          "street": "Μανώλη Ανδρόνικου",
+          "housenumber": "6",
+          "city": "Θεσσαλονίκη",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Tsimiski 43|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94335,
+            40.63347
+          ]
+        },
+        "properties": {
+          "street": "Ιωάννη Τσιμισκή",
+          "housenumber": "43",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Vasilissis Olgas 68|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95213,
+            40.61017
+          ]
+        },
+        "properties": {
+          "street": "Βασιλίσσης Όλγας",
+          "housenumber": "68",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ανάληψη",
+          "locality": "Φάληρο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Αγίας Σοφίας 51|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94838,
+            40.6365
+          ]
+        },
+        "properties": {
+          "street": "Αγίας Σοφίας",
+          "housenumber": "51",
+          "city": "Θεσσαλονίκη",
+          "district": "Καμάρα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Αγίου Δημητρίου 151|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95406,
+            40.63563
+          ]
+        },
+        "properties": {
+          "street": "Αγίου Δημητρίου",
+          "housenumber": "151",
+          "city": "Θεσσαλονίκη",
+          "district": "Καμάρα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Αγίου Μηνά 11|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.93967,
+            40.63526
+          ]
+        },
+        "properties": {
+          "street": "Αγίου Μηνά",
+          "housenumber": "11",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Αγιου Μηνα 11|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.93967,
+            40.63526
+          ]
+        },
+        "properties": {
+          "street": "Αγίου Μηνά",
+          "housenumber": "11",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Αλεξάνδρου Συμεωνίδη 2|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95998,
+            40.61781
+          ]
+        },
+        "properties": {
+          "street": "Αλεξάνδρου Συμεωνίδη",
+          "housenumber": "2",
+          "city": "Θεσσαλονίκη",
+          "district": "Άνω Τούμπα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Αμοργού 29|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96894,
+            40.62017
+          ]
+        },
+        "properties": {
+          "street": "Αμοργού",
+          "housenumber": "29",
+          "city": "Δήμος Θεσσαλονίκης",
+          "district": "Τριανδρία",
+          "locality": "Κοινότητα Τριανδρίας",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Βασιλέως Γεωργίου 1|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95389,
+            40.62349
+          ]
+        },
+        "properties": {
+          "street": "Βασιλέως Γεωργίου",
+          "housenumber": "1",
+          "city": "Θεσσαλονίκη",
+          "district": "Ανάληψη",
+          "locality": "Αγία Τριάδα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.13357,
+            40.75817
+          ]
+        },
+        "properties": {
+          "street": "Βασιλέως Γεωργίου Β'",
+          "housenumber": "1",
+          "city": "Κολχικό",
+          "district": "Κοινότητα Κολχικού",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Βασιλέως Γεωργίου Α’ 1, Καλαμαριά|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95389,
+            40.62349
+          ]
+        },
+        "properties": {
+          "street": "Βασιλέως Γεωργίου",
+          "housenumber": "1",
+          "city": "Θεσσαλονίκη",
+          "district": "Ανάληψη",
+          "locality": "Αγία Τριάδα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Βασιλέως Γεωργίου Α’ 1|address": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "thessaloniki|Βασιλέως Γεωργίου Α’|": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.80948,
+            40.66815
+          ]
+        },
+        "properties": {
+          "name": "Βασιλέως Γεωργίου Α'",
+          "city": "Δημοτική Ενότητα Εχέδωρου",
+          "district": "Σίνδος",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.954,
+            40.62103
+          ]
+        },
+        "properties": {
+          "name": "Βασιλέως Γεωργίου",
+          "city": "Θεσσαλονίκη",
+          "district": "Ανάληψη",
+          "locality": "Αγία Τριάδα",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.73561,
+            40.71439
+          ]
+        },
+        "properties": {
+          "name": "Βασιλέως Γεωργίου",
+          "city": "Δημοτική Ενότητα Αγίου Αθανασίου",
+          "district": "Άγιος Αθανάσιος",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.91734,
+            40.72928
+          ]
+        },
+        "properties": {
+          "name": "Βασιλέως Γεωργίου",
+          "city": "Δημοτική Ενότητα Ωραιοκάστρου",
+          "district": "Κοινότητα Ωραιοκάστρου",
+          "locality": "Φοίνικος",
+          "osm_key": "highway",
+          "osm_value": "tertiary",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.02222,
+            40.48997
+          ]
+        },
+        "properties": {
+          "name": "Βασιλέως Γεωργίου",
+          "city": "Ταγαράδες",
+          "osm_key": "highway",
+          "osm_value": "tertiary",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.84501,
+            40.68882
+          ]
+        },
+        "properties": {
+          "name": "Βασιλέως Γεωργίου",
+          "city": "Δημοτική Ενότητα Εχέδωρου",
+          "district": "Νέα Μαγνησία",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.86442,
+            40.46601
+          ]
+        },
+        "properties": {
+          "name": "Βασιλέως Γεωργίου",
+          "city": "Νέα Μηχανιώνα",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95436,
+            40.61771
+          ]
+        },
+        "properties": {
+          "name": "Προτομή του Βασιλέως Γεωργίου Α΄",
+          "street": "Αγίας Τριάδος",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ανάληψη",
+          "locality": "Αγία Τριάδα",
+          "osm_key": "tourism",
+          "osm_value": "artwork",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Βασιλίσσης Όλγας 158|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95423,
+            40.59969
+          ]
+        },
+        "properties": {
+          "street": "Βασιλίσσης Όλγας",
+          "housenumber": "158",
+          "city": "Θεσσαλονίκη",
+          "district": "Ανάληψη",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Βασιλίσσης Όλγας 188|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95598,
+            40.59458
+          ]
+        },
+        "properties": {
+          "street": "Βασιλίσσης Όλγας",
+          "housenumber": "188",
+          "city": "Θεσσαλονίκη",
+          "district": "Ντεπώ",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Βασιλίσσης Όλγας 68|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95213,
+            40.61017
+          ]
+        },
+        "properties": {
+          "street": "Βασιλίσσης Όλγας",
+          "housenumber": "68",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ανάληψη",
+          "locality": "Φάληρο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Βογατσικού 7|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94445,
+            40.63063
+          ]
+        },
+        "properties": {
+          "street": "Βογατσικού",
+          "housenumber": "7",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Γρηγορίου Λαμπράκη 187|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.98264,
+            40.61276
+          ]
+        },
+        "properties": {
+          "street": "Γρηγορίου Λαμπράκη",
+          "housenumber": "187",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Άνω Τούμπα",
+          "locality": "Μαλακοπή",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Γρηγορίου Λαμπράκη 4|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.937,
+            40.66484
+          ]
+        },
+        "properties": {
+          "street": "Γρηγορίου Λαμπράκη",
+          "housenumber": "4",
+          "city": "Σταυρούπολη",
+          "district": "Νεόκτιστα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95957,
+            40.62432
+          ]
+        },
+        "properties": {
+          "street": "Γρηγορίου Λαμπράκη",
+          "housenumber": "4",
+          "city": "Θεσσαλονίκη",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.9643,
+            40.62093
+          ]
+        },
+        "properties": {
+          "street": "Γρηγορίου Λαμπράκη",
+          "housenumber": "40",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Άνω Τούμπα",
+          "locality": "Μαλακοπή",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Δελφών 131|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95886,
+            40.60361
+          ]
+        },
+        "properties": {
+          "street": "Δελφών",
+          "housenumber": "131",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ανάληψη",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Δημοκρατίας 1|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.01923,
+            40.54617
+          ]
+        },
+        "properties": {
+          "street": "Δημοκρατίας",
+          "housenumber": "1",
+          "city": "Θέρμη",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94866,
+            40.64833
+          ]
+        },
+        "properties": {
+          "street": "Δημοκρατίας",
+          "housenumber": "1",
+          "city": "Δημοτική Ενότητα Συκεών",
+          "district": "Συκιές",
+          "locality": "Ροδοχώρι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.92083,
+            40.50704
+          ]
+        },
+        "properties": {
+          "street": "Δημοκρατίας",
+          "housenumber": "104",
+          "city": "Περαία",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.0236,
+            40.64086
+          ]
+        },
+        "properties": {
+          "street": "Δημοκρατίας",
+          "housenumber": "12",
+          "city": "Δημοτική Ενότητα Χορτιάτη",
+          "district": "Κοινότητα Ασβεστοχωρίου",
+          "locality": "Ασβεστοχώρι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.89442,
+            40.67421
+          ]
+        },
+        "properties": {
+          "street": "Δημοκρατίας",
+          "housenumber": "11",
+          "city": "Δημοτική Ενότητα Ελευθερίου - Κορδελιού",
+          "district": "Ελευθέριο-Κορδελιό",
+          "locality": "Άνω Κορδελιό",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.91595,
+            40.67634
+          ]
+        },
+        "properties": {
+          "street": "Δημοκρατίας",
+          "housenumber": "13",
+          "city": "Δημοτική Ενότητα Ευόσμου",
+          "district": "Εύοσμος",
+          "locality": "Κάτω Ηλιούπολη",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.91106,
+            40.5048
+          ]
+        },
+        "properties": {
+          "street": "Δημοκρατίας",
+          "housenumber": "186",
+          "city": "Νέοι Επιβάτες",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.8609,
+            40.46454
+          ]
+        },
+        "properties": {
+          "street": "Δημοκρατίας",
+          "housenumber": "18",
+          "city": "Νέα Μηχανιώνα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Δωδεκανήσου 6|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.93586,
+            40.63957
+          ]
+        },
+        "properties": {
+          "street": "Δωδεκανήσου",
+          "housenumber": "6",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94643,
+            40.68178
+          ]
+        },
+        "properties": {
+          "street": "Δωδεκανήσου",
+          "housenumber": "6",
+          "city": "Δημοτική Ενότητα Ευκαρπίας",
+          "district": "Ευκαρπία",
+          "locality": "Άνω Ανθόκηποι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94898,
+            40.58854
+          ]
+        },
+        "properties": {
+          "street": "Δωδεκανήσου",
+          "housenumber": "60",
+          "city": "Καλαμαριά",
+          "district": "Καλαμαριά",
+          "locality": "Καραμπουρνάκι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.91147,
+            40.73244
+          ]
+        },
+        "properties": {
+          "street": "Δωδεκαησου",
+          "housenumber": "6",
+          "city": "Δημοτική Ενότητα Ωραιοκάστρου",
+          "district": "Κοινότητα Ωραιοκάστρου",
+          "locality": "Φοίνικος",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Εγνατία 132|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94982,
+            40.63264
+          ]
+        },
+        "properties": {
+          "street": "Εγνατία",
+          "housenumber": "132",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Εγνατία 156-158|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96026,
+            40.62545
+          ]
+        },
+        "properties": {
+          "street": "Εγνατία",
+          "housenumber": "156",
+          "city": "Θεσσαλονίκη",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96417,
+            40.60086
+          ]
+        },
+        "properties": {
+          "street": "Κωνσταντίνου Καραμανλή",
+          "housenumber": "156",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ντεπώ",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Εγνατία 156|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96026,
+            40.62545
+          ]
+        },
+        "properties": {
+          "street": "Εγνατία",
+          "housenumber": "156",
+          "city": "Θεσσαλονίκη",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96417,
+            40.60086
+          ]
+        },
+        "properties": {
+          "street": "Κωνσταντίνου Καραμανλή",
+          "housenumber": "156",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ντεπώ",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Εγνατία 46|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94037,
+            40.63764
+          ]
+        },
+        "properties": {
+          "street": "Εγνατία",
+          "housenumber": "46",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Φραγκομαχαλάς",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Εθνικής Αμύνης 2|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.9498,
+            40.62667
+          ]
+        },
+        "properties": {
+          "street": "Εθνικής Αμύνης",
+          "housenumber": "2",
+          "city": "Θεσσαλονίκη",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Εθνικής Αντιστάσεως 161|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96967,
+            40.57733
+          ]
+        },
+        "properties": {
+          "street": "Εθνικής Αντιστάσεως",
+          "housenumber": "161",
+          "city": "Καλαμαριά",
+          "district": "Καλαμαριά",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Ιωάννη Τσιμισκή 43|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94335,
+            40.63347
+          ]
+        },
+        "properties": {
+          "street": "Ιωάννη Τσιμισκή",
+          "housenumber": "43",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Ιωάννη Τσιμισκή 999|address": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "thessaloniki|Κολοκοτρώνη 21|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.93161,
+            40.65817
+          ]
+        },
+        "properties": {
+          "street": "Κολοκοτρώνη",
+          "housenumber": "21",
+          "city": "Θεσσαλονίκη",
+          "district": "Τερψιθέα",
+          "locality": "Τερψιθέα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.97377,
+            40.62457
+          ]
+        },
+        "properties": {
+          "street": "Κολοκοτρώνη",
+          "housenumber": "21",
+          "city": "Δήμος Θεσσαλονίκης",
+          "district": "Τριανδρία",
+          "locality": "Κοινότητα Τριανδρίας",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95676,
+            40.61339
+          ]
+        },
+        "properties": {
+          "street": "Κολοκοτρώνη",
+          "housenumber": "21",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ανάληψη",
+          "locality": "Φάληρο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Κομνηνών 58, Θεσσαλονίκη|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94952,
+            40.58238
+          ]
+        },
+        "properties": {
+          "street": "Κομνηνών",
+          "housenumber": "58",
+          "city": "Καλαμαριά",
+          "district": "Καλαμαριά",
+          "locality": "Κέντρο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.79717,
+            40.67005
+          ]
+        },
+        "properties": {
+          "street": "Κομνηνών",
+          "housenumber": "58",
+          "city": "Σίνδος",
+          "district": "Σίνδος",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Κομνηνών 58|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94952,
+            40.58238
+          ]
+        },
+        "properties": {
+          "street": "Κομνηνών",
+          "housenumber": "58",
+          "city": "Καλαμαριά",
+          "district": "Καλαμαριά",
+          "locality": "Κέντρο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.79717,
+            40.67005
+          ]
+        },
+        "properties": {
+          "street": "Κομνηνών",
+          "housenumber": "58",
+          "city": "Σίνδος",
+          "district": "Σίνδος",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Κωνσταντίνου Καραμανλή 47|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96318,
+            40.61606
+          ]
+        },
+        "properties": {
+          "street": "Κωνσταντίνου Καραμανλή",
+          "housenumber": "47",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Κάτω Τούμπα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96938,
+            40.57299
+          ]
+        },
+        "properties": {
+          "street": "Καραμανλή Κωνσταντίνου",
+          "housenumber": "47",
+          "city": "Καλαμαριά",
+          "district": "Καλαμαριά",
+          "locality": "Άγιος Ιωάννης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Λεωφόρος Στρατού 2|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95476,
+            40.62431
+          ]
+        },
+        "properties": {
+          "street": "Στρατού",
+          "housenumber": "2",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95802,
+            40.61893
+          ]
+        },
+        "properties": {
+          "street": "Στρατού",
+          "housenumber": "26",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ανάληψη",
+          "locality": "Αγία Τριάδα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            23.04777,
+            40.54647
+          ]
+        },
+        "properties": {
+          "street": "Αεροπορίας Στρατού",
+          "housenumber": "28",
+          "city": "Τριάδι",
+          "district": "Κράν",
+          "locality": "Τριάδι",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Μανόλη Ανδρόνικου 6|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95395,
+            40.62504
+          ]
+        },
+        "properties": {
+          "street": "Μανώλη Ανδρόνικου",
+          "housenumber": "6",
+          "city": "Θεσσαλονίκη",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Μανόλη Ανδρόνικου 999|address": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "thessaloniki|Μανόλη Ανδρόνικου|": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.89952,
+            40.67284
+          ]
+        },
+        "properties": {
+          "name": "Μανόλη Ανδρόνικου",
+          "city": "Δημοτική Ενότητα Ευόσμου",
+          "district": "Εύοσμος",
+          "osm_key": "highway",
+          "osm_value": "tertiary",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95255,
+            40.62589
+          ]
+        },
+        "properties": {
+          "name": "Προτομή Μανόλη Ανδρόνικου",
+          "street": "Άξονας Περιπάτου Ερνέστου Εμπράρ",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "historic",
+          "osm_value": "memorial",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.89955,
+            40.67219
+          ]
+        },
+        "properties": {
+          "name": "ΜΑΝΟΛΗ ΑΝΔΡΟΝΙΚΟΥ (19, 19Α)",
+          "street": "Μανόλη Ανδρόνικου",
+          "city": "Δημοτική Ενότητα Ευόσμου",
+          "district": "Κοινότητα Ευόσμου",
+          "osm_key": "highway",
+          "osm_value": "bus_stop",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Μανώλη Ανδρόνικου 6|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95395,
+            40.62504
+          ]
+        },
+        "properties": {
+          "street": "Μανώλη Ανδρόνικου",
+          "housenumber": "6",
+          "city": "Θεσσαλονίκη",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Μανώλη Ανδρόνικου 999|address": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "thessaloniki|Μοναστηρίου 93|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.92658,
+            40.6447
+          ]
+        },
+        "properties": {
+          "street": "Μοναστηρίου",
+          "housenumber": "93",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "2η Κοινότητα Θεσσαλονίκης",
+          "locality": "Βαρδάρης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Οδός Εγνατία 156|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96417,
+            40.60086
+          ]
+        },
+        "properties": {
+          "street": "Κωνσταντίνου Καραμανλή",
+          "housenumber": "156",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ντεπώ",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96026,
+            40.62545
+          ]
+        },
+        "properties": {
+          "street": "Εγνατία",
+          "housenumber": "156",
+          "city": "Θεσσαλονίκη",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Οδός Προξένου Κορομηλά 23|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94363,
+            40.63085
+          ]
+        },
+        "properties": {
+          "street": "Προξένου Κορομηλά",
+          "housenumber": "23",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Πατριάρχου Γρηγορίου Ε' 12, Αμπελόκηποι|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.92531,
+            40.65264
+          ]
+        },
+        "properties": {
+          "street": "Πατριάρχου Γρηγορίου Ε'",
+          "housenumber": "12",
+          "city": "Αμπελόκηποι",
+          "district": "Αμπελόκηποι",
+          "locality": "Δημαρχείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96121,
+            40.59895
+          ]
+        },
+        "properties": {
+          "street": "Πατριάρχου Γρηγορίου Ε'",
+          "housenumber": "12",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ντεπώ",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Πατριάρχου Γρηγορίου Ε' 12|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.96121,
+            40.59895
+          ]
+        },
+        "properties": {
+          "street": "Πατριάρχου Γρηγορίου Ε'",
+          "housenumber": "12",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Ντεπώ",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.92531,
+            40.65264
+          ]
+        },
+        "properties": {
+          "street": "Πατριάρχου Γρηγορίου Ε'",
+          "housenumber": "12",
+          "city": "Αμπελόκηποι",
+          "district": "Αμπελόκηποι",
+          "locality": "Δημαρχείο",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Προξένου Κορομηλά 23|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94363,
+            40.63085
+          ]
+        },
+        "properties": {
+          "street": "Προξένου Κορομηλά",
+          "housenumber": "23",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Προξένου Κορομηλά 23Α|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94363,
+            40.63085
+          ]
+        },
+        "properties": {
+          "street": "Προξένου Κορομηλά",
+          "housenumber": "23",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Προξένου Κορομηλά 24|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94373,
+            40.63047
+          ]
+        },
+        "properties": {
+          "street": "Προξένου Κορομηλά",
+          "housenumber": "24",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Τσιμισκή 43, Καλαμαριά|address": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "thessaloniki|Τσιμισκή 43|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94335,
+            40.63347
+          ]
+        },
+        "properties": {
+          "street": "Ιωάννη Τσιμισκή",
+          "housenumber": "43",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Τσιμισκή 999|address": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "thessaloniki|Τσιμισκή, Καλαμαριά|": {
+    "type": "FeatureCollection",
+    "features": []
+  },
+  "thessaloniki|Τσιμισκή|": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.95086,
+            40.62799
+          ]
+        },
+        "properties": {
+          "name": "Τσιμισκή",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.97954,
+            40.66295
+          ]
+        },
+        "properties": {
+          "name": "Τσιμισκή",
+          "city": "Δημοτική Ενότητα Πεύκων",
+          "district": "Πεύκα",
+          "locality": "Οικισμός Βυζάντιο",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94579,
+            40.63122
+          ]
+        },
+        "properties": {
+          "name": "Τσιμισκή",
+          "city": "Θεσσαλονίκη",
+          "district": "Μητροπολιτική Περιοχή Θεσσαλονίκης",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.93917,
+            40.63472
+          ]
+        },
+        "properties": {
+          "name": "Ιωάννη Τσιμισκή",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.94373,
+            40.63257
+          ]
+        },
+        "properties": {
+          "name": "Ιωάννη Τσιμισκή",
+          "city": "Δημοτική Ενότητα Θεσαλονίκης",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Λαδάδικα",
+          "osm_key": "highway",
+          "osm_value": "primary",
+          "type": "street"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.91761,
+            40.68029
+          ]
+        },
+        "properties": {
+          "name": "ΙΟΑΝΝΗ ΤΣΙΜΙΣΚΗ",
+          "city": "Δημοτική Ενότητα Ευόσμου",
+          "district": "Άνω Εύοσμος",
+          "locality": "Άνω Νέα Πολιτεία",
+          "osm_key": "highway",
+          "osm_value": "residential",
+          "type": "street"
+        }
+      }
+    ]
+  },
+  "thessaloniki|Φράγκων 4|address": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            22.93514,
+            40.6384
+          ]
+        },
+        "properties": {
+          "street": "Φράγκων",
+          "housenumber": "4",
+          "city": "Θεσσαλονίκη",
+          "district": "1η Κοινότητα Θεσσαλονίκης",
+          "locality": "Φραγκομαχαλάς",
+          "osm_key": "place",
+          "osm_value": "house",
+          "type": "house"
+        }
+      }
+    ]
+  }
+}

@@ -219,3 +219,62 @@ test("the planner field refuses an unconfirmed number until a pin is chosen", as
   await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός 30. Άνοιξε την αναζήτηση και επίλεξε σημείο στον χάρτη.")).toBeVisible();
   expect(net.missing).toEqual([]);
 });
+
+// A URL rule that matches the geocoder request for exactly one query string.
+const qIs = (q: string) => new RegExp("[?&]" + new URLSearchParams({ q }).toString().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "&");
+
+test("curated Athens alias: 28ης Οκτωβρίου 44, Αθήνα retries Πατησίων 44 and routes directly", async ({ page, net }) => {
+  await net.replay("athens-tachyon");
+  const literal = qIs("28ης Οκτωβρίου 44, Αθήνα");
+  const alias = qIs("Πατησίων 44, Αθήνα");
+  net.answer(literal, { type: "FeatureCollection", features: [] });
+  net.answer(alias, { type: "FeatureCollection", features: [{
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [23.73296, 37.98901] },
+    properties: { city: "Δημοτική Ενότητα Αθηνών", street: "Πατησίων", housenumber: "44", osm_key: "place", osm_value: "house", type: "house" },
+  }] });
+  await page.goto("/athens/");
+  await openSearch(page);
+  const requests: URL[] = [];
+  page.on("request", r => { if (geocoder.test(r.url())) requests.push(new URL(r.url())); });
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("28ης Οκτωβρίου 44, Αθήνα");
+  const address = page.getByRole("button", { name: /Πατησίων 44/ }).first();
+  await expect(address).toBeVisible();
+  expect(requests.map(u => [u.searchParams.get("q"), u.searchParams.get("layer")])).toEqual([
+    ["28ης Οκτωβρίου 44, Αθήνα", "address"], ["Πατησίων 44, Αθήνα", "address"],
+  ]);
+  await expect(page.getByRole("button", { name: /Διαδρομή προς Πατησίων 44/ })).toBeVisible();
+  await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός")).toHaveCount(0);
+  await address.click();
+  await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toBeVisible();
+  expect(net.missing).toEqual([]);
+});
+
+test("curated Athens alias without a municipality keeps literal and Πατησίων addresses as choices", async ({ page, net }) => {
+  await net.replay("athens-tachyon");
+  net.answer(qIs("28ης Οκτωβρίου 44"), { type: "FeatureCollection", features: [{
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [23.75, 38.03] },
+    properties: { city: "Νέα Ιωνία", street: "28ης Οκτωβρίου", housenumber: "44", osm_key: "place", osm_value: "house", type: "house" },
+  }] });
+  net.answer(qIs("Πατησίων 44"), { type: "FeatureCollection", features: [{
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [23.73296, 37.98901] },
+    properties: { city: "Αθήνα", street: "Πατησίων", housenumber: "44", osm_key: "place", osm_value: "house", type: "house" },
+  }] });
+  await page.goto("/athens/");
+  await openSearch(page);
+  const requests: URL[] = [];
+  page.on("request", r => { if (geocoder.test(r.url())) requests.push(new URL(r.url())); });
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("28ης Οκτωβρίου 44");
+  await expect(page.getByRole("button", { name: /28ης Οκτωβρίου 44.*Έλεγξε το σημείο/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Πατησίων 44.*Έλεγξε το σημείο/ })).toBeVisible();
+  expect(requests.map(u => [u.searchParams.get("q"), u.searchParams.get("layer")])).toEqual([
+    ["28ης Οκτωβρίου 44", "address"], ["Πατησίων 44", "address"],
+  ]);
+  await expect(page.getByRole("button", { name: /Διαδρομή προς/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /Πατησίων 44/ }).click();
+  await expect(page.getByText(/Έλεγξε το σημείο/).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toHaveCount(0);
+  expect(net.missing).toEqual([]);
+});

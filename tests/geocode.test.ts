@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { sameStreetName } from "../src/lib/addressRules";
 import { geocode } from "../src/lib/trip";
 
 const street = (name: string) => ({ type: "Feature", geometry: { type: "Point", coordinates: [23.73, 37.98] },
@@ -75,8 +76,8 @@ describe("geocode", () => {
 });
 
 describe("numbered addresses", () => {
-  const house = (road: string, number: string, lon = 23.74, city = "Αθήνα") => ({
-    geometry: { type: "Point", coordinates: [lon, 37.98] },
+  const house = (road: string, number: string, lon = 23.74, city = "Αθήνα", lat = 37.98) => ({
+    geometry: { type: "Point", coordinates: [lon, lat] },
     properties: { type: "house", street: road, housenumber: number, city },
   });
   it("uses the house point even when the street or a different number ranks first", async () => {
@@ -162,10 +163,10 @@ describe("numbered addresses", () => {
   });
   it("sends layer=address for a real house number on an ordinal-named street", async () => {
     const urls = stubFetch(() => [
-      house("28ης Οκτωβρίου", "44", 23.75, "Νέα Ιωνία"),
-      house("28ης Οκτωβρίου", "44", 23.42, "Σαλαμίνα"),
+      house("25ης Μαρτίου", "10", 23.75, "Νέα Ιωνία"),
+      house("25ης Μαρτίου", "10", 23.42, "Σαλαμίνα"),
     ]);
-    const found = await geocode("28ης Οκτωβρίου 44");
+    const found = await geocode("25ης Μαρτίου 10");
     expect(urls.map(u => u.searchParams.get("layer"))).toEqual(["address"]);
     expect(found.map(p => p.address)).toEqual(["ambiguous", "ambiguous"]);
   });
@@ -178,14 +179,145 @@ describe("numbered addresses", () => {
     expect(found).toHaveLength(1);
     expect(found[0].address).toBe("unconfirmed");
   });
-  it("puts a house found by layer=address ahead of the street with the same name", async () => {
+  it("accepts a leading Οδός/Λεωφόρος descriptor only when the remaining street matches fully", async () => {
     const urls = stubFetch((_q, url) => url.searchParams.get("layer") === "address"
-      ? [house("Στρατού", "2", 23.74), house("Στρατού", "26", 23.741)]
+      ? [house("Στρατού", "2", 23.74), house("Στρατού", "26", 23.741), house("Αεροπορίας Στρατού", "2", 23.742)]
       : [street("Λεωφόρος Στρατού"), house("Στρατού", "2", 23.74)]);
     const found = await geocode("Λεωφόρος Στρατού 2");
     expect(urls.map(u => u.searchParams.get("layer"))).toEqual(["address"]);
-    expect(found[0].label).toBe("Στρατού 2");
-    expect(found[0].address).toBe("unconfirmed");
+    expect(found).toMatchObject([{ address: "matched", label: "Στρατού 2", pts: [[37.98, 23.74]] }]);
+  });
+  it("keeps a conflicting prefixed sibling and a bare sibling as choices, not one exact house", async () => {
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address"
+      ? [house("Στρατού", "2", 23.74), house("Λεωφόρος Στρατού", "2", 23.741)]
+      : []);
+    const found = await geocode("Λεωφόρος Στρατού 2", undefined, [37.97, 23.73]);
+    expect(found.map(p => [p.address, p.pts[0][1]])).toEqual([["ambiguous", 23.74], ["ambiguous", 23.741]]);
+  });
+  it("maps the curated Athens alias 28ης Οκτωβρίου to Πατησίων only when Αθήνα is the intent", async () => {
+    const urls = stubFetch((q, url) => {
+      if (q === "Πατησίων 44, Αθήνα" && url.searchParams.get("layer") === "address")
+        return [house("Πατησίων", "44", 23.733, "Αθήνα")];
+      if (url.searchParams.get("layer") === "address")
+        return [house("28ης Οκτωβρίου", "44", 23.754, "Νέα Ιωνία"), house("28ης Οκτωβρίου", "44", 23.419, "Σαλαμίνα")];
+      return [];
+    });
+    const found = await geocode("28ης Οκτωβρίου 44, Αθήνα");
+    expect(urls.map(u => [u.searchParams.get("q"), u.searchParams.get("layer")])).toEqual([
+      ["28ης Οκτωβρίου 44, Αθήνα", "address"],
+      ["Πατησίων 44, Αθήνα", "address"],
+    ]);
+    expect(found).toMatchObject([{ address: "matched", label: "Πατησίων 44", pts: [[37.98, 23.733]] }]);
+  });
+  it("does not transfer the Athens alias to another municipality", async () => {
+    const urls = stubFetch((_q, url) => url.searchParams.get("layer") === "address"
+      ? [house("28ης Οκτωβρίου", "44", 23.754, "Νέα Ιωνία"), house("28ης Οκτωβρίου", "44", 23.419, "Σαλαμίνα")]
+      : []);
+    const found = await geocode("28ης Οκτωβρίου 44, Νέα Ιωνία");
+    expect(urls).toHaveLength(1);
+    expect(found).toMatchObject([{ address: "matched", label: "28ης Οκτωβρίου 44", pts: [[37.98, 23.754]] }]);
+  });
+  it("combines the alias and literal municipalities as choices when no municipality is named", async () => {
+    const urls = stubFetch((q, url) => {
+      if (q === "Πατησίων 44" && url.searchParams.get("layer") === "address")
+        return [house("Πατησίων", "44", 23.733, "Αθήνα")];
+      if (url.searchParams.get("layer") === "address")
+        return [house("28ης Οκτωβρίου", "44", 23.754, "Νέα Ιωνία"), house("28ης Οκτωβρίου", "44", 23.419, "Σαλαμίνα")];
+      return [];
+    });
+    const found = await geocode("28ης Οκτωβρίου 44");
+    expect(urls.map(u => u.searchParams.get("q"))).toEqual(["28ης Οκτωβρίου 44", "Πατησίων 44"]);
+    expect(found).toHaveLength(3);
+    expect(found.every(p => p.address === "ambiguous")).toBe(true);
+  });
+  it("does not match an explicit avenue to a road with the same base name", async () => {
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address"
+      ? [house("Οδός Στρατού", "4", 23.74)]
+      : []);
+    const found = await geocode("Λεωφόρος Στρατού 4");
+    expect(found.every(p => p.address !== "matched")).toBe(true);
+  });
+  it("does not let a curated alias bypass conflicting explicit street classes", async () => {
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address"
+      ? [house("Οδός Ιωάννη Τσιμισκή", "10", 22.943, "Θεσσαλονίκη", 40.633)]
+      : []);
+    const found = await geocode("Λεωφόρος Τσιμισκή 10", undefined, undefined, "thessaloniki");
+    expect(found.every(p => p.address !== "matched")).toBe(true);
+  });
+  it("does not apply Athens or Thessaloniki curated rules in the other city", async () => {
+    let urls = stubFetch(() => []);
+    await geocode("28ης Οκτωβρίου 44", undefined, undefined, "thessaloniki");
+    expect(urls.map(u => u.searchParams.get("q"))).not.toContain("Πατησίων 44");
+    urls = stubFetch(() => []);
+    await geocode("Τσιμισκή 10", undefined, undefined, "athens");
+    expect(urls.map(u => u.searchParams.get("q"))).not.toContain("Ιωάννη Τσιμισκή 10");
+  });
+  it("does not let a curated rule match a foreign city's provider feature", async () => {
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address"
+      ? [house("Ιωάννη Τσιμισκή", "11", 23.74, "Θεσσαλονίκη")]
+      : []);
+    const found = await geocode("Τσιμισκή 11", undefined, undefined, "athens");
+    expect(found.every(p => p.address !== "matched")).toBe(true);
+  });
+  it("accepts the provider's municipal-unit spelling for an explicit city", async () => {
+    const urls = stubFetch((q, url) => q === "Τσιμισκή 43, Θεσσαλονίκη" && url.searchParams.get("layer") === "address"
+      ? [house("Ιωάννη Τσιμισκή", "43", 22.939, "Δημοτική Ενότητα Θεσαλονίκης", 40.635)]
+      : []);
+    const found = await geocode("Τσιμισκή 43, Θεσσαλονίκη", undefined, undefined, "thessaloniki");
+    expect(urls.map(u => u.searchParams.get("q"))).toEqual(["Τσιμισκή 43, Θεσσαλονίκη"]);
+    expect(found).toMatchObject([{ address: "matched", label: "Ιωάννη Τσιμισκή 43", pts: [[40.635, 22.939]] }]);
+  });
+  it("rejects conflicting explicit street classes in canonical checks", () => {
+    expect(sameStreetName("Οδός Βασιλίσσης Σοφίας", "Λεωφόρος Βασιλίσσης Σοφίας")).toBe(false);
+    expect(sameStreetName("Βασιλίσσης Σοφίας", "Λεωφόρος Βασιλίσσης Σοφίας")).toBe(true);
+  });
+  it("accepts the curated Μανόλη variant and keeps two distinct spellings as choices", async () => {
+    const t = { lon: 22.954, city: "Θεσσαλονίκη", lat: 40.625 };
+    const urls = stubFetch((_q, url) => url.searchParams.get("layer") === "address"
+      ? [house("Μανώλη Ανδρόνικου", "6", t.lon, t.city, t.lat), house("Μανώλη Ανδρόνικου", "16", 22.955, t.city, 40.626)]
+      : []);
+    const found = await geocode("Μανόλη Ανδρόνικου 6", undefined, undefined, "thessaloniki");
+    expect(urls.length).toBeGreaterThan(0);
+    expect(found).toMatchObject([{ address: "matched", label: "Μανώλη Ανδρόνικου 6", pts: [[40.625, 22.954]] }]);
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address"
+      ? [house("Μανώλη Ανδρόνικου", "6", t.lon, t.city, t.lat), house("Μανόλη Ανδρόνικου", "6", 22.956, t.city, 40.627)]
+      : []);
+    const both = await geocode("Μανόλη Ανδρόνικου 6", undefined, [40.62, 22.95], "thessaloniki");
+    expect(both.map(p => p.address)).toEqual(["ambiguous", "ambiguous"]);
+  });
+  it("accepts the curated Τσιμισκή name omission only with no competing street identity", async () => {
+    const t = { lon: 22.939, city: "Θεσσαλονίκη", lat: 40.635 };
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address"
+      ? [house("Ιωάννη Τσιμισκή", "10", t.lon, t.city, t.lat), house("Ιωάννη Τσιμισκή", "102", 22.947, t.city, 40.63)]
+      : []);
+    expect(await geocode("Τσιμισκή 10", undefined, undefined, "thessaloniki")).toMatchObject([
+      { address: "matched", label: "Ιωάννη Τσιμισκή 10", pts: [[40.635, 22.939]] },
+    ]);
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address"
+      ? [house("Ιωάννη Τσιμισκή", "10", t.lon, t.city, t.lat), house("Τσιμισκή", "10", 22.95, t.city, 40.64)]
+      : []);
+    const both = await geocode("Τσιμισκή 10", undefined, [40.62, 22.95], "thessaloniki");
+    expect(both.map(p => p.address)).toEqual(["ambiguous", "ambiguous"]);
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address"
+      ? [house("Ιωάννη Τσιμισκή", "10", t.lon, t.city, t.lat)]
+      : []);
+    expect((await geocode("Τσιμισκή 12", undefined, undefined, "thessaloniki")).every(p => p.address === "unconfirmed")).toBe(true);
+  });
+  it("retries the curated regnal alias once and keeps the Β' sibling out", async () => {
+    const urls = stubFetch((q, url) => {
+      if (url.searchParams.get("layer") !== "address") return [];
+      if (q === "Βασιλέως Γεωργίου 1") return [
+        house("Βασιλέως Γεωργίου", "1", 22.95389, "Θεσσαλονίκη", 40.62349),
+        house("Βασιλέως Γεωργίου Β'", "1", 23.13357, "Κολχικό", 40.75817),
+      ];
+      return [];
+    });
+    const found = await geocode("Λεωφόρος Βασιλέως Γεωργίου Α’ 1", undefined, undefined, "thessaloniki");
+    expect(urls.map(u => [u.searchParams.get("q"), u.searchParams.get("layer")])).toEqual([
+      ["Λεωφόρος Βασιλέως Γεωργίου Α’ 1", "address"],
+      ["Βασιλέως Γεωργίου 1", "address"],
+    ]);
+    expect(found).toMatchObject([{ address: "matched", label: "Βασιλέως Γεωργίου 1", pts: [[40.62349, 22.95389]] }]);
   });
   it("does not promote a provider estimate or a name without address fields to a direct route", async () => {
     const actual = house("Ερμού", "15");

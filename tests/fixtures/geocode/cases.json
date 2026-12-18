@@ -1,0 +1,2001 @@
+{
+  "version": 1,
+  "retrieved": "2026-12-18",
+  "cities": [
+    "athens",
+    "thessaloniki"
+  ],
+  "categories": [
+    "ordinary",
+    "title",
+    "alias",
+    "greeklish",
+    "negative"
+  ],
+  "provider": {
+    "name": "Tachyon",
+    "version": "0.2.1",
+    "binarySha256": "104ff0adf1fe0875285c3cb66966ff0b511358fa038d9e4409db6e8c25ba4766",
+    "index": "Greece v4, data 2026-12-06",
+    "indexSha256": "3a5a9eb7304a814a24faeac84bc742b11f51e34e4f9865737e75f165e3b2408d"
+  },
+  "locations": {
+    "A01": {
+      "id": "A01",
+      "city": "athens",
+      "name": "Μουσείο Μπενάκη",
+      "address": "Κουμπάρη 1, Αθήνα",
+      "street": "Κουμπάρη",
+      "number": "1",
+      "locality": "Αθήνα",
+      "official": "https://www.benaki.gr/",
+      "osm": "https://www.openstreetmap.org/way/23183030",
+      "wikidata": "https://www.wikidata.org/wiki/Q816669",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9759389,
+        "lon": 23.7404083,
+        "source": "https://www.wikidata.org/wiki/Q816669",
+        "method": "Wikidata P625"
+      }
+    },
+    "A02": {
+      "id": "A02",
+      "city": "athens",
+      "name": "Μουσείο Ακρόπολης",
+      "address": "Διονυσίου Αρεοπαγίτου 15, Αθήνα",
+      "street": "Διονυσίου Αρεοπαγίτου",
+      "number": "15",
+      "locality": "Αθήνα",
+      "official": "https://www.theacropolismuseum.gr/",
+      "osm": "https://www.openstreetmap.org/way/983921252",
+      "wikidata": "https://www.wikidata.org/wiki/Q421084",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.968417,
+        "lon": 23.728472,
+        "source": "https://www.wikidata.org/wiki/Q421084",
+        "method": "Wikidata P625"
+      }
+    },
+    "A03": {
+      "id": "A03",
+      "city": "athens",
+      "name": "Εθνικό Αρχαιολογικό Μουσείο",
+      "address": "Πατησίων 44, Αθήνα",
+      "street": "Πατησίων",
+      "number": "44",
+      "locality": "Αθήνα",
+      "official": "https://namuseum.gr/",
+      "osm": "https://www.openstreetmap.org/relation/2828",
+      "wikidata": "https://www.wikidata.org/wiki/Q637187",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9891667,
+        "lon": 23.7322222,
+        "source": "https://www.wikidata.org/wiki/Q637187",
+        "method": "Wikidata P625"
+      }
+    },
+    "A04": {
+      "id": "A04",
+      "city": "athens",
+      "name": "Νομισματικό Μουσείο",
+      "address": "Πανεπιστημίου 12, Αθήνα",
+      "street": "Πανεπιστημίου",
+      "number": "12",
+      "locality": "Αθήνα",
+      "official": "https://www.nummus.gr/",
+      "osm": "https://www.openstreetmap.org/node/3844131091",
+      "wikidata": "https://www.wikidata.org/wiki/Q658339",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9778,
+        "lon": 23.7354,
+        "source": "https://www.wikidata.org/wiki/Q658339",
+        "method": "Wikidata P625"
+      }
+    },
+    "A05": {
+      "id": "A05",
+      "city": "athens",
+      "name": "Μουσείο Κυκλαδικής Τέχνης",
+      "address": "Νεοφύτου Δούκα 4, Αθήνα",
+      "street": "Νεοφύτου Δούκα",
+      "number": "4",
+      "locality": "Αθήνα",
+      "official": "https://www.cycladic.gr/",
+      "osm": "https://www.openstreetmap.org/way/220890927",
+      "wikidata": "https://www.wikidata.org/wiki/Q1230253",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9757,
+        "lon": 23.74227,
+        "source": "https://www.wikidata.org/wiki/Q1230253",
+        "method": "Wikidata P625"
+      }
+    },
+    "A06": {
+      "id": "A06",
+      "city": "athens",
+      "name": "Εβραϊκό Μουσείο Ελλάδος",
+      "address": "Νίκης 39, Αθήνα",
+      "street": "Νίκης",
+      "number": "39",
+      "locality": "Αθήνα",
+      "official": "https://www.jewishmuseum.gr/",
+      "osm": "https://www.openstreetmap.org/way/195162372",
+      "wikidata": "https://www.wikidata.org/wiki/Q930891",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9729917,
+        "lon": 23.7330222,
+        "source": "https://www.wikidata.org/wiki/Q930891",
+        "method": "Wikidata P625"
+      }
+    },
+    "A07": {
+      "id": "A07",
+      "city": "athens",
+      "name": "Πανεπιστημιακό Γενικό Νοσοκομείο \"Αττικόν\"",
+      "address": "Ρίμινι 1, Χαϊδάρι",
+      "street": "Ρίμινι",
+      "number": "1",
+      "locality": "Χαϊδάρι",
+      "official": "http://www.attikonhospital.gr/",
+      "osm": "https://www.openstreetmap.org/way/306701923",
+      "wikidata": "https://www.wikidata.org/wiki/Q30253936",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 38.016983,
+        "lon": 23.666563,
+        "source": "https://www.wikidata.org/wiki/Q30253936",
+        "method": "Wikidata P625"
+      }
+    },
+    "A08": {
+      "id": "A08",
+      "city": "athens",
+      "name": "Ωνάσειο Νοσοκομείο",
+      "address": "Ανδρέα Συγγρού 356, Καλλιθέα",
+      "street": "Ανδρέα Συγγρού",
+      "number": "356",
+      "locality": "Καλλιθέα",
+      "official": "https://www.onasseio.gr/",
+      "osm": "https://www.openstreetmap.org/way/23180353",
+      "wikidata": "https://www.wikidata.org/wiki/Q28821562",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.94268,
+        "lon": 23.697556,
+        "source": "https://www.wikidata.org/wiki/Q28821562",
+        "method": "Wikidata P625"
+      }
+    },
+    "A09": {
+      "id": "A09",
+      "city": "athens",
+      "name": "Γενικό Νοσοκομείο Αθηνών \"Γιώργος Γεννηματάς\"",
+      "address": "Λεωφόρος Μεσογείων 154, Αθήνα",
+      "street": "Λεωφόρος Μεσογείων",
+      "number": "154",
+      "locality": "Αθήνα",
+      "official": "https://www.gna-gennimatas.gr/",
+      "osm": "https://www.openstreetmap.org/way/208978514",
+      "wikidata": "https://www.wikidata.org/wiki/Q30279850",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.997231,
+        "lon": 23.782705,
+        "source": "https://www.wikidata.org/wiki/Q30279850",
+        "method": "Wikidata P625"
+      }
+    },
+    "A10": {
+      "id": "A10",
+      "city": "athens",
+      "name": "Εθνικό Μετσόβιο Πολυτεχνείο",
+      "address": "Πατησίων 42, Αθήνα",
+      "street": "Πατησίων",
+      "number": "42",
+      "locality": "Αθήνα",
+      "official": "https://www.ntua.gr",
+      "osm": "https://www.openstreetmap.org/relation/21301931",
+      "wikidata": "https://www.wikidata.org/wiki/Q1640726",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9878639,
+        "lon": 23.7316139,
+        "source": "https://www.wikidata.org/wiki/Q1640726",
+        "method": "Wikidata P625"
+      }
+    },
+    "A11": {
+      "id": "A11",
+      "city": "athens",
+      "name": "Οικονομικό Πανεπιστήμιο Αθηνών",
+      "address": "Πατησίων 76, Αθήνα",
+      "street": "Πατησίων",
+      "number": "76",
+      "locality": "Αθήνα",
+      "official": "http://www.aueb.gr/",
+      "osm": "https://www.openstreetmap.org/way/316766910",
+      "wikidata": "https://www.wikidata.org/wiki/Q1474656",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9938889,
+        "lon": 23.7322222,
+        "source": "https://www.wikidata.org/wiki/Q1474656",
+        "method": "Wikidata P625"
+      }
+    },
+    "A12": {
+      "id": "A12",
+      "city": "athens",
+      "name": "Ακαδημία Αθηνών",
+      "address": "Πανεπιστημίου 28, Αθήνα",
+      "street": "Πανεπιστημίου",
+      "number": "28",
+      "locality": "Αθήνα",
+      "official": "https://www.academyofathens.gr/",
+      "osm": "https://www.openstreetmap.org/relation/11640079",
+      "wikidata": "https://www.wikidata.org/wiki/Q12884476",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9797637,
+        "lon": 23.7335823,
+        "source": "https://www.wikidata.org/wiki/Q12884476",
+        "method": "Wikidata P625"
+      }
+    },
+    "A13": {
+      "id": "A13",
+      "city": "athens",
+      "name": "Εθνική Βιβλιοθήκη της Ελλάδος",
+      "address": "Συγγρού 364, Καλλιθέα",
+      "street": "Συγγρού",
+      "number": "364",
+      "locality": "Καλλιθέα",
+      "official": "https://nlg.gr/",
+      "osm": "https://www.openstreetmap.org/node/7530215668",
+      "wikidata": "https://www.wikidata.org/wiki/Q1467610",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9413889,
+        "lon": 23.6922222,
+        "source": "https://www.wikidata.org/wiki/Q1467610",
+        "method": "Wikidata P625"
+      }
+    },
+    "A14": {
+      "id": "A14",
+      "city": "athens",
+      "name": "Γεννάδειος Βιβλιοθήκη",
+      "address": "Σουηδίας 61, Αθήνα",
+      "street": "Σουηδίας",
+      "number": "61",
+      "locality": "Αθήνα",
+      "official": "https://www.ascsa.edu.gr/research/gennadius-library",
+      "osm": "https://www.openstreetmap.org/way/132737168",
+      "wikidata": "https://www.wikidata.org/wiki/Q5533346",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.98025,
+        "lon": 23.7481111,
+        "source": "https://www.wikidata.org/wiki/Q5533346",
+        "method": "Wikidata P625"
+      }
+    },
+    "A15": {
+      "id": "A15",
+      "city": "athens",
+      "name": "Αρχαιολογικό Μουσείο Κεραμεικού",
+      "address": "Ερμού 148, Αθήνα",
+      "street": "Ερμού",
+      "number": "148",
+      "locality": "Αθήνα",
+      "official": "https://www.culture.gov.gr/",
+      "osm": "https://www.openstreetmap.org/way/217268333",
+      "wikidata": "https://www.wikidata.org/wiki/Q2574469",
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "Wikidata P625 is about 1.2 km from the OSM museum point; not used as pinpoint evidence"
+    },
+    "A16": {
+      "id": "A16",
+      "city": "athens",
+      "name": "Μουσείο Κοσμήματος Ηλία Λαλαούνη",
+      "address": "Καλλισπέρη 12, Αθήνα",
+      "street": "Καλλισπέρη",
+      "number": "12",
+      "locality": "Αθήνα",
+      "official": "https://www.lalaounis-jewelrymuseum.gr/",
+      "osm": "https://www.openstreetmap.org/way/267551016",
+      "wikidata": "https://www.wikidata.org/wiki/Q15051919",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9691389,
+        "lon": 23.7267,
+        "source": "https://www.wikidata.org/wiki/Q15051919",
+        "method": "Wikidata P625"
+      }
+    },
+    "A17": {
+      "id": "A17",
+      "city": "athens",
+      "name": "Πινακοθήκη Νίκου Χατζηκυριάκου - Γκίκα",
+      "address": "Κριεζώτου 3, Αθήνα",
+      "street": "Κριεζώτου",
+      "number": "3",
+      "locality": "Αθήνα",
+      "official": "https://www.benaki.gr/",
+      "osm": "https://www.openstreetmap.org/way/220948825",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "A18": {
+      "id": "A18",
+      "city": "athens",
+      "name": "Maria Callas Museum",
+      "address": "Μητροπόλεως 44, Αθήνα",
+      "street": "Μητροπόλεως",
+      "number": "44",
+      "locality": "Αθήνα",
+      "official": "https://mariacallasmuseum.gr/en/",
+      "osm": "https://www.openstreetmap.org/node/11486548887",
+      "wikidata": "https://www.wikidata.org/wiki/Q123193468",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9755,
+        "lon": 23.7308,
+        "source": "https://www.wikidata.org/wiki/Q123193468",
+        "method": "Wikidata P625"
+      }
+    },
+    "A19": {
+      "id": "A19",
+      "city": "athens",
+      "name": "Μουσείο Μπενάκη (Κτήριο Οδού Πειραιώς)",
+      "address": "Πειραιώς 138, Αθήνα",
+      "street": "Πειραιώς",
+      "number": "138",
+      "locality": "Αθήνα",
+      "official": "https://www.benaki.gr/",
+      "osm": "https://www.openstreetmap.org/relation/2429041",
+      "wikidata": "https://www.wikidata.org/wiki/Q816669",
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "Wikidata P625 is the Benaki Museum at Koumpari, not the Pireos building"
+    },
+    "A20": {
+      "id": "A20",
+      "city": "athens",
+      "name": "Πολιτιστικό Κέντρο ΕΚΠΑ-Κτήριο Κωστής Παλαμάς",
+      "address": "Ακαδημίας 48, Αθήνα",
+      "street": "Ακαδημίας",
+      "number": "48",
+      "locality": "Αθήνα",
+      "official": "https://www.uoa.gr/",
+      "osm": "https://www.openstreetmap.org/way/82143525",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "H01": {
+      "id": "H01",
+      "city": "thessaloniki",
+      "name": "Αρχαιολογικό Μουσείο Θεσσαλονίκης",
+      "address": "Μανώλη Ανδρόνικου 6, Θεσσαλονίκη",
+      "street": "Μανώλη Ανδρόνικου",
+      "number": "6",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://www.amth.gr/",
+      "osm": "https://www.openstreetmap.org/relation/13081351",
+      "wikidata": "https://www.wikidata.org/wiki/Q2658285",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.625,
+        "lon": 22.9538889,
+        "source": "https://www.wikidata.org/wiki/Q2658285",
+        "method": "Wikidata P625"
+      }
+    },
+    "H02": {
+      "id": "H02",
+      "city": "thessaloniki",
+      "name": "Μουσείο Μακεδονικού Αγώνα",
+      "address": "Προξένου Κορομηλά 23, Θεσσαλονίκη",
+      "street": "Προξένου Κορομηλά",
+      "number": "23",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://www.imma.edu.gr/",
+      "osm": "https://www.openstreetmap.org/node/377007405",
+      "wikidata": "https://www.wikidata.org/wiki/Q1954602",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.63083,
+        "lon": 22.943629,
+        "source": "https://www.wikidata.org/wiki/Q1954602",
+        "method": "Wikidata P625"
+      }
+    },
+    "H03": {
+      "id": "H03",
+      "city": "thessaloniki",
+      "name": "Εβραϊκό Μουσείο Θεσσαλονικής",
+      "address": "Αγίου Μηνά 11, Θεσσαλονίκη",
+      "street": "Αγίου Μηνά",
+      "number": "11",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://www.jmth.gr/",
+      "osm": "https://www.openstreetmap.org/relation/17763437",
+      "wikidata": "https://www.wikidata.org/wiki/Q124354154",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.635183,
+        "lon": 22.939708,
+        "source": "https://www.wikidata.org/wiki/Q124354154",
+        "method": "Wikidata P625"
+      }
+    },
+    "H04": {
+      "id": "H04",
+      "city": "thessaloniki",
+      "name": "Εκκλησιαστικό Μουσείο Θεσσαλονίκης",
+      "address": "Βογατσικού 7, Θεσσαλονίκη",
+      "street": "Βογατσικού",
+      "number": "7",
+      "locality": "Θεσσαλονίκη",
+      "official": null,
+      "osm": "https://www.openstreetmap.org/node/11514355236",
+      "wikidata": "https://www.wikidata.org/wiki/Q47296825",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.6306667,
+        "lon": 22.9443333,
+        "source": "https://www.wikidata.org/wiki/Q47296825",
+        "method": "Wikidata P625"
+      }
+    },
+    "H05": {
+      "id": "H05",
+      "city": "thessaloniki",
+      "name": "Λαογραφικό και Εθνολογικό μουσείο Μακεδονίας - Θράκης",
+      "address": "Βασιλίσσης Όλγας 68, Θεσσαλονίκη",
+      "street": "Βασιλίσσης Όλγας",
+      "number": "68",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://lemmth.gr/",
+      "osm": "https://www.openstreetmap.org/node/776991690",
+      "wikidata": "https://www.wikidata.org/wiki/Q3563137",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.6101806,
+        "lon": 22.952375,
+        "source": "https://www.wikidata.org/wiki/Q3563137",
+        "method": "Wikidata P625"
+      }
+    },
+    "H06": {
+      "id": "H06",
+      "city": "thessaloniki",
+      "name": "Πανεπιστήμιο Μακεδονίας",
+      "address": "Εγνατία 156, Θεσσαλονίκη",
+      "street": "Εγνατία",
+      "number": "156",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://www.uom.gr/",
+      "osm": "https://www.openstreetmap.org/way/14791176",
+      "wikidata": "https://www.wikidata.org/wiki/Q1637117",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.6253,
+        "lon": 22.96,
+        "source": "https://www.wikidata.org/wiki/Q1637117",
+        "method": "Wikidata P625"
+      }
+    },
+    "H07": {
+      "id": "H07",
+      "city": "thessaloniki",
+      "name": "Τμήμα Δημοσιογραφίας ΑΠΘ",
+      "address": "Εγνατία 46, Θεσσαλονίκη",
+      "street": "Εγνατία",
+      "number": "46",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://www.jour.auth.gr/",
+      "osm": "https://www.openstreetmap.org/way/92754622",
+      "wikidata": "https://www.wikidata.org/wiki/Q104831453",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.6375,
+        "lon": 22.9402778,
+        "source": "https://www.wikidata.org/wiki/Q104831453",
+        "method": "Wikidata P625"
+      }
+    },
+    "H08": {
+      "id": "H08",
+      "city": "thessaloniki",
+      "name": "Πειραματικό Σχολείο Πανεπιστημίου Θεσσαλονίκης",
+      "address": "Αγίας Σοφίας 51, Θεσσαλονίκη",
+      "street": "Αγίας Σοφίας",
+      "number": "51",
+      "locality": "Θεσσαλονίκη",
+      "official": null,
+      "osm": "https://www.openstreetmap.org/way/638377009",
+      "wikidata": "https://www.wikidata.org/wiki/Q5421135",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.6365,
+        "lon": 22.9484,
+        "source": "https://www.wikidata.org/wiki/Q5421135",
+        "method": "Wikidata P625"
+      }
+    },
+    "H09": {
+      "id": "H09",
+      "city": "thessaloniki",
+      "name": "CITY College, University of York Europe Campus",
+      "address": "Προξένου Κορομηλά 24, Θεσσαλονίκη",
+      "street": "Προξένου Κορομηλά",
+      "number": "24",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://york.citycollege.eu/",
+      "osm": "https://www.openstreetmap.org/way/164486473",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "H10": {
+      "id": "H10",
+      "city": "thessaloniki",
+      "name": "Κρατικό Θέατρο Βορείου Ελλάδος",
+      "address": "Εθνικής Αμύνης 2, Θεσσαλονίκη",
+      "street": "Εθνικής Αμύνης",
+      "number": "2",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://www.ntng.gr/",
+      "osm": "https://www.openstreetmap.org/way/19790720",
+      "wikidata": "https://www.wikidata.org/wiki/Q118490849",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.6266501,
+        "lon": 22.9495521,
+        "source": "https://www.wikidata.org/wiki/Q118490849",
+        "method": "Wikidata P625"
+      }
+    },
+    "H11": {
+      "id": "H11",
+      "city": "thessaloniki",
+      "name": "Βασιλικό Θέατρο",
+      "address": "30ής Οκτωβρίου 2, Θεσσαλονίκη",
+      "street": "30ής Οκτωβρίου",
+      "number": "2",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://www.ntng.gr/default.aspx?lang=el-GR&page=10",
+      "osm": "https://www.openstreetmap.org/way/19855083",
+      "wikidata": "https://www.wikidata.org/wiki/Q20970646",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.625,
+        "lon": 22.9491667,
+        "source": "https://www.wikidata.org/wiki/Q20970646",
+        "method": "Wikidata P625"
+      }
+    },
+    "H12": {
+      "id": "H12",
+      "city": "thessaloniki",
+      "name": "Θεαγένειο Αντικαρκινικό Νοσοκομείο Θεσσαλονίκης",
+      "address": "Αλεξάνδρου Συμεωνίδη 2, Θεσσαλονίκη",
+      "street": "Αλεξάνδρου Συμεωνίδη",
+      "number": "2",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://theageneio.gov.gr/",
+      "osm": "https://www.openstreetmap.org/way/186411683",
+      "wikidata": "https://www.wikidata.org/wiki/Q21626146",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.617855,
+        "lon": 22.960014,
+        "source": "https://www.wikidata.org/wiki/Q21626146",
+        "method": "Wikidata P625"
+      }
+    },
+    "H13": {
+      "id": "H13",
+      "city": "thessaloniki",
+      "name": "Γενικό Νοσοκομείο Θεσσαλονίκης Άγιος Παύλος",
+      "address": "Εθνικής Αντιστάσεως 161, Καλαμαριά",
+      "street": "Εθνικής Αντιστάσεως",
+      "number": "161",
+      "locality": "Καλαμαριά",
+      "official": "https://www.agpavlos.gr/",
+      "osm": "https://www.openstreetmap.org/way/162363965",
+      "wikidata": "https://www.wikidata.org/wiki/Q4692654",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.5777,
+        "lon": 22.9698,
+        "source": "https://www.wikidata.org/wiki/Q4692654",
+        "method": "Wikidata P625"
+      }
+    },
+    "H14": {
+      "id": "H14",
+      "city": "thessaloniki",
+      "name": "1o πείραματικό δημοτικό σχολείο Θεσσαλονίκης",
+      "address": "Εγνατία 132, Θεσσαλονίκη",
+      "street": "Εγνατία",
+      "number": "132",
+      "locality": "Θεσσαλονίκη",
+      "official": null,
+      "osm": "https://www.openstreetmap.org/way/23190015",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "H15": {
+      "id": "H15",
+      "city": "thessaloniki",
+      "name": "81ο Δημοτικό Σχολείο Θεσσαλονίκης",
+      "address": "Δελφών 131, Θεσσαλονίκη",
+      "street": "Δελφών",
+      "number": "131",
+      "locality": "Θεσσαλονίκη",
+      "official": null,
+      "osm": "https://www.openstreetmap.org/way/368651961",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "H16": {
+      "id": "H16",
+      "city": "thessaloniki",
+      "name": "Βιβλιοθήκη Σταθμού",
+      "address": "Μοναστηρίου 93, Θεσσαλονίκη",
+      "street": "Μοναστηρίου",
+      "number": "93",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://thessaloniki.gr/locations/%CE%B2%CE%B9%CE%B2%CE%BB%CE%B9%CE%BF%CE%B8%CE%AE%CE%BA%CE%B7-%CF%83%CF%84%CE%B1%CE%B8%CE%BC%CE%BF%CF%8D/",
+      "osm": "https://www.openstreetmap.org/node/10704929715",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "H17": {
+      "id": "H17",
+      "city": "thessaloniki",
+      "name": "Δημοτική Βιβλιοθήκη 'Ιωάννης Διαμαντής'",
+      "address": "Αμοργού 29, Θεσσαλονίκη",
+      "street": "Αμοργού",
+      "number": "29",
+      "locality": "Θεσσαλονίκη",
+      "official": null,
+      "osm": "https://www.openstreetmap.org/node/2947523049",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "H18": {
+      "id": "H18",
+      "city": "thessaloniki",
+      "name": "Διοικητικά Δικαστήρια Θεσσαλονίκης",
+      "address": "Φράγκων 4, Θεσσαλονίκη",
+      "street": "Φράγκων",
+      "number": "4",
+      "locality": "Θεσσαλονίκη",
+      "official": null,
+      "osm": "https://www.openstreetmap.org/way/23189958",
+      "wikidata": "https://www.wikidata.org/wiki/Q20500156",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.6383333,
+        "lon": 22.9347222,
+        "source": "https://www.wikidata.org/wiki/Q20500156",
+        "method": "Wikidata P625"
+      }
+    },
+    "H19": {
+      "id": "H19",
+      "city": "thessaloniki",
+      "name": "Περιφερειακή Βιβλιοθήκη Άνω Τούμπας",
+      "address": "Γρηγορίου Λαμπράκη 187, Θεσσαλονίκη",
+      "street": "Γρηγορίου Λαμπράκη",
+      "number": "187",
+      "locality": "Θεσσαλονίκη",
+      "official": null,
+      "osm": "https://www.openstreetmap.org/node/1201058314",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "H20": {
+      "id": "H20",
+      "city": "thessaloniki",
+      "name": "ΕΛΤΑ",
+      "address": "Βασιλίσσης Όλγας 158, Θεσσαλονίκη",
+      "street": "Βασιλίσσης Όλγας",
+      "number": "158",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://www.elta.gr/",
+      "osm": "https://www.openstreetmap.org/node/6053759631",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "P01": {
+      "id": "P01",
+      "city": "thessaloniki",
+      "name": "Γενικό Προξενείο των ΗΠΑ",
+      "address": "Ιωάννη Τσιμισκή 43, Θεσσαλονίκη",
+      "street": "Ιωάννη Τσιμισκή",
+      "number": "43",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://gr.usembassy.gov/embassy-consulate/thessaloniki/",
+      "osm": "https://www.openstreetmap.org/node/5648064709",
+      "wikidata": "https://www.wikidata.org/wiki/Q5164582",
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "P02": {
+      "id": "P02",
+      "city": "thessaloniki",
+      "name": "Τουρκικό Προξενείο",
+      "address": "Αγίου Δημητρίου 151, Θεσσαλονίκη",
+      "street": "Αγίου Δημητρίου",
+      "number": "151",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://selanik-bk.mfa.gov.tr/",
+      "osm": "https://www.openstreetmap.org/way/132618911",
+      "wikidata": "https://www.wikidata.org/wiki/Q65933925",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.6356389,
+        "lon": 22.9540833,
+        "source": "https://www.wikidata.org/wiki/Q65933925",
+        "method": "Wikidata P625"
+      }
+    },
+    "P03": {
+      "id": "P03",
+      "city": "thessaloniki",
+      "name": "ΑΤ Ντεπώ",
+      "address": "Βασιλίσσης Όλγας 188, Θεσσαλονίκη",
+      "street": "Βασιλίσσης Όλγας",
+      "number": "188",
+      "locality": "Θεσσαλονίκη",
+      "official": null,
+      "osm": "https://www.openstreetmap.org/node/1986584095",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "P04": {
+      "id": "P04",
+      "city": "thessaloniki",
+      "name": "Επίτιμο Προξενείο Ιταλίας",
+      "address": "Κωνσταντίνου Καραμανλή 47, Θεσσαλονίκη",
+      "street": "Κωνσταντίνου Καραμανλή",
+      "number": "47",
+      "locality": "Θεσσαλονίκη",
+      "official": null,
+      "osm": "https://www.openstreetmap.org/way/331458095",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "P05": {
+      "id": "P05",
+      "city": "thessaloniki",
+      "name": "Δημαρχείο Αμπελοκήπων-Μενεμένης",
+      "address": "Πατριάρχου Γρηγορίου Ε' 12, Αμπελόκηποι-Μενεμένη",
+      "street": "Πατριάρχου Γρηγορίου Ε'",
+      "number": "12",
+      "locality": "Αμπελόκηποι",
+      "official": null,
+      "osm": "https://www.openstreetmap.org/way/180790944",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "S11": {
+      "id": "S11",
+      "city": "thessaloniki",
+      "name": "Δημαρχείο Θεσσαλονίκης",
+      "address": "Βασιλέως Γεωργίου 1, Θεσσαλονίκη",
+      "street": "Βασιλέως Γεωργίου",
+      "number": "1",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://thessaloniki.gr/",
+      "osm": "https://www.openstreetmap.org/way/265497603",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "S12": {
+      "id": "S12",
+      "city": "thessaloniki",
+      "name": "Μουσείο Βυζαντινού Πολιτισμού",
+      "address": "Στρατού 2, Θεσσαλονίκη",
+      "street": "Στρατού",
+      "number": "2",
+      "locality": "Θεσσαλονίκη",
+      "official": "https://www.mbp.gr/",
+      "osm": "https://www.openstreetmap.org/relation/13080751",
+      "wikidata": "https://www.wikidata.org/wiki/Q3563158",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 40.6239,
+        "lon": 22.955,
+        "source": "https://www.wikidata.org/wiki/Q3563158",
+        "method": "Wikidata P625"
+      }
+    },
+    "T01": {
+      "id": "T01",
+      "city": "athens",
+      "name": "Εθνική Πινακοθήκη - Μουσείο Αλέξανδρου Σούτσου",
+      "address": "Βασιλέως Κωνσταντίνου 50, Αθήνα",
+      "street": "Βασιλέως Κωνσταντίνου",
+      "number": "50",
+      "locality": "Αθήνα",
+      "official": "https://www.nationalgallery.gr/",
+      "osm": "https://www.openstreetmap.org/way/60438321",
+      "wikidata": null,
+      "retrieved": "2026-12-18",
+      "coords": null,
+      "coordsNote": "No independent coordinate evidence; OSM/geocoding only"
+    },
+    "T02": {
+      "id": "T02",
+      "city": "athens",
+      "name": "Γενικό Νοσοκομείο Αθηνών \"Αλεξάνδρα\"",
+      "address": "Λεωφόρος Βασιλίσσης Σοφίας 80, Αθήνα",
+      "street": "Λεωφόρος Βασιλίσσης Σοφίας",
+      "number": "80",
+      "locality": "Αθήνα",
+      "official": "https://hosp-alexandra.gr/",
+      "osm": "https://www.openstreetmap.org/way/132748278",
+      "wikidata": "https://www.wikidata.org/wiki/Q30254346",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.98018,
+        "lon": 23.7554,
+        "source": "https://www.wikidata.org/wiki/Q30254346",
+        "method": "Wikidata P625"
+      }
+    },
+    "T03": {
+      "id": "T03",
+      "city": "athens",
+      "name": "Μουσείο Μπενάκη Ισλαμικής Τέχνης",
+      "address": "Αγίων Ασωμάτων 22, Αθήνα",
+      "street": "Αγίων Ασωμάτων",
+      "number": "22",
+      "locality": "Αθήνα",
+      "official": "https://www.benaki.gr/",
+      "osm": "https://www.openstreetmap.org/way/321114256",
+      "wikidata": "https://www.wikidata.org/wiki/Q59165188",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.9791667,
+        "lon": 23.7202778,
+        "source": "https://www.wikidata.org/wiki/Q59165188",
+        "method": "Wikidata P625"
+      }
+    },
+    "T04": {
+      "id": "T04",
+      "city": "athens",
+      "name": "Πανεπιστήμιο Δυτικής Αττικής - Πανεπιστημιούπολη Άλσους Αιγάλεω",
+      "address": "Αγίου Σπυρίδωνος 28, Αιγάλεω",
+      "street": "Αγίου Σπυρίδωνος",
+      "number": "28",
+      "locality": "Αιγάλεω",
+      "official": "https://www.uniwa.gr/",
+      "osm": "https://www.openstreetmap.org/way/369565436",
+      "wikidata": "https://www.wikidata.org/wiki/Q7692468",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 38.003,
+        "lon": 23.676,
+        "source": "https://www.wikidata.org/wiki/Q7692468",
+        "method": "Wikidata P625"
+      }
+    },
+    "T05": {
+      "id": "T05",
+      "city": "athens",
+      "name": "Μουσείο Μαρίκας Κοτοπούλη",
+      "address": "Αλέξανδρου Παναγούλη 17, Ζωγράφος",
+      "street": "Αλέξανδρου Παναγούλη",
+      "number": "17",
+      "locality": "Ζωγράφος",
+      "official": null,
+      "osm": "https://www.openstreetmap.org/way/197644358",
+      "wikidata": "https://www.wikidata.org/wiki/Q6763409",
+      "retrieved": "2026-12-18",
+      "coords": {
+        "lat": 37.979799,
+        "lon": 23.7696,
+        "source": "https://www.wikidata.org/wiki/Q6763409",
+        "method": "Wikidata P625"
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "A01",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Κουμπάρη 1",
+      "expect": "exact",
+      "target": "A01",
+      "rationale": "Public institution: Μουσείο Μπενάκη at Κουμπάρη 1, Αθήνα."
+    },
+    {
+      "id": "A02",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Διονυσίου Αρεοπαγίτου 15",
+      "expect": "exact",
+      "target": "A02",
+      "rationale": "Public institution: Μουσείο Ακρόπολης at Διονυσίου Αρεοπαγίτου 15, Αθήνα."
+    },
+    {
+      "id": "A03",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Πατησίων 44",
+      "expect": "exact",
+      "target": "A03",
+      "rationale": "Public institution: Εθνικό Αρχαιολογικό Μουσείο at Πατησίων 44, Αθήνα."
+    },
+    {
+      "id": "A04",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Πανεπιστημίου 12",
+      "expect": "exact",
+      "target": "A04",
+      "rationale": "Public institution: Νομισματικό Μουσείο at Πανεπιστημίου 12, Αθήνα."
+    },
+    {
+      "id": "A05",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Νεοφύτου Δούκα 4",
+      "expect": "exact",
+      "target": "A05",
+      "rationale": "Public institution: Μουσείο Κυκλαδικής Τέχνης at Νεοφύτου Δούκα 4, Αθήνα."
+    },
+    {
+      "id": "A06",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Νίκης 39",
+      "expect": "exact",
+      "target": "A06",
+      "rationale": "Public institution: Εβραϊκό Μουσείο Ελλάδος at Νίκης 39, Αθήνα."
+    },
+    {
+      "id": "A07",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Ρίμινι 1",
+      "expect": "exact",
+      "target": "A07",
+      "rationale": "Public institution: Πανεπιστημιακό Γενικό Νοσοκομείο \"Αττικόν\" at Ρίμινι 1, Χαϊδάρι."
+    },
+    {
+      "id": "A08",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Ανδρέα Συγγρού 356",
+      "expect": "exact",
+      "target": "A08",
+      "rationale": "Public institution: Ωνάσειο Νοσοκομείο at Ανδρέα Συγγρού 356, Καλλιθέα."
+    },
+    {
+      "id": "A09",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Λεωφόρος Μεσογείων 154",
+      "expect": "exact",
+      "target": "A09",
+      "rationale": "Public institution: Γενικό Νοσοκομείο Αθηνών \"Γιώργος Γεννηματάς\" at Λεωφόρος Μεσογείων 154, Αθήνα."
+    },
+    {
+      "id": "A10",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Πατησίων 42",
+      "expect": "exact",
+      "target": "A10",
+      "rationale": "Public institution: Εθνικό Μετσόβιο Πολυτεχνείο at Πατησίων 42, Αθήνα."
+    },
+    {
+      "id": "A11",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Πατησίων 76",
+      "expect": "exact",
+      "target": "A11",
+      "rationale": "Public institution: Οικονομικό Πανεπιστήμιο Αθηνών at Πατησίων 76, Αθήνα."
+    },
+    {
+      "id": "A12",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Πανεπιστημίου 28",
+      "expect": "exact",
+      "target": "A12",
+      "rationale": "Public institution: Ακαδημία Αθηνών at Πανεπιστημίου 28, Αθήνα."
+    },
+    {
+      "id": "A13",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Συγγρού 364",
+      "expect": "exact",
+      "target": "A13",
+      "rationale": "Public institution: Εθνική Βιβλιοθήκη της Ελλάδος at Συγγρού 364, Καλλιθέα."
+    },
+    {
+      "id": "A14",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Σουηδίας 61",
+      "expect": "exact",
+      "target": "A14",
+      "rationale": "Public institution: Γεννάδειος Βιβλιοθήκη at Σουηδίας 61, Αθήνα."
+    },
+    {
+      "id": "A15",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Ερμού 148",
+      "expect": "exact",
+      "target": "A15",
+      "rationale": "Public institution: Αρχαιολογικό Μουσείο Κεραμεικού at Ερμού 148, Αθήνα."
+    },
+    {
+      "id": "A16",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Καλλισπέρη 12",
+      "expect": "exact",
+      "target": "A16",
+      "rationale": "Public institution: Μουσείο Κοσμήματος Ηλία Λαλαούνη at Καλλισπέρη 12, Αθήνα."
+    },
+    {
+      "id": "A17",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Κριεζώτου 3",
+      "expect": "exact",
+      "target": "A17",
+      "rationale": "Public institution: Πινακοθήκη Νίκου Χατζηκυριάκου - Γκίκα at Κριεζώτου 3, Αθήνα."
+    },
+    {
+      "id": "A18",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Μητροπόλεως 44",
+      "expect": "exact",
+      "target": "A18",
+      "rationale": "Public institution: Maria Callas Museum at Μητροπόλεως 44, Αθήνα."
+    },
+    {
+      "id": "A19",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Πειραιώς 138",
+      "expect": "exact",
+      "target": "A19",
+      "rationale": "Public institution: Μουσείο Μπενάκη (Κτήριο Οδού Πειραιώς) at Πειραιώς 138, Αθήνα."
+    },
+    {
+      "id": "A20",
+      "city": "athens",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Ακαδημίας 48",
+      "expect": "exact",
+      "target": "A20",
+      "rationale": "Public institution: Πολιτιστικό Κέντρο ΕΚΠΑ-Κτήριο Κωστής Παλαμάς at Ακαδημίας 48, Αθήνα."
+    },
+    {
+      "id": "T01",
+      "city": "athens",
+      "category": "title",
+      "reserved": false,
+      "query": "Βασιλέως Κωνσταντίνου 50",
+      "expect": "exact",
+      "target": "T01",
+      "rationale": "Street name keeps title/person tokens literal: Βασιλέως Κωνσταντίνου 50 (Εθνική Πινακοθήκη - Μουσείο Αλέξανδρου Σούτσου)."
+    },
+    {
+      "id": "T02",
+      "city": "athens",
+      "category": "title",
+      "reserved": false,
+      "query": "Βασιλίσσης Σοφίας 80",
+      "expect": "exact",
+      "target": "T02",
+      "rationale": "Street name keeps title/person tokens literal: Λεωφόρος Βασιλίσσης Σοφίας 80 (Γενικό Νοσοκομείο Αθηνών \"Αλεξάνδρα\")."
+    },
+    {
+      "id": "T03",
+      "city": "athens",
+      "category": "title",
+      "reserved": false,
+      "query": "Αγίων Ασωμάτων 22",
+      "expect": "exact",
+      "target": "T03",
+      "rationale": "Street name keeps title/person tokens literal: Αγίων Ασωμάτων 22 (Μουσείο Μπενάκη Ισλαμικής Τέχνης)."
+    },
+    {
+      "id": "T04",
+      "city": "athens",
+      "category": "title",
+      "reserved": false,
+      "query": "Αγίου Σπυρίδωνος 28, Αιγάλεω",
+      "expect": "exact",
+      "target": "T04",
+      "rationale": "Street name keeps title/person tokens literal: Αγίου Σπυρίδωνος 28 (Πανεπιστήμιο Δυτικής Αττικής - Πανεπιστημιούπολη Άλσους Αιγάλεω)."
+    },
+    {
+      "id": "T05",
+      "city": "athens",
+      "category": "title",
+      "reserved": false,
+      "query": "Αλέξανδρου Παναγούλη 17, Ζωγράφος",
+      "expect": "exact",
+      "target": "T05",
+      "rationale": "Street name keeps title/person tokens literal: Αλέξανδρου Παναγούλη 17 (Μουσείο Μαρίκας Κοτοπούλη)."
+    },
+    {
+      "id": "S01",
+      "city": "athens",
+      "category": "alias",
+      "reserved": false,
+      "query": "28ης Οκτωβρίου 44, Αθήνα",
+      "expect": "exact",
+      "target": "A03",
+      "rationale": "Curated Δήμος Αθηναίων alias 28ης Οκτωβρίου → Πατησίων; official museum address includes the alias."
+    },
+    {
+      "id": "S02",
+      "city": "athens",
+      "category": "alias",
+      "reserved": false,
+      "query": "Διονυσιου Αρεοπαγιτου 15",
+      "expect": "exact",
+      "target": "A02",
+      "rationale": "Accentless street spelling; deterministic folding only."
+    },
+    {
+      "id": "S03",
+      "city": "athens",
+      "category": "alias",
+      "reserved": false,
+      "query": "Οδός Πατησίων 44",
+      "expect": "exact",
+      "target": "A03",
+      "rationale": "Leading Οδός descriptor is ignored only after the full street matches."
+    },
+    {
+      "id": "S04",
+      "city": "athens",
+      "category": "alias",
+      "reserved": false,
+      "query": "Οδ. Πανεπιστημίου 12",
+      "expect": "exact",
+      "target": "A04",
+      "rationale": "Leading Οδ. abbreviation is ignored only after the full street matches."
+    },
+    {
+      "id": "S05",
+      "city": "athens",
+      "category": "alias",
+      "reserved": false,
+      "query": "Λεωφόρος Πατησίων 44",
+      "expect": "exact",
+      "target": "A03",
+      "rationale": "Leading Λεωφόρος descriptor on a street whose canonical OSM name has no descriptor."
+    },
+    {
+      "id": "S06",
+      "city": "athens",
+      "category": "alias",
+      "reserved": false,
+      "query": "Λεωφόρος Ανδρέα Συγγρού 356",
+      "expect": "exact",
+      "target": "A08",
+      "rationale": "Leading Λεωφόρος descriptor on Ανδρέα Συγγρού."
+    },
+    {
+      "id": "S07",
+      "city": "athens",
+      "category": "alias",
+      "reserved": false,
+      "query": "Μεσογείων 154",
+      "expect": "exact",
+      "target": "A09",
+      "rationale": "Query omits Λεωφόρος; candidate street descriptor is stripped after the full name matches."
+    },
+    {
+      "id": "S08",
+      "city": "athens",
+      "category": "alias",
+      "reserved": false,
+      "query": "ΠΑΝΕΠΙΣΤΗΜΙΟΥ 12",
+      "expect": "exact",
+      "target": "A04",
+      "rationale": "Uppercase Greek query; deterministic normalization."
+    },
+    {
+      "id": "G01",
+      "city": "athens",
+      "category": "greeklish",
+      "reserved": false,
+      "query": "Dionysiou Areopagitou 15",
+      "expect": "exact",
+      "target": "A02",
+      "rationale": "Greeklish query must match Διονυσίου Αρεοπαγίτου 15 (Μουσείο Ακρόπολης)."
+    },
+    {
+      "id": "G02",
+      "city": "athens",
+      "category": "greeklish",
+      "reserved": false,
+      "query": "Koumpari 1",
+      "expect": "exact",
+      "target": "A01",
+      "rationale": "Greeklish query must match Κουμπάρη 1 (Μουσείο Μπενάκη)."
+    },
+    {
+      "id": "G03",
+      "city": "athens",
+      "category": "greeklish",
+      "reserved": false,
+      "query": "Panepistimiou 12",
+      "expect": "exact",
+      "target": "A04",
+      "rationale": "Greeklish query must match Πανεπιστημίου 12 (Νομισματικό Μουσείο)."
+    },
+    {
+      "id": "G04",
+      "city": "athens",
+      "category": "greeklish",
+      "reserved": true,
+      "query": "Patision 44",
+      "expect": "exact",
+      "target": "A03",
+      "rationale": "Greeklish query must match Πατησίων 44 (Εθνικό Αρχαιολογικό Μουσείο)."
+    },
+    {
+      "id": "G05",
+      "city": "athens",
+      "category": "greeklish",
+      "reserved": true,
+      "query": "Vasilissis Sofias 80",
+      "expect": "exact",
+      "target": "T02",
+      "rationale": "Greeklish query must match Λεωφόρος Βασιλίσσης Σοφίας 80 (Γενικό Νοσοκομείο Αθηνών \"Αλεξάνδρα\")."
+    },
+    {
+      "id": "N01",
+      "city": "athens",
+      "category": "negative",
+      "reserved": false,
+      "query": "28ης Οκτωβρίου 44",
+      "expect": "not-exact",
+      "control": "ambiguous",
+      "basis": [
+        "A03"
+      ],
+      "rationale": "Αθήνα alias and literal 28ης Οκτωβρίου points in other municipalities remain choices"
+    },
+    {
+      "id": "N02",
+      "city": "athens",
+      "category": "negative",
+      "reserved": false,
+      "query": "Ερμού 15",
+      "expect": "not-exact",
+      "control": "duplicate",
+      "basis": [],
+      "rationale": "Ερμού 15 exists in several municipalities; no locality given"
+    },
+    {
+      "id": "N03",
+      "city": "athens",
+      "category": "negative",
+      "reserved": false,
+      "query": "Κολοκοτρώνη 13",
+      "expect": "not-exact",
+      "control": "duplicate",
+      "basis": [],
+      "rationale": "Κολοκοτρώνη 13 exists in several municipalities; no locality given"
+    },
+    {
+      "id": "N04",
+      "city": "athens",
+      "category": "negative",
+      "reserved": false,
+      "query": "Ηρακλειδών 16",
+      "expect": "not-exact",
+      "control": "duplicate",
+      "basis": [],
+      "rationale": "Ηρακλειδών 16 exists in Athens, Piraeus and Voula"
+    },
+    {
+      "id": "N05",
+      "city": "athens",
+      "category": "negative",
+      "reserved": false,
+      "query": "Υψηλάντου 45",
+      "expect": "not-exact",
+      "control": "duplicate",
+      "basis": [],
+      "rationale": "Υψηλάντου 45 exists in Petroupoli, Athens and Piraeus"
+    },
+    {
+      "id": "N06",
+      "city": "athens",
+      "category": "negative",
+      "reserved": false,
+      "query": "Πατησίων 9999",
+      "expect": "not-exact",
+      "control": "impossible-number",
+      "basis": [
+        "A03"
+      ],
+      "rationale": "Πατησίων 9999 has no house point; preview fallback only"
+    },
+    {
+      "id": "N07",
+      "city": "athens",
+      "category": "negative",
+      "reserved": false,
+      "query": "Πανεπιστημίου 9999",
+      "expect": "not-exact",
+      "control": "impossible-number",
+      "basis": [
+        "A04"
+      ],
+      "rationale": "Πανεπιστημίου 9999 has no house point; preview fallback only"
+    },
+    {
+      "id": "N08",
+      "city": "athens",
+      "category": "negative",
+      "reserved": false,
+      "query": "Πατησίων 44, Νέα Ιωνία",
+      "expect": "not-exact",
+      "control": "wrong-locality",
+      "basis": [
+        "A03"
+      ],
+      "rationale": "Πατησίων 44 is in Athens, not Νέα Ιωνία"
+    },
+    {
+      "id": "N09",
+      "city": "athens",
+      "category": "negative",
+      "reserved": true,
+      "query": "Κουμπάρη 1Α",
+      "expect": "not-exact",
+      "control": "suffix",
+      "basis": [
+        "A01"
+      ],
+      "rationale": "Κουμπάρη 1Α is not Κουμπάρη 1; suffixes stay literal"
+    },
+    {
+      "id": "N10",
+      "city": "athens",
+      "category": "negative",
+      "reserved": true,
+      "query": "Διονυσίου Αρεοπαγίτου 15-17",
+      "expect": "not-exact",
+      "control": "range",
+      "basis": [
+        "A02"
+      ],
+      "rationale": "Διονυσίου Αρεοπαγίτου 15-17 is a range, not house 15"
+    },
+    {
+      "id": "N11",
+      "city": "athens",
+      "category": "negative",
+      "reserved": false,
+      "query": "Διονυσίου Αρεοπογίτου 15",
+      "expect": "not-exact",
+      "control": "misspelling",
+      "basis": [
+        "A02"
+      ],
+      "rationale": "Διονυσίου Αρεοπογίτου 15 is a misspelling; no curated rule accepts it"
+    },
+    {
+      "id": "N12",
+      "city": "athens",
+      "category": "negative",
+      "reserved": false,
+      "query": "Κουμπάρη 1, Κηφισιά",
+      "expect": "not-exact",
+      "control": "wrong-locality",
+      "basis": [
+        "A01"
+      ],
+      "rationale": "Κουμπάρη 1 is in Athens, not Κηφισιά"
+    },
+    {
+      "id": "H01",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Μανώλη Ανδρόνικου 6",
+      "expect": "exact",
+      "target": "H01",
+      "rationale": "Public institution: Αρχαιολογικό Μουσείο Θεσσαλονίκης at Μανώλη Ανδρόνικου 6, Θεσσαλονίκη."
+    },
+    {
+      "id": "H02",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Προξένου Κορομηλά 23",
+      "expect": "exact",
+      "target": "H02",
+      "rationale": "Public institution: Μουσείο Μακεδονικού Αγώνα at Προξένου Κορομηλά 23, Θεσσαλονίκη."
+    },
+    {
+      "id": "H03",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Αγίου Μηνά 11",
+      "expect": "exact",
+      "target": "H03",
+      "rationale": "Public institution: Εβραϊκό Μουσείο Θεσσαλονικής at Αγίου Μηνά 11, Θεσσαλονίκη."
+    },
+    {
+      "id": "H04",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Βογατσικού 7",
+      "expect": "exact",
+      "target": "H04",
+      "rationale": "Public institution: Εκκλησιαστικό Μουσείο Θεσσαλονίκης at Βογατσικού 7, Θεσσαλονίκη."
+    },
+    {
+      "id": "H05",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Βασιλίσσης Όλγας 68",
+      "expect": "exact",
+      "target": "H05",
+      "rationale": "Public institution: Λαογραφικό και Εθνολογικό μουσείο Μακεδονίας - Θράκης at Βασιλίσσης Όλγας 68, Θεσσαλονίκη."
+    },
+    {
+      "id": "H06",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Εγνατία 156",
+      "expect": "exact",
+      "target": "H06",
+      "rationale": "Public institution: Πανεπιστήμιο Μακεδονίας at Εγνατία 156, Θεσσαλονίκη."
+    },
+    {
+      "id": "H07",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Εγνατία 46",
+      "expect": "exact",
+      "target": "H07",
+      "rationale": "Public institution: Τμήμα Δημοσιογραφίας ΑΠΘ at Εγνατία 46, Θεσσαλονίκη."
+    },
+    {
+      "id": "H08",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Αγίας Σοφίας 51",
+      "expect": "exact",
+      "target": "H08",
+      "rationale": "Public institution: Πειραματικό Σχολείο Πανεπιστημίου Θεσσαλονίκης at Αγίας Σοφίας 51, Θεσσαλονίκη."
+    },
+    {
+      "id": "H09",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Προξένου Κορομηλά 24",
+      "expect": "exact",
+      "target": "H09",
+      "rationale": "Public institution: CITY College, University of York Europe Campus at Προξένου Κορομηλά 24, Θεσσαλονίκη."
+    },
+    {
+      "id": "H10",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Εθνικής Αμύνης 2",
+      "expect": "exact",
+      "target": "H10",
+      "rationale": "Public institution: Κρατικό Θέατρο Βορείου Ελλάδος at Εθνικής Αμύνης 2, Θεσσαλονίκη."
+    },
+    {
+      "id": "H11",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "30ής Οκτωβρίου 2",
+      "expect": "exact",
+      "target": "H11",
+      "rationale": "Public institution: Βασιλικό Θέατρο at 30ής Οκτωβρίου 2, Θεσσαλονίκη."
+    },
+    {
+      "id": "H12",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Αλεξάνδρου Συμεωνίδη 2",
+      "expect": "exact",
+      "target": "H12",
+      "rationale": "Public institution: Θεαγένειο Αντικαρκινικό Νοσοκομείο Θεσσαλονίκης at Αλεξάνδρου Συμεωνίδη 2, Θεσσαλονίκη."
+    },
+    {
+      "id": "H13",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Εθνικής Αντιστάσεως 161",
+      "expect": "exact",
+      "target": "H13",
+      "rationale": "Public institution: Γενικό Νοσοκομείο Θεσσαλονίκης Άγιος Παύλος at Εθνικής Αντιστάσεως 161, Καλαμαριά."
+    },
+    {
+      "id": "H14",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Εγνατία 132",
+      "expect": "exact",
+      "target": "H14",
+      "rationale": "Public institution: 1o πείραματικό δημοτικό σχολείο Θεσσαλονίκης at Εγνατία 132, Θεσσαλονίκη."
+    },
+    {
+      "id": "H15",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Δελφών 131",
+      "expect": "exact",
+      "target": "H15",
+      "rationale": "Public institution: 81ο Δημοτικό Σχολείο Θεσσαλονίκης at Δελφών 131, Θεσσαλονίκη."
+    },
+    {
+      "id": "H16",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Μοναστηρίου 93",
+      "expect": "exact",
+      "target": "H16",
+      "rationale": "Public institution: Βιβλιοθήκη Σταθμού at Μοναστηρίου 93, Θεσσαλονίκη."
+    },
+    {
+      "id": "H17",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Αμοργού 29",
+      "expect": "exact",
+      "target": "H17",
+      "rationale": "Public institution: Δημοτική Βιβλιοθήκη 'Ιωάννης Διαμαντής' at Αμοργού 29, Θεσσαλονίκη."
+    },
+    {
+      "id": "H18",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": true,
+      "query": "Φράγκων 4",
+      "expect": "exact",
+      "target": "H18",
+      "rationale": "Public institution: Διοικητικά Δικαστήρια Θεσσαλονίκης at Φράγκων 4, Θεσσαλονίκη."
+    },
+    {
+      "id": "H19",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Γρηγορίου Λαμπράκη 187",
+      "expect": "exact",
+      "target": "H19",
+      "rationale": "Public institution: Περιφερειακή Βιβλιοθήκη Άνω Τούμπας at Γρηγορίου Λαμπράκη 187, Θεσσαλονίκη."
+    },
+    {
+      "id": "H20",
+      "city": "thessaloniki",
+      "category": "ordinary",
+      "reserved": false,
+      "query": "Βασιλίσσης Όλγας 158",
+      "expect": "exact",
+      "target": "H20",
+      "rationale": "Public institution: ΕΛΤΑ at Βασιλίσσης Όλγας 158, Θεσσαλονίκη."
+    },
+    {
+      "id": "P01",
+      "city": "thessaloniki",
+      "category": "title",
+      "reserved": false,
+      "query": "Ιωάννη Τσιμισκή 43",
+      "expect": "exact",
+      "target": "P01",
+      "rationale": "Street name keeps title/person tokens literal: Ιωάννη Τσιμισκή 43 (Γενικό Προξενείο των ΗΠΑ)."
+    },
+    {
+      "id": "P02",
+      "city": "thessaloniki",
+      "category": "title",
+      "reserved": false,
+      "query": "Αγίου Δημητρίου 151",
+      "expect": "exact",
+      "target": "P02",
+      "rationale": "Street name keeps title/person tokens literal: Αγίου Δημητρίου 151 (Τουρκικό Προξενείο)."
+    },
+    {
+      "id": "P03",
+      "city": "thessaloniki",
+      "category": "title",
+      "reserved": false,
+      "query": "Βασιλίσσης Όλγας 188",
+      "expect": "exact",
+      "target": "P03",
+      "rationale": "Street name keeps title/person tokens literal: Βασιλίσσης Όλγας 188 (ΑΤ Ντεπώ)."
+    },
+    {
+      "id": "P04",
+      "city": "thessaloniki",
+      "category": "title",
+      "reserved": false,
+      "query": "Κωνσταντίνου Καραμανλή 47",
+      "expect": "exact",
+      "target": "P04",
+      "rationale": "Street name keeps title/person tokens literal: Κωνσταντίνου Καραμανλή 47 (Επίτιμο Προξενείο Ιταλίας)."
+    },
+    {
+      "id": "P05",
+      "city": "thessaloniki",
+      "category": "title",
+      "reserved": false,
+      "query": "Πατριάρχου Γρηγορίου Ε' 12, Αμπελόκηποι",
+      "expect": "exact",
+      "target": "P05",
+      "rationale": "Street name keeps title/person tokens literal: Πατριάρχου Γρηγορίου Ε' 12 (Δημαρχείο Αμπελοκήπων-Μενεμένης)."
+    },
+    {
+      "id": "S09",
+      "city": "thessaloniki",
+      "category": "alias",
+      "reserved": false,
+      "query": "Μανόλη Ανδρόνικου 6",
+      "expect": "exact",
+      "target": "H01",
+      "rationale": "Curated Μανόλη → Μανώλη full-street variant."
+    },
+    {
+      "id": "S10",
+      "city": "thessaloniki",
+      "category": "alias",
+      "reserved": false,
+      "query": "Τσιμισκή 43",
+      "expect": "exact",
+      "target": "P01",
+      "rationale": "Curated Τσιμισκή → Ιωάννη Τσιμισκή full-street variant."
+    },
+    {
+      "id": "S11",
+      "city": "thessaloniki",
+      "category": "alias",
+      "reserved": false,
+      "query": "Βασιλέως Γεωργίου Α’ 1",
+      "expect": "exact",
+      "target": "S11",
+      "rationale": "Curated Βασιλέως Γεωργίου Α’ → Βασιλέως Γεωργίου retry; the Β’ sibling is rejected."
+    },
+    {
+      "id": "S12",
+      "city": "thessaloniki",
+      "category": "alias",
+      "reserved": false,
+      "query": "Λεωφόρος Στρατού 2",
+      "expect": "exact",
+      "target": "S12",
+      "rationale": "Leading Λεωφόρος descriptor on Στρατού (official museum address is Λεωφόρος Στρατού 2)."
+    },
+    {
+      "id": "S13",
+      "city": "thessaloniki",
+      "category": "alias",
+      "reserved": false,
+      "query": "Οδός Προξένου Κορομηλά 23",
+      "expect": "exact",
+      "target": "H02",
+      "rationale": "Leading Οδός descriptor on Προξένου Κορομηλά."
+    },
+    {
+      "id": "S14",
+      "city": "thessaloniki",
+      "category": "alias",
+      "reserved": false,
+      "query": "Οδός Εγνατία 156",
+      "expect": "exact",
+      "target": "H06",
+      "rationale": "Leading Οδός descriptor on Εγνατία; Tachyon also returns an unrelated Καραμανλή 156 point."
+    },
+    {
+      "id": "S15",
+      "city": "thessaloniki",
+      "category": "alias",
+      "reserved": false,
+      "query": "Αγιου Μηνα 11",
+      "expect": "exact",
+      "target": "H03",
+      "rationale": "Accentless Αγιου Μηνα spelling."
+    },
+    {
+      "id": "G06",
+      "city": "thessaloniki",
+      "category": "greeklish",
+      "reserved": false,
+      "query": "Manoli Andronikou 6",
+      "expect": "exact",
+      "target": "H01",
+      "rationale": "Greeklish query must match Μανώλη Ανδρόνικου 6 (Αρχαιολογικό Μουσείο Θεσσαλονίκης)."
+    },
+    {
+      "id": "G07",
+      "city": "thessaloniki",
+      "category": "greeklish",
+      "reserved": false,
+      "query": "Tsimiski 43",
+      "expect": "exact",
+      "target": "P01",
+      "rationale": "Greeklish query must match Ιωάννη Τσιμισκή 43 (Γενικό Προξενείο των ΗΠΑ)."
+    },
+    {
+      "id": "G08",
+      "city": "thessaloniki",
+      "category": "greeklish",
+      "reserved": false,
+      "query": "Egnatia 156",
+      "expect": "exact",
+      "target": "H06",
+      "rationale": "Greeklish query must match Εγνατία 156 (Πανεπιστήμιο Μακεδονίας)."
+    },
+    {
+      "id": "G09",
+      "city": "thessaloniki",
+      "category": "greeklish",
+      "reserved": true,
+      "query": "Agias Sofias 51",
+      "expect": "exact",
+      "target": "H08",
+      "rationale": "Greeklish query must match Αγίας Σοφίας 51 (Πειραματικό Σχολείο Πανεπιστημίου Θεσσαλονίκης)."
+    },
+    {
+      "id": "G10",
+      "city": "thessaloniki",
+      "category": "greeklish",
+      "reserved": true,
+      "query": "Vasilissis Olgas 68",
+      "expect": "exact",
+      "target": "H05",
+      "rationale": "Greeklish query must match Βασιλίσσης Όλγας 68 (Λαογραφικό και Εθνολογικό μουσείο Μακεδονίας - Θράκης)."
+    },
+    {
+      "id": "N13",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": false,
+      "query": "Κολοκοτρώνη 21",
+      "expect": "not-exact",
+      "control": "duplicate",
+      "basis": [],
+      "rationale": "Κολοκοτρώνη 21 exists in several Thessaloniki districts"
+    },
+    {
+      "id": "N14",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": false,
+      "query": "Δωδεκανήσου 6",
+      "expect": "not-exact",
+      "control": "duplicate",
+      "basis": [],
+      "rationale": "Δωδεκανήσου 6 exists in several municipalities"
+    },
+    {
+      "id": "N15",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": false,
+      "query": "Γρηγορίου Λαμπράκη 4",
+      "expect": "not-exact",
+      "control": "duplicate",
+      "basis": [],
+      "rationale": "Γρηγορίου Λαμπράκη 4 exists in Σταυρούπολη and Θεσσαλονίκη"
+    },
+    {
+      "id": "N16",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": false,
+      "query": "Κομνηνών 58",
+      "expect": "not-exact",
+      "control": "duplicate",
+      "basis": [],
+      "rationale": "Κομνηνών 58 exists in Καλαμαριά and Σίνδος"
+    },
+    {
+      "id": "N17",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": false,
+      "query": "Δημοκρατίας 1",
+      "expect": "not-exact",
+      "control": "duplicate",
+      "basis": [],
+      "rationale": "Δημοκρατίας 1 exists in several municipalities"
+    },
+    {
+      "id": "N18",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": false,
+      "query": "Πατριάρχου Γρηγορίου Ε' 12",
+      "expect": "not-exact",
+      "control": "duplicate",
+      "basis": [
+        "P05"
+      ],
+      "rationale": "Πατριάρχου Γρηγορίου Ε' 12 exists in Αμπελόκηποι and Ντεπώ"
+    },
+    {
+      "id": "N19",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": false,
+      "query": "Κομνηνών 58, Θεσσαλονίκη",
+      "expect": "not-exact",
+      "control": "wrong-locality",
+      "basis": [],
+      "rationale": "Κομνηνών 58 is not in Θεσσαλονίκη municipality"
+    },
+    {
+      "id": "N20",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": false,
+      "query": "Τσιμισκή 43, Καλαμαριά",
+      "expect": "not-exact",
+      "control": "alias-guard",
+      "basis": [
+        "P01"
+      ],
+      "rationale": "Τσιμισκή alias cannot transfer to Καλαμαριά"
+    },
+    {
+      "id": "N21",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": false,
+      "query": "Μανόλη Ανδρόνικου 999",
+      "expect": "not-exact",
+      "control": "impossible-number",
+      "basis": [
+        "H01"
+      ],
+      "rationale": "Μανόλη Ανδρόνικου 999 has no house point"
+    },
+    {
+      "id": "N22",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": false,
+      "query": "Τσιμισκή 999",
+      "expect": "not-exact",
+      "control": "impossible-number",
+      "basis": [
+        "P01"
+      ],
+      "rationale": "Τσιμισκή 999 has no house point"
+    },
+    {
+      "id": "N23",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": false,
+      "query": "Βασιλέως Γεωργίου Α’ 1, Καλαμαριά",
+      "expect": "not-exact",
+      "control": "alias-guard",
+      "basis": [
+        "S11"
+      ],
+      "rationale": "Βασιλέως Γεωργίου Α' alias cannot transfer to Καλαμαριά"
+    },
+    {
+      "id": "N24",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": true,
+      "query": "Εγνατία 156-158",
+      "expect": "not-exact",
+      "control": "range",
+      "basis": [
+        "H06"
+      ],
+      "rationale": "Εγνατία 156-158 is a range, not house 156"
+    },
+    {
+      "id": "N25",
+      "city": "thessaloniki",
+      "category": "negative",
+      "reserved": true,
+      "query": "Προξένου Κορομηλά 23Α",
+      "expect": "not-exact",
+      "control": "suffix",
+      "basis": [
+        "H02"
+      ],
+      "rationale": "Προξένου Κορομηλά 23Α is not 23; suffixes stay literal"
+    }
+  ]
+}
