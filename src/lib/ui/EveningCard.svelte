@@ -223,6 +223,12 @@
     return planSteps(o.adjusted, o.plan);
   }
 
+  function stationLabel(st: Extract<PlanStep, { kind: "station" }>): string {
+    if (st.entry) return `Στην αποβάθρα · σταθμός ${st.station}`;
+    if (st.exit) return `Έξοδος από τον σταθμό ${st.station}`;
+    return st.line ? `Αλλαγή στη ${st.line} · ${st.station}` : `Αλλαγή · ${st.station}`;
+  }
+
   function selectOption(o: EveningOption) {
     const latest = options.find(x => x.key === o.key);
     if (!latest || !latest.canCatch(nowS)) return;
@@ -369,6 +375,14 @@
                     <span class="st-body">
                       <span>Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</span>
                       <small>{st.toName ? `ως ${st.toName}` : "ως το σπίτι"}</small>
+                    </span>
+                  </li>
+                {:else if st.kind === "station"}
+                  <li class="st station">
+                    <span class="st-badge"><Icon name="stairs" size={14} /></span>
+                    <span class="st-body">
+                      <span>{stationLabel(st)}</span>
+                      <small>{st.min}′</small>
                     </span>
                   </li>
                 {:else}

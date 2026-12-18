@@ -146,6 +146,34 @@ test("evening leave reminder fires a notification at leave time", async ({ page,
   expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
 });
 
+test("evening card shows metro station steps", async ({ page, net }) => {
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  type LoosePlan = {
+    lines: Record<string, Record<string, unknown>>;
+    itineraries: { depart_at: number; arrive_at: number; legs: { depart_at: number; arrive_at: number; mode: string; line?: string }[] }[];
+  };
+  const plan = eveningPlan(now, [{ start: 480, run: "first", line: "stasy:M2", change: false }]) as unknown as LoosePlan;
+  plan.lines["stasy:M2"] = { id: "stasy:M2", mode: "metro", label: "M2", name: "M2", name_en: null, color: "#1122AA", text_color: "#ffffff", source: "stasy" };
+  const it = plan.itineraries[0]!;
+  const first = it.legs[0]!, ride = it.legs[1]!, last = it.legs[2]!;
+  first.depart_at = now + 480; first.arrive_at = now + 720;
+  ride.depart_at = now + 720; ride.arrive_at = now + 1200; ride.mode = "metro"; ride.line = "stasy:M2";
+  last.depart_at = now + 1200; last.arrive_at = now + 1500;
+  it.depart_at = now + 480; it.arrive_at = now + 1500;
+  net.answer(/\/v2\/plan\?/, plan);
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)1(?:\?|$)/, eveningBoard(now + 720));
+  await page.goto("/athens/");
+  const card = page.getByRole("region", { name: "Τελευταία για σπίτι" });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("M2");
+  await card.getByRole("button", { name: /Τελευταία για σπίτι/ }).click();
+  await card.locator("button.triprow").first().click();
+  const steps = card.getByRole("list", { name: "Βήματα" });
+  await expect(steps).toContainText("Στην αποβάθρα · σταθμός Σύνταγμα");
+  await expect(steps).toContainText("Έξοδος από τον σταθμό Ελληνικό");
+  expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
+});
+
 test("evening card moves to Plan B after a dropped run", async ({ page, net }) => {
   const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
   const plan = eveningPlan(now, [
