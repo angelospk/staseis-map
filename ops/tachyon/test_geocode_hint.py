@@ -184,10 +184,11 @@ class ProxyTest(unittest.TestCase):
                 body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
                 self.assertEqual(body["features"], [])
                 self.assertEqual(len(FakeTachyon.requests), 2)
+        FakeTachyon.requests.clear()
         FakeTachyon.override = lambda q, layer: b"{}"
         body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
         self.assertEqual(body, {})
-        self.assertEqual(len(FakeTachyon.requests), 3)
+        self.assertEqual(len(FakeTachyon.requests), 1)
 
     def test_options_matches_get_paths(self):
         request = urllib.request.Request(self.base, method="OPTIONS")
