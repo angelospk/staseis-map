@@ -4,7 +4,7 @@
   // Shown while no card is open (a card pushed from here covers it). Bus boards from /v1 as in StopCard, other modes from /v2, asked again every 30 s
   // while it is open, at most 8 requests at a time.
   import { untrack } from "svelte";
-  import { fetchStop, fetchV2LineVehicles, fetchV2Stop } from "../api";
+  import { boardPending, fetchStop, fetchV2LineVehicles, fetchV2Stop } from "../api";
   import { favBusRows, lineSummary, type FavStop } from "../favs";
   import { forLine } from "../disruptions";
   import { BUS_NS, isBusId } from "../busNs";
@@ -45,8 +45,12 @@
     const stops = untrack(() => app.favs.stops.map(s => s.id)), lines = untrack(() => app.favs.lines.map(l => l.id));
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let busy = false;
     const load = async () => {
+      if (busy) return;
+      clearTimeout(timer);
       if (document.visibilityState !== "hidden") {
+        busy = true;
         const nextBoards: Record<string, Board> = {};
         const nextVehicles: Record<string, V2Vehicle[]> = {};
         const nextFailed: Record<string, boolean> = {};
@@ -79,6 +83,7 @@
         ];
         const worker = async () => { while (next < batchJobs.length && !ac.signal.aborted && document.visibilityState !== "hidden") await batchJobs[next++](); };
         await Promise.all(Array.from({ length: Math.min(PARALLEL, batchJobs.length) }, worker));
+        busy = false;
         if (!ac.signal.aborted) {
           if (Object.keys(nextBoards).length) boards = { ...boards, ...nextBoards };
           if (Object.keys(nextVehicles).length) vehicles = { ...vehicles, ...nextVehicles };
@@ -88,7 +93,8 @@
       if (!ac.signal.aborted) timer = setTimeout(load, POLL_MS);
     };
     void load();
-    return () => { ac.abort(); clearTimeout(timer); };
+    window.addEventListener("online", load);
+    return () => { ac.abort(); clearTimeout(timer); window.removeEventListener("online", load); };
   });
 
   const favLines = $derived(new Set(app.favs.lines.map(l => l.id)));
@@ -142,6 +148,7 @@
         {@const mine = rows.filter(r => favLines.has(r.line))}
         {@const others = rows.filter(r => !favLines.has(r.line)).slice(0, OTHERS)}
         {@const bus = boards[s.id]?.bus}
+        {@const coverageKnown = !failed["s:" + s.id] && !boardPending(bus)}
         {@const fallback = bus ? boardFallback(bus, app.cityInfo.gtfsHost === "citybus.gr", app.serverTick) : []}
         {@const quiet = (boards[s.id]?.lines ?? []).filter(l => favLines.has(l.id) && !rows.some(r => r.line === l.id) && !fallback.some(f => `${BUS_NS}:${f.line}` === l.id))}
         {@const code = bus ? signCode(bus.stop.code, bus.stop.id, app.cityId === "athens") : null}
@@ -176,8 +183,8 @@
                 <span class="head">{f.line} → {f.headsign}<br />{f.text}</span>
               </button>
             {/each}
-            {#if !rows.length && !fallback.length}<p class="muted">Καμία άφιξη τώρα.</p>{/if}
-            {#if quiet.length}<p class="muted">Χωρίς λεωφορείο κοντά τώρα: {quiet.map(l => l.label ?? l.name ?? native(l.id)).join(", ")}</p>{/if}
+            {#if !rows.length && !fallback.length}<p class="muted">{coverageKnown ? "Καμία άφιξη τώρα." : "Δεν υπάρχουν στοιχεία αφίξεων."}</p>{/if}
+            {#if quiet.length}<p class="muted">{coverageKnown ? "Χωρίς λεωφορείο κοντά τώρα" : "Γραμμές της στάσης"}: {quiet.map(l => l.label ?? l.name ?? native(l.id)).join(", ")}</p>{/if}
             <button type="button" class="all" onclick={() => app.push({ kind: "stop", id: s.id, title: s.name, ...(isBusId(s.id) ? { ref: "all" } : {}) })}>Όλες οι γραμμές εδώ ({boards[s.id].stop.lines.length}) ›</button>
           {/if}
         </section>

@@ -98,6 +98,7 @@
   let updated = $state<number | null>(null);   // server time of the last board that loaded: «τελ. ενημέρωση: 23:08:40»
   let now = $state(Date.now());   // set from app.serverMs() when a stop opens
   const groups = $derived(board ? arrivalGroups(board.arrivals, now) : []);
+  const coverageKnown = $derived(!!board && !failed && !boardPending(board));
   const split = $derived(mineFirst(groups, mine));
   const shown = $derived(showAll ? groups : split.mine);
   const also = $derived(showAll ? [] : split.also.slice(0, 4));
@@ -175,7 +176,8 @@
     load();
     const tick = setInterval(() => (now = app.serverMs()), 10_000);
     document.addEventListener("visibilitychange", shown);
-    return () => { ac.abort(); clearTimeout(timer); clearInterval(tick); document.removeEventListener("visibilitychange", shown); };
+    window.addEventListener("online", shown);
+    return () => { ac.abort(); clearTimeout(timer); clearInterval(tick); document.removeEventListener("visibilitychange", shown); window.removeEventListener("online", shown); };
   });
 </script>
 
@@ -253,6 +255,8 @@
       {:else if board.warming}
         <!-- After a backend restart a line has no poll yet: its buses may still come (staseis-rt#130). -->
         <Loading label="Φόρτωση αφίξεων" />
+      {:else if !coverageKnown}
+        <p class="empty">Δεν υπάρχουν στοιχεία αφίξεων.</p>
       {:else}
         <p class="empty">{showAll ? "Κανένα λεωφορείο καθ’ οδόν τώρα." : "Κανένα λεωφορείο των γραμμών σου καθ’ οδόν τώρα."}</p>
       {/if}
@@ -273,7 +277,7 @@
         </ul>
       {/if}
       {#if usual.length}
-        <ul class="usual" aria-label="Χωρίς λεωφορείο κοντά τώρα">
+        <ul class="usual" aria-label={coverageKnown ? "Χωρίς λεωφορείο κοντά τώρα" : "Πρόγραμμα"}>
           {#each usual as u (u.line + u.headsign)}
             {@const d = destOf(u)}
             <li><button type="button" class="row" onclick={() => app.openLineAt(u.line, variantsOf(u.line))}>
@@ -284,8 +288,9 @@
         </ul>
       {/if}
       {#if quiet.length}
-        <div class="quiet" role="group" aria-label="Χωρίς λεωφορείο κοντά τώρα">
-          <span>Χωρίς λεωφορείο κοντά τώρα:</span>
+        {@const label = coverageKnown ? "Χωρίς λεωφορείο κοντά τώρα" : "Γραμμές της στάσης"}
+        <div class="quiet" role="group" aria-label={label}>
+          <span>{label}:</span>
           {#each quiet as l (l.line)}
             {@const c = app.lineColor(l.line)}
             {@const to = ix && i != null ? lineTowardAt(ix, l.line, i) : null}

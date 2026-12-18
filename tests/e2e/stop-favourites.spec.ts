@@ -64,3 +64,31 @@ test('a stop with 29 lines saves from its visible header on a small screen', asy
   await page.reload();
   await expect(star).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('an empty stop board confirms no buses only with current coverage', async ({ page, net }) => {
+  await net.replay('athens-line');
+  await page.route('**/trips.json', r => r.fulfill({ json: {
+    v: 'coverage', s: [stops[0]], l: { '025': { a: [0] } },
+  } }));
+  const [name, lat, lon, id] = stops[0];
+  const endpoint = /\/v1\/stops\/10179(?:\?|$)/;
+  const board = { stop: { id, name, lat, lon }, lines: ['025'], arrivals: [] };
+  net.answer(endpoint, { ...board, refreshing: true });
+
+  await page.goto('/athens/stop/oasa-10179');
+  const card = page.getByRole('region', { name: 'Στάση Ιπποκράτους', exact: true });
+  const unknown = card.getByText('Δεν υπάρχουν στοιχεία αφίξεων.');
+  const noBus = card.getByText('Κανένα λεωφορείο καθ’ οδόν τώρα.');
+  await expect(unknown).toBeVisible();
+  await expect(noBus).toHaveCount(0);
+  await expect(card.getByRole('button', { name: /^Γραμμή 025/ })).toBeVisible();
+
+  net.answer(endpoint, board);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(noBus).toBeVisible();
+
+  net.fail(endpoint);
+  await page.clock.fastForward(20_001);
+  await expect(unknown).toBeVisible();
+  await expect(noBus).toHaveCount(0);
+});
