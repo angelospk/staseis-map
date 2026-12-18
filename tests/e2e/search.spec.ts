@@ -171,7 +171,7 @@ test("Cadastre declaration pre-positions the manual pin and never routes directl
   const requests: URL[] = [];
   page.on("request", r => { if (geocoder.test(r.url())) requests.push(new URL(r.url())); });
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Φωτομάρα 56, Αθήνα");
-  const row = page.getByRole("button", { name: /Φωτομάρα.*Δεν επιβεβαιώθηκε ο αριθμός 56.*Δηλώσεις Κτηματολογίου \(2\)/ });
+  const row = page.getByRole("button", { name: /Φωτομάρα.*Δεν επιβεβαιώθηκε ο αριθμός 56/ });
   await expect(row).toBeVisible();
   if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the declaration warning before opening it
   expect(requests.map(u => [u.searchParams.get("q"), u.searchParams.get("layer")])).toEqual([
@@ -181,7 +181,8 @@ test("Cadastre declaration pre-positions the manual pin and never routes directl
   await expect(page.getByRole("button", { name: /Διαδρομή προς/ })).toHaveCount(0);
   await row.click();
   await expect(page.getByRole("heading", { name: "Φωτομάρα" })).toBeVisible();
-  await expect(page.getByText("Δηλώσεις Κτηματολογίου (2)")).toBeVisible();
+  await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός 56")).toBeVisible();
+  await expect(page.getByText(/Κτηματολογίου/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toHaveCount(0);
   if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the preview-only card
   await page.getByRole("button", { name: "Επιλογή σημείου στον χάρτη" }).click();
@@ -191,7 +192,7 @@ test("Cadastre declaration pre-positions the manual pin and never routes directl
   if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the pin pre-positioned at the declaration
   await page.getByRole("button", { name: "Επιβεβαίωση σημείου" }).click();
   await expect(page.getByRole("heading", { name: "Φωτομάρα 56, Αθήνα" })).toBeVisible();
-  await expect(page.getByText("Δηλώσεις Κτηματολογίου (2)")).toBeVisible();
+  await expect(page.getByText(/Κτηματολογίου/)).toHaveCount(0);
   await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός 56")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toBeVisible();
   if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the confirmed destination

@@ -53,9 +53,6 @@ const declarationOf = (raw: unknown): Declaration | null => {
   });
   return candidates.length ? { count: d.count, candidates } : null;
 };
-const declarationHint = (d: Declaration) =>
-  d.count > 1 ? `Δηλώσεις Κτηματολογίου (${d.count})` : "Δήλωση Κτηματολογίου";
-
 // One observation is the same only when both identity and coordinates agree.
 const observationKey = (p: Place) =>
   [p.label, p.hint ?? "", p.kind ?? "", p.address ?? "", p.pts.map(pt => pt.join(",")).join(";")].join("|");
@@ -90,7 +87,6 @@ export function parsePhoton(body: unknown, query = "", city: CityId = PAGE_CITY)
     const street = kind === "poi" && p.street ? [[p.street, p.housenumber].filter(Boolean).join(" ")] : [];
     const declaration = p.type === "street" ? declarationOf(p.declaration) : null;
     const hint = [...new Set([
-      ...(declaration ? [declarationHint(declaration)] : []),
       ...street, ...place,
     ].filter(x => x !== label))].join(", ");
     const places = placeNames(p);

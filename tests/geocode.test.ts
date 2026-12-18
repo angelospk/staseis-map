@@ -279,9 +279,9 @@ describe("numbered addresses", () => {
       pts: [[37.961782, 23.726719], [37.961842, 23.726593]],
     });
     expect(found[0].hint).toContain("Δεν επιβεβαιώθηκε ο αριθμός 56");
-    expect(found[0].hint).toContain("Δηλώσεις Κτηματολογίου (2)");
+    expect(found[0].hint ?? "").not.toContain("Κτηματολογίου");
   });
-  it("labels one declaration as a declaration and ignores malformed candidates", async () => {
+  it("keeps one declaration preview-only and ignores malformed candidates", async () => {
     stubFetch((_q, url) => url.searchParams.get("layer") === "address" ? [declaration(1, [[37.961782]])] : []);
     expect((await geocode("Φωτομάρα 57, Αθήνα"))[0]).toMatchObject({
       pts: [[37.96083, 23.72563]],
@@ -291,7 +291,7 @@ describe("numbered addresses", () => {
       ? [declaration(1, [[37.961782, 23.726719], [null, null]])] : []);
     const found = await geocode("Φωτομάρα 58, Αθήνα");
     expect(found[0].pts).toEqual([[37.961782, 23.726719]]);
-    expect(found[0].hint).toContain("Δήλωση Κτηματολογίου");
+    expect(found[0].hint ?? "").not.toContain("Κτηματολογίου");
   });
   it("ignores declaration hints on non-street features and unknown sources", async () => {
     const raw = house("Φωτομάρα", "54", 23.72563, "Αθήνα", 37.96083);

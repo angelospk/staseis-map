@@ -42,8 +42,8 @@ The filter requires:
 The proxy returns Tachyon's street feature with `properties.declaration`:
 `{source: "cadastre", count, candidates: [[lat, lon], ...]}`. The web client
 stores all valid candidates on the preview place, uses the first to pre-position
-the manual pin, and labels the source `Δήλωση/Δηλώσεις Κτηματολογίου`. It never
-sets `address: "matched"` and never enables the direct route button.
+the manual pin. The declaration source label stays out of the visible hint. It
+never sets `address: "matched"` and never enables the direct route button.
 
 ## Source and licence
 
