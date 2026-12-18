@@ -92,17 +92,40 @@ describe("numbered addresses", () => {
     const found = await geocode("Ριζάρη 2");
     expect(found.map(p => p.address)).toEqual(["ambiguous", "ambiguous"]);
   });
-  it("does not promote a provider estimate, a name without address fields, or a Latin near-match to a direct route", async () => {
-    const actual = house("Ερμού", "15");
+  it("does not promote a provider estimate or a name without address fields to a direct route", async () => {
+    const actual = house("Αθηνάς", "7");
     stubFetch(() => [
       { ...actual, properties: { ...actual.properties, interpolated: true } },
-      { ...actual, properties: { type: "house", name: "Ερμού 15" } },
+      { ...actual, properties: { type: "house", name: "Αθηνάς 7" } },
     ]);
-    for (const q of ["Ερμού 15", "Ermou 15", "Ερμού 15 Αθήνα", "Ερμού 15, Αθήνα, Ελλάδα"]) {
+    for (const q of ["Αθηνάς 7", "Athinas 7", "Αθηνάς 7 Αθήνα", "Αθηνάς 7, Αθήνα, Ελλάδα"]) {
       const results = await geocode(q);
       expect(results.length).toBeGreaterThan(0);
       expect(results.every(p => p.address === "unconfirmed"), q).toBe(true);
     }
+  });
+  it("matches Greeklish street, locality and Latin suffix to Greek structured addresses", async () => {
+    stubFetch(() => [house("Ερμού", "15", 23.726), house("Ερμού", "15Α", 23.727)]);
+    for (const [q, label, lon] of [
+      ["Ermou 15", "Ερμού 15", 23.726],
+      ["Ermou 15, Athina", "Ερμού 15", 23.726],
+      ["Ερμού 15", "Ερμού 15", 23.726],
+      ["Ermou 15A", "Ερμού 15Α", 23.727],
+      ["Ερμού 15Α", "Ερμού 15Α", 23.727],
+    ] as const) {
+      const found = await geocode(q);
+      expect(found, q).toMatchObject([{ address: "matched", label, pts: [[37.98, lon]] }]);
+    }
+  });
+  it("keeps a Greeklish house number exact and checks the explicit locality", async () => {
+    stubFetch(() => [house("Ομήρου", "150", 23.70), house("Ομήρου", "15Α", 23.71)]);
+    const wrongNumbers = await geocode("Omirou 15");
+    expect(wrongNumbers.length).toBeGreaterThan(0);
+    expect(wrongNumbers.every(p => p.address === "unconfirmed")).toBe(true);
+    stubFetch(() => [house("Ερμού", "15", 23.726, "Πειραιάς")]);
+    const wrongLocality = await geocode("Ermou 15, Αθήνα");
+    expect(wrongLocality).toHaveLength(1);
+    expect(wrongLocality[0].address).toBe("unconfirmed");
   });
   it("does not guess between 15, 150, 15Α and 15-17; ordinary street searches stay ordinary", async () => {
     stubFetch(() => [street("Εγνατία"), ...["150", "15Α", "15-17", "15"].map(n => house("Εγνατία", n))]);

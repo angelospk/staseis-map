@@ -3,7 +3,7 @@
 import { CITIES, type CityId } from "./cities";
 import { PAGE_CITY } from "./config";
 import type { Place, Pt } from "./geo";
-import { fold } from "./search";
+import { fold, greeklish } from "./search";
 
 // Compare structured fields, not display names or the rank of the first hit.
 // Keep suffixes/ranges literal: 30, 30Α and 30-32 are three different searches.
@@ -13,6 +13,11 @@ const numberToken = /(?:^|\s)\d{1,4}(?:[-–]\d{1,4})?[α-ωa-z]?(?=\s|,|$)/i;
 export const numberedQuery = (text: string) => numberToken.test(text) && /[α-ωa-z]/i.test(fold(text));
 const norm = (s: unknown) => typeof s === "string" ? fold(s).trim().replace(/\s+/g, " ") : "";
 const numberKey = (s: unknown) => norm(s).replace(/\s/g, "").replace(/–/g, "-");
+const greekRe = /[α-ω]/, latinRe = /[a-z]/;
+// Match a Greek field with a Latin/Greeklish query by the same key (app parity).
+const sameAddressText = (a: string, b: string) =>
+  a.length > 0 && b.length > 0 &&
+  (a === b || ((greekRe.test(a) && latinRe.test(b) || latinRe.test(a) && greekRe.test(b)) && greeklish(a) === greeklish(b)));
 
 // Photon answers (GeoJSON, [lon, lat]): areas, streets and addresses, other places (poi). Left out: bus
 // stops (the index has them, with their lines) and municipal boundaries (the area of the name comes too). A long street comes in pieces with the same name and area:
@@ -35,9 +40,9 @@ export function parsePhoton(body: unknown, query = ""): Place[] {
     const street = kind === "poi" && p.street ? [[p.street, p.housenumber].filter(Boolean).join(" ")] : [];
     const hint = [...new Set([...street, ...place].filter(x => x !== label))].join(", ");
     const matched = address && p.type !== "street" && p.interpolated !== true && p.match?.interpolated !== true
-      && norm(p.street) === norm(address[1])
-      && numberKey(p.housenumber) === numberKey(address[2])
-      && (!address[3] || [p.city, p.district, p.locality].some(x => norm(x) === norm(address[3])));
+      && sameAddressText(norm(p.street), norm(address[1]))
+      && sameAddressText(numberKey(p.housenumber), numberKey(address[2]))
+      && (!address[3] || [p.city, p.district, p.locality].some(x => sameAddressText(norm(x), norm(address[3]))));
     const key = [label, hint, ...(matched ? [lat, lon] : [])].join("|");
     if (seen.has(key)) return [];
     seen.add(key);
