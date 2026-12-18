@@ -2,6 +2,8 @@
   // «Κοντά σου»: the bus stops near the user (nearby.ts), nearest first, each with its next buses. Opens with the page
   // when the location is allowed (MapView), and again from the locate button; × closes it until the next open.
   // Shown while no card and no favourites are open. Live data from /v2, asked again every 30 s while it shows.
+  import { geocode } from "../geocode";
+  import { placeSearch, type PlaceAnswer } from "../placeSearch";
   import { untrack } from "svelte";
   import { fetchV2Stop } from "../api";
   import { busVehicleCard } from "../legacy";
@@ -24,6 +26,7 @@
   let { app }: { app: AppState } = $props();
 
   function pickCity(c: CityId) {
+    app.nearPin = null;
     app.setCity(c);
     app.nearOpen = false;   // the map, not the empty list, is what to look at now
   }
@@ -33,6 +36,18 @@
   const found = $derived(findCities(query));
   // The other cities' list is long: it covers the map on a phone, so it opens on a tap or a search.
   let allCities = $state(false);
+
+  let area = $state("");
+  let results = $state.raw<PlaceAnswer>({ q: "", places: [], busy: false });
+  const search = placeSearch((q, signal) => geocode(q, signal, app.nearAt ?? undefined), a => (results = a));
+  $effect(() => {
+    if (!app.nearShown || app.choosingCity) area = "";
+    else query = "";
+    search.set(area);
+    return search.stop;
+  });
+
+  $effect(() => { if (app.nearPin) area = ""; });
 
   const POLL_MS = 30_000, PARALLEL = 6, ROWS = 2;
   const native = (id: string) => id.slice(id.indexOf(":") + 1);
@@ -46,12 +61,12 @@
   const fixCity = $derived(app.myPos ? nearestCity([app.myPos[1], app.myPos[0]]) : null);
   const away = $derived(elsewhere({ fixCity, cityId: app.cityId, hasPos: !!app.myPos, locked: app.cityLocked }));
 
-  const stops = $derived(app.stopIx && app.myPos ? nearbyPlatforms(app.stopIx, app.myPos, app.nearGroups) : []);
+  const stops = $derived(app.stopIx && app.nearAt ? nearbyPlatforms(app.stopIx, app.nearAt, app.nearGroups) : []);
   const ids = $derived(app.nearGroups.flatMap(g => g.ids));
   const idKey = $derived(ids.join("|"));
 
   $effect(() => {
-    if (!app.nearShown || !idKey) return;
+    if (!app.nearShown || app.choosingCity || !idKey) return;
     const want = untrack(() => ids);
     // Only the stops near now: the boards of the ones passed on the way go.
     untrack(() => { boards = Object.fromEntries(Object.entries(boards).filter(([k]) => want.includes(k))); });
@@ -107,8 +122,9 @@
   }
 </script>
 
-<!-- The city picker: without a location the user says where they are; a pick moves the map there. -->
+<!-- Opened explicitly from the city tab. -->
 {#snippet cities()}
+  {#if !query.trim()}
   <div class="cities" role="group" aria-label="Πόλη">
     {#each MAIN_CITIES as id (id)}
       <button type="button" class="city" aria-pressed={app.cityId === id} onclick={() => pickCity(id)}>
@@ -116,6 +132,7 @@
       </button>
     {/each}
   </div>
+  {/if}
   <input type="search" class="find" placeholder="Βρες πόλη…" aria-label="Βρες πόλη" bind:value={query} />
   {#if !query.trim()}
     <button type="button" class="more" aria-expanded={allCities} onclick={() => (allCities = !allCities)}>
@@ -136,43 +153,8 @@
   {/if}
 {/snippet}
 
-{#if app.nearShown}
-  <CardSheet {app} key="near" bar onclose={() => (app.nearOpen = false)}>
-    {#snippet header()}
-      <h2 class="title">Κοντά σου</h2>
-    {/snippet}
-    <!-- Smart card slot: evening «Τελευταία για σπίτι» (web#108); the generic home card (#107) goes beside it. -->
-    <EveningCard {app} />
-    {#if !away && app.cityInfo.ready}<SmartHomeCard {app} />{/if}
-    {#if away === "go" && fixCity}
-      <p class="muted">Η θέση σου είναι στην {CITIES[fixCity].name}.</p>
-      <button type="button" class="use" onclick={() => app.setCity(fixCity, false)}>Πήγαινε στην {CITIES[fixCity].name}</button>
-    {:else if away === "pick"}
-      <p class="muted">{#if fixCity}Η θέση σου είναι στην {CITIES[fixCity].name}· δείχνεις {app.cityInfo.name}.{:else}Η θέση σου δεν είναι σε πόλη που ξέρω.{/if} Διάλεξε πόλη:</p>
-      {@render cities()}
-    {:else if !app.myPos || app.locState === "denied"}
-      <!-- Without a location, the stop search comes first: one search, not a list of cities, to the next bus. -->
-      {#if app.locState === "denied"}
-        <p class="muted">Ο browser δεν δίνει τη θέση σου.</p>
-      {:else if app.locState === "unavailable"}
-        <p class="muted">Δεν βρίσκω τη θέση σου.</p>
-      {:else if app.locState === "off"}
-        <p class="muted">Δες ποια λεωφορεία περνάνε από τις στάσεις γύρω σου.</p>
-      {:else}
-        <p class="muted">Βρίσκω τη θέση σου…</p>
-      {/if}
-      {#if app.cityInfo.ready}
-        <button type="button" class="findstop" onclick={() => (app.finder = "stops")}><Icon name="stop" size={16} />Βρες τη στάση σου</button>
-      {/if}
-      {#if app.locState === "off"}
-        <button type="button" class="use" onclick={() => app.locate()}>Χρήση της θέσης μου</button>
-      {/if}
-      <p class="muted">Πόλη:</p>
-      {@render cities()}
-    {:else if !app.cityInfo.ready}
-      <p class="muted">{app.cityInfo.name}: οι στάσεις και τα λεωφορεία έρχονται σύντομα.</p>
-      {@render cities()}
-    {:else if !app.stopIx}
+{#snippet arrivals()}
+    {#if !app.stopIx}
       <p class="muted">Φορτώνω τις στάσεις…</p>
     {:else if !stops.length}
       <p class="muted">Καμία στάση σε 1 χλμ.</p>
@@ -225,6 +207,56 @@
         </section>
       {/each}
     {/if}
+{/snippet}
+
+{#if app.nearShown}
+  <CardSheet {app} key={app.choosingCity ? "cities" : app.nearPin?.at.join() ?? "near"} bar onclose={() => (app.nearOpen = false)}>
+    {#snippet header()}
+      <h2 class="title">{app.choosingCity ? "Αλλαγή πόλης" : app.nearPin ? "Κοντά στην πινέζα" : "Κοντά σου"}</h2>
+    {/snippet}
+    {#if app.choosingCity}
+      {@render cities()}
+    {:else}
+      <input type="search" class="find" placeholder="Σε ποια περιοχή ψάχνεις;" aria-label="Αναζήτηση περιοχής" bind:value={area} />
+      {#if area.trim()}
+        {#if results.busy}
+          <p class="muted">Αναζήτηση…</p>
+        {:else}
+          {#each results.places.slice(0, 6) as place}
+            <button type="button" class="more" onclick={() => { area = ""; app.pinNearby(place.pts[0], place.label); }}>
+              <Icon name="pin" size={16} />{place.label} {place.hint ?? ""}
+            </button>
+          {:else}
+            <p class="muted">{area.trim().length < 3 ? "Γράψε τουλάχιστον 3 χαρακτήρες." : "Δεν βρέθηκε περιοχή. Δοκίμασε ένα σημείο στον χάρτη."}</p>
+          {/each}
+        {/if}
+      {:else}
+        {#if app.nearPin}
+          <div class="origin"><Icon name="pin" size={16} />{app.nearPin.label}
+            <button type="button" class="reset" onclick={() => app.locate()}>Η θέση μου</button>
+          </div>
+        {:else}
+          <EveningCard {app} />
+          {#if !away && app.cityInfo.ready}<SmartHomeCard {app} />{/if}
+        {/if}
+        {#if !app.nearPin && (!app.myPos || away)}
+          <p class="muted">Πάτησε στον χάρτη για να δεις τις στάσεις γύρω από εκείνο το σημείο.</p>
+          {#if away && fixCity}
+            <button type="button" class="use" onclick={() => app.setCity(fixCity, false)}>Πήγαινε {CITIES[fixCity].inName}</button>
+          {:else if app.locState === "off"}
+            <button type="button" class="use" onclick={() => app.locate()}><Icon name="near" size={16} /> Χρήση της θέσης μου</button>
+          {:else if app.locState === "denied"}
+            <p class="muted">Ο browser δεν δίνει τη θέση σου.</p>
+          {:else if app.locState === "unavailable" || away}
+            <p class="muted">Δεν βρίσκω τη θέση σου σε αυτή την πόλη.</p>
+          {:else}
+            <p class="muted">Βρίσκω τη θέση σου…</p>
+          {/if}
+        {:else}
+          {@render arrivals()}
+        {/if}
+      {/if}
+    {/if}
   </CardSheet>
 {/if}
 
@@ -234,9 +266,9 @@
   .muted.pad { margin: 6px 0 8px; }
   .use { min-height: 40px; margin: 4px 0 6px; padding: 0 14px; border: 1px solid var(--accent); border-radius: var(--r-md); background: none; color: var(--accent);
     font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
-  .findstop { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin: 6px 0 8px;
-    padding: 0 14px; border: 0; border-radius: var(--r-md); background: var(--accent); color: var(--on-accent);
-    font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .origin, .use { display: flex; align-items: center; gap: 6px; }
+  .origin { color: var(--fg); font-size: 14px; margin-bottom: 6px; }
+  .reset { margin-left: auto; flex: none; color: var(--accent); background: none; border: 0; font: inherit; font-weight: 600; min-height: 36px; cursor: pointer; }
   .cities { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 4px; }
   .city { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 52px; padding: 8px 12px;
     border: 1px solid var(--border); border-radius: 12px; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }

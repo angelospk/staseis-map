@@ -21,11 +21,13 @@ test("the bar opens and folds «Κοντά σου» and «Αγαπημένα», 
   expect(s!.y + s!.height).toBeLessThanOrEqual(b!.y);   // the sheet stands above the bar
 
   // Long (every city) it rests half open and reaches the screen's foot: the bar stays on top of it, tappable.
+  await bar.getByRole("button", { name: /Αλλαγή πόλης/ }).click();
   await sheet.getByRole("button", { name: /Όλες οι πόλεις/ }).click();
   await page.waitForTimeout(600);   // the sheet's spring
   const hit = await page.evaluate(() => { const r = document.querySelector("nav.bar")!.getBoundingClientRect();
     return document.elementFromPoint(r.x + r.width / 4, r.y + r.height / 2)?.closest("nav.bar") != null; });
   expect(hit).toBe(true);
+  await near.click();   // return from the city picker
   await near.click();   // tapped again: the bare map
   await expect(sheet).toHaveCount(0);
   await expect(near).toHaveAttribute("aria-pressed", "false");
@@ -46,4 +48,30 @@ test("a card takes the bar's place; the map tools are one capsule under the loca
   expect(Math.abs(rail!.x - loc!.x)).toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: "Κλείσιμο" }).first().click();
   await expect(page.getByRole("navigation", { name: "Κύρια" })).toBeVisible();
+});
+
+test("city switch from the bar without location", async ({ page, net }) => {
+  await net.replay("athens-search");
+  await page.goto("/athens/");
+  await expect(page.getByLabel("Βρες πόλη")).toHaveCount(0);
+  await page.getByRole("button", { name: "Αλλαγή πόλης, Αθήνα" }).click();
+  await page.getByLabel("Βρες πόλη").fill("SKG");
+  await expect(page.getByRole("button", { name: /Θεσσαλονίκη/ })).toBeVisible();
+  if (process.env.E2E_VIDEO) await page.waitForTimeout(900);
+  await page.getByLabel("Βρες πόλη").fill("Πάτρας");
+  if (process.env.E2E_VIDEO) await page.waitForTimeout(900);
+  await net.replay("patras-line");
+  await page.getByRole("button", { name: /^Πάτρα/ }).click();
+  await expect(page).toHaveURL(/\/patras\/$/);
+  await page.getByRole("button", { name: "Κοντά σου" }).click();
+  await expect(page.getByLabel("Αναζήτηση περιοχής")).toBeVisible();
+  await expect(page.getByLabel("Βρες πόλη")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Αλλαγή πόλης, Πάτρα" })).toBeVisible();
+});
+
+test("an alias keeps the line, direction, extra parameters and fragment", async ({ page, net }) => {
+  await net.replay("athens-line");
+  await page.goto("/ATH/line/oasa-040?dir=1&from=x&from=y#here");
+  await expect(page).toHaveURL(/\/athens\/line\/oasa-040\?dir=1&from=x&from=y#here$/);
+  await expect(page.getByText("Σκαλάκια")).toBeVisible();
 });

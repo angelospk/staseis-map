@@ -111,7 +111,7 @@ describe("cities", () => {
     expect(initialCity("?city=thessaloniki", "athens")).toBe("thessaloniki");
     expect(initialCity("?l=040&city=athens", "thessaloniki")).toBe("athens");
     expect(initialCity("", "thessaloniki")).toBe("thessaloniki");
-    expect(initialCity("?city=patra", "thessaloniki")).toBe("thessaloniki");
+    expect(initialCity("?city=patra", "thessaloniki")).toBe("patras");
     expect(initialCity("", "patra")).toBe("athens");
     expect(initialCity("", null)).toBe("athens");
   });

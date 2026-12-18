@@ -249,12 +249,6 @@
         </svg>
       </button>
     {/if}
-    <button type="button" class="tool favbtn" class:on={app.favsOpen} aria-pressed={app.favsOpen} aria-label="Αγαπημένα" title="Αγαπημένα"
-      onclick={() => app.toggleFavs()}>
-      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill={app.favsOpen ? "currentColor" : "none"} stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-        <path d="M10 2.6l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 7.9l5-.7z" />
-      </svg>
-    </button>
     <button type="button" class="fold" aria-expanded={!collapsed} aria-controls="panel-body" bind:this={foldButton}
       aria-label={collapsed ? "Εμφάνιση λεπτομερειών" : "Απόκρυψη λεπτομερειών"} onclick={fold}>
       <svg viewBox="0 0 12 8" width="14" height="10" aria-hidden="true" class={{ up: !collapsed }}>
@@ -396,8 +390,8 @@
   </div>
 {/if}
 
-<!-- A phone's bar at the map's foot, over the bare map and the home sheets only. -->
-{#if narrow.current && !pop && !app.stack.length && !app.selectedPlace && !app.finder}<BottomBar {app} />{/if}
+<!-- The bar at the map's foot, over the bare map and the home sheets only. -->
+{#if !pop && !app.stack.length && !app.selectedPlace && !app.finder}<BottomBar {app} />{/if}
 
 <div class="rail" role="toolbar" aria-label="Εργαλεία χάρτη" inert={pop === "layers" && narrow.current}>
   <button type="button" class="tool" class:on={pop === "layers"} class:filtering={app.only.fresh || app.only.onTime} aria-expanded={pop === "layers"} aria-controls="pop-layers"
@@ -444,9 +438,6 @@
   .tool { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin: 0; border: 0; border-radius: 8px;
     background: none; color: var(--muted); cursor: pointer; }
   .tool:hover, .tool.on { background: var(--control); color: var(--fg); }
-  .favbtn.on { color: var(--star); }
-  @media (pointer: coarse) { .favbtn { width: 44px; height: 44px; } }
-  @media (max-width: 719px) { .favbtn { display: none; } }   /* the bar at the foot has «Αγαπημένα» (BottomBar) */
   .favpill { display: flex; align-items: center; gap: 2px; width: fit-content; max-width: 100%; min-height: 32px; margin-top: 8px;
     padding: 0 2px 0 10px; border: 1px solid var(--star); border-radius: 16px; font-size: 12px; box-sizing: border-box; }
   .favpill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

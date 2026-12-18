@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./net";
+import { expect, geocoder, test } from "./net";
 
 async function locationStub(page: Page, permission: PermissionState | "unknown", delayed = false) {
   await page.addInitScript(({ permission, delayed }) => {
@@ -85,4 +85,22 @@ test("a pending location fix respects a pan and an explicit line link", async ({
   await page.evaluate(() => window.locationTest.deliver());
   await expect(page).toHaveURL(/\/athens\/line\/oasa-040/);
   await expect(page.getByText("Πειραιάς - Σύνταγμα")).toBeVisible();
+});
+
+test("returning from a pin while GPS is pending keeps the request alive", async ({ page, net }) => {
+  await net.replay("athens-search");
+  await locationStub(page, "granted", true);
+  await page.goto("/athens/");
+  await expect.poll(() => requests(page)).toBeGreaterThan(0);
+  net.answer(geocoder, { type: "FeatureCollection", features: [{
+    type: "Feature", geometry: { type: "Point", coordinates: [23.74753, 37.98832] },
+    properties: { name: "Ιπποκράτους", city: "Αθήνα", osm_key: "highway", osm_value: "residential" },
+  }] });
+  await page.getByLabel("Αναζήτηση περιοχής").fill("Ιπποκράτους");
+  await page.getByRole("button", { name: /Ιπποκράτους/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Κοντά στην πινέζα" })).toBeVisible();
+  await page.getByRole("button", { name: "Η θέση μου", exact: true }).click();
+  await page.evaluate(() => window.locationTest.deliver());
+  await expect(page.locator(".me")).toBeAttached();
+  await expect(page.getByRole("heading", { name: "Κοντά σου" })).toBeVisible();
 });

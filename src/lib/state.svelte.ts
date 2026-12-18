@@ -35,7 +35,7 @@ import type { LocState } from "./locate";
 import { CITIES, type CityId } from "./cities";
 import { loadSavedPlaces, placeKey, savePlace, savedPlacesKey, type PlaceKind } from "./savedPlaces";
 import { cityUrl, favKey } from "./cityBases";
-import { cardFromUrl, cityInUrl, pageCityOf, pageUrl } from "./paths";
+import { cardFromUrl, cityInUrl, pageCityOf, pageUrl, withPageExtras } from "./paths";
 import { eveningReminderKey, loadLeaveReminder, type LeaveReminder } from "./evening";
 
 export const STALE_S = 120;
@@ -124,8 +124,18 @@ export class AppState {
   favsOpen = $state(false);
   // «Κοντά σου» (NearbyPanel): the stops near the user, shown while no card and no favourites are open. myPos: the
   // last location fix ([lat, lon]); locState: the locate button's state. Both written by MapView.
-  nearOpen = $state(false);
   myPos = $state.raw<[number, number] | null>(null);
+  nearOpen = $state(false);
+  choosingCity = $state(false);
+  nearPin = $state.raw<{ at: [number, number]; label: string } | null>(null);
+  nearAt = $derived(this.nearPin?.at ?? this.myPos);
+  pinNearby(at: [number, number], label = "Σημείο στον χάρτη") {
+    this.selectedPlace = null;
+    this.closeCards();
+    this.favsOpen = this.choosingCity = false;
+    this.nearPin = { at, label };
+    this.nearOpen = true;
+  }
   locState = $state<LocState>("off");
   // The page opened on a link to a card or to lines: it shows that, not «Κοντά σου».
   linked = false;
@@ -373,7 +383,7 @@ export class AppState {
     // Not document.title: a prerendered stop or line page (scripts/seo.ts) has the card in its title already.
     this.baseTitle = `Στάσεις · ${CITIES[this.cityId].name}`;
     this.nav = new CardNav(history, s => { this.stack = s; this.show(s[s.length - 1] ?? null); },
-      s => pageUrl(this.cityId, s[s.length - 1] ?? null, this.selected) + location.hash);
+      s => withPageExtras(pageUrl(this.cityId, s[s.length - 1] ?? null, this.selected), location.search, location.hash));
     addEventListener("popstate", e => this.nav?.popped(e.state));
     addEventListener("online", () => this.backOnline());
     this.nav.start(linkedCard);
@@ -650,15 +660,16 @@ export class AppState {
   private get rail() { return CITIES[this.cityId].rail; }
 
   // «Κοντά σου» opens over the bare map only: an open card stays as it is.
-  showNear() {
+  showNear(chooseCity = false) {
+    this.choosingCity = chooseCity;
     if (this.stack.length) return;
     this.favsOpen = false;
     this.nearOpen = true;
   }
   nearShown = $derived(this.nearOpen && !this.favsOpen && this.stack.length === 0 && !this.selectedPlace);
   // The stop groups near the user, nearest first; the city layer keeps the lines of the nearest ones and dims the rest.
-  nearGroups = $derived(this.stopIx && this.myPos ? nearbyGroups(this.stopIx, this.myPos, { max: 4 }) : []);
-  nearFocus = $derived(this.nearShown && this.nearGroups.length ? focusLines(this.nearGroups) : null);
+  nearGroups = $derived(this.stopIx && this.nearAt ? nearbyGroups(this.stopIx, this.nearAt, { max: 4 }) : []);
+  nearFocus = $derived(this.nearShown && !this.choosingCity && this.nearGroups.length ? focusLines(this.nearGroups) : null);
 
   setFavOnly(on: boolean) {
     this.favOnly = on;
@@ -1101,7 +1112,7 @@ export class AppState {
 
   private writeUrl() {
     const top = this.stack[this.stack.length - 1] ?? null;
-    history.replaceState(history.state, "", pageUrl(this.cityId, top, this.selected) + location.hash);
+    history.replaceState(history.state, "", withPageExtras(pageUrl(this.cityId, top, this.selected), location.search, location.hash));
   }
 
   private startLine(id: string) {

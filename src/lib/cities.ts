@@ -65,10 +65,25 @@ export const DEFAULT_CITY: CityId = "athens";
 // The picker's chips: every city but the two big buttons, by Greek name, matched without accents or case
 // by name or by its Latin id; q empty: all of them.
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// Only whole names and known aliases can change the city of a shared link.
+const aliases: Partial<Record<CityId, string[]>> = {
+  athens: ["ath", "athina", "athena", "αθηνας"],
+  thessaloniki: ["skg", "thess", "salonika", "thesaloniki", "θεσσαλονικης"],
+  patras: ["patra", "πατρας"],
+};
+export function resolveCity(value: string | null): CityId | null {
+  if (!value) return null;
+  const key = plain(value.trim()).replace(/σ$/, "ς");
+  return (Object.keys(CITIES) as CityId[]).find(id =>
+    id === key || plain(CITIES[id].name) === key || CITIES[id].ns === key || aliases[id]?.includes(key)) ?? null;
+}
+
 export function findCities(q: string): CityId[] {
   const needle = plain(q.trim());
+  const exact = resolveCity(needle);
+  if (exact) return [exact];
   return (Object.keys(CITIES) as CityId[])
-    .filter(id => !MAIN_CITIES.includes(id))
+    .filter(id => needle || !MAIN_CITIES.includes(id))
     .sort((a, b) => CITIES[a].name.localeCompare(CITIES[b].name, "el"))
     .filter(id => !needle || plain(CITIES[id].name).includes(needle) || id.includes(needle));
 }
@@ -92,7 +107,7 @@ export function nearestCity(pos: [number, number]): CityId | null {
 }
 
 export function initialCity(search: string, stored: unknown): CityId {
-  const q = new URLSearchParams(search).get("city");
+  const q = resolveCity(new URLSearchParams(search).get("city"));
   if (isCityId(q)) return q;
   return isCityId(stored) ? stored : DEFAULT_CITY;
 }
