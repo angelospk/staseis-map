@@ -105,10 +105,12 @@ const flip = ([lat, lon]: [number, number]): [number, number] => [lon, lat];
 const isRec = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+// The grid cell of a point as planUrl sends it: equal keys mean the same snapped point.
+export const planKey = ([lat, lon]: [number, number]) => `${String(snap(lat))},${String(snap(lon))}`;
+
 export function planUrl(base: string, from: [number, number], to: [number, number], afterS?: number): string {
-  const point = ([lat, lon]: [number, number]) => `${String(snap(lat))},${String(snap(lon))}`;
   const after = afterS == null ? "" : `&after=${Math.floor(afterS / 60) * 60}`;
-  return `${base}/v2/plan?from=${point(from)}&to=${point(to)}&n=3${after}`;
+  return `${base}/v2/plan?from=${planKey(from)}&to=${planKey(to)}&n=3${after}`;
 }
 
 export function parsePlan(body: unknown): PlanResponse | null {

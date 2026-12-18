@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planRetry, planFC, planSteps, planStops, planSummary, planUrl, hasRail, otherRoutes, rideKind, walkText,
+import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planRetry, planFC, planKey, planSteps, planStops, planSummary, planUrl, hasRail, otherRoutes, rideKind, walkText,
   type Itinerary, type PlanResponse } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
@@ -49,6 +49,11 @@ describe("planUrl", () => {
   it("gives every point of one cell the same URL", () => {
     expect(planUrl("https://x.dev", [37.97501, 23.73251], [38.0731, 23.8101]))
       .toBe(planUrl("https://x.dev", [37.97749, 23.73499], [38.0749, 23.8124]));
+  });
+  it("planKey matches the snapped ends and separates neighbouring cells", () => {
+    expect(planKey([37.975512, 23.734849])).toBe("37.97625,23.73375");
+    expect(planKey([37.97501, 23.73251])).toBe(planKey([37.97749, 23.73499]));
+    expect(planKey([37.9799, 23.73])).not.toBe(planKey([37.9801, 23.73]));
   });
   it("rounds `after` down to the minute when given", () => {
     expect(planUrl("https://x.dev", [37.97625, 23.73375], [38.07375, 23.81125], 1791185399))

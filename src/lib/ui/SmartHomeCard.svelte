@@ -11,7 +11,7 @@
   import { favBusRows, type FavStop } from "../favs";
   import type { Place, Pt } from "../geo";
   import { elsewhere, titleCase } from "../nearby";
-  import { parsePlan, planSummary, planUrl, type PlanResponse, type PlanSummary } from "../plan";
+  import { parsePlan, planKey, planSummary, planUrl, type PlanResponse, type PlanSummary } from "../plan";
   import { pickFavStop, pickSmart, type SmartKind } from "../smartHome";
   import type { AppState } from "../state.svelte";
   import { toward, type StopBoard } from "../stops";
@@ -37,8 +37,8 @@
   const fav = $derived(kind === "nextFav" ? pickFavStop(app.favs.stops, {
     nowS, home: home?.pts[0] ?? null, work: work?.pts[0] ?? null,
   }) : null);
-  // Named so the trip request starts again only when the user moves to another ~250 m cell (planUrl snaps there too).
-  const meKey = $derived(here ? `${Math.round(here[0] * 400)},${Math.round(here[1] * 400)}` : "");
+  // Named so the trip request starts again only when the user moves to another grid cell (the same snap planUrl sends).
+  const meKey = $derived(here ? planKey(here) : "");
 
   let plan = $state.raw<PlanResponse | null>(null);
   let planFailed = $state(false);
@@ -54,11 +54,11 @@
     const load = async () => {
       if (document.visibilityState !== "hidden") {
         const now = Math.floor(app.serverMs() / 1000);
-        const r = await getJSON(planUrl(API_BASE, from, dest, now), ac.signal);
+        const r = await getJSON(planUrl(API_BASE, from, dest, now), AbortSignal.any([ac.signal, AbortSignal.timeout(10_000)]));
         if (ac.signal.aborted) return;
         const p = r.status === 200 ? parsePlan(r.body) : null;
         if (p) { plan = p; planFailed = false; }
-        else if (!plan) planFailed = true;
+        else planFailed = true;
       }
       if (!ac.signal.aborted) timer = setTimeout(load, POLL_MS);
     };
@@ -71,12 +71,13 @@
     const it = plan.itineraries.find(x => x.depart_at > now - 60);
     return it ? planSummary(it, plan, now) : null;
   });
+  const walkMin = $derived(plan?.walk_only ? Math.max(1, Math.round(plan.walk_only.duration_s / 60)) : null);
 
-  let rows = $state.raw<StopRow[] | null>(null);
+  let board = $state.raw<{ bus: StopBoard } | { v2: V2Arrival[] } | null>(null);
   let boardFailed = $state(false);
   $effect(() => {
     const k = kind, f = fav;
-    rows = null;
+    board = null;
     boardFailed = false;
     if (k !== "nextFav" || !f) return;
     const id = f.id;
@@ -84,20 +85,19 @@
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       if (document.visibilityState !== "hidden") {
-        const now = app.serverMs();
         if (isBusId(id)) {
           const r = await fetchStop(busNative(id));
           if (ac.signal.aborted) return;
           const b = r.body as StopBoard | null;
           const ok = r.status === 200 && !!b?.stop && Array.isArray(b.arrivals) && Array.isArray(b.lines);
-          if (ok) rows = favBusRows(b!, now, BUS_NS);
+          if (ok) board = { bus: b! };
           boardFailed = !ok;
         } else {
           const r = await fetchV2Stop(id);
           if (ac.signal.aborted) return;
           const b = r.body as { arrivals?: V2Arrival[] } | null;
           const ok = r.status === 200 && !!b;
-          if (ok) rows = stopRows(b!.arrivals ?? [], now / 1000);
+          if (ok) board = { v2: b!.arrivals ?? [] };
           boardFailed = !ok;
         }
       }
@@ -106,6 +106,10 @@
     void load();
     return () => { ac.abort(); clearTimeout(timer); };
   });
+  // Derived from the board and the server clock, as FavsPanel: an old arrival goes when its time passes, with no new answer.
+  const rows = $derived<StopRow[] | null>(board
+    ? "bus" in board ? favBusRows(board.bus, app.serverTick, BUS_NS) : stopRows(board.v2, app.serverTick / 1000)
+    : null);
 
   function tripTitle(s: PlanSummary) {
     if (!s.rides.length) return "Με τα πόδια";
@@ -140,6 +144,12 @@
       {:else if planFailed}
         <span class="title">Δεν φόρτωσε η διαδρομή</span>
         <span class="sub">Δοκιμάζω ξανά.</span>
+      {:else if walkMin != null}
+        <span class="title">Με τα πόδια</span>
+        <span class="sub">~{walkMin}′</span>
+      {:else if plan}
+        <span class="title">Καμία διαδρομή τώρα</span>
+        <span class="sub">Πάτα για αναζήτηση.</span>
       {:else}
         <span class="title">Αναζήτηση…</span>
       {/if}
@@ -166,9 +176,10 @@
       <span class="kick">ΑΠΟ {fav.name.toLocaleUpperCase("el")}</span>
       {#if r}
         <span class="title">Το {native(r.line)} → {titleCase(toward(r.headsign))}</span>
+        {#if boardFailed}<span class="sub">παλιά δεδομένα</span>{/if}
       {:else if boardFailed}
         <span class="title">Δεν φόρτωσε. Δοκιμάζω ξανά.</span>
-      {:else if rows}
+      {:else if board}
         <span class="title">Καμία άφιξη τώρα.</span>
       {:else}
         <span class="title">Αναζήτηση…</span>

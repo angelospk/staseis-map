@@ -47,10 +47,12 @@ describe('pickFavStop (favourite stop by time of day)', () => {
   const b: FavStop = { id: 'oasa:2', name: 'Δύο', lat: 37.9, lon: 23.73 };
 
   it('prefers the stop near Home in the morning and near Work in the afternoon', () => {
-    expect(pickFavStop([b, a], { nowS: athens(9, 10), home, work: [37.9, 23.73] })).toBe(a);
-    expect(pickFavStop([a, b], { nowS: athens(9, 16), home, work: [37.9, 23.73] })).toBe(b);
-    expect(pickFavStop([b, a], { nowS: athens(9, 14, 59), home, work: null })).toBe(a);
-    expect(pickFavStop([a, b], { nowS: athens(9, 15), home: null, work: null })).toBe(a);  // 15:00 is afternoon: order
+    const workNear: Pt = [37.9, 23.73];
+    expect(pickFavStop([b, a], { nowS: athens(9, 10), home, work: workNear })).toBe(a);
+    expect(pickFavStop([a, b], { nowS: athens(9, 16), home, work: workNear })).toBe(b);
+    expect(pickFavStop([b, a], { nowS: athens(9, 14, 59), home, work: workNear })).toBe(a);  // 14:59 is morning: Home
+    expect(pickFavStop([b, a], { nowS: athens(9, 15), home, work: workNear })).toBe(b);      // 15:00 is afternoon: Work
+    expect(pickFavStop([a, b], { nowS: athens(9, 15), home, work: workNear })).toBe(b);
   });
 
   it('falls back to the other saved place, then the first stop, and none without stops', () => {

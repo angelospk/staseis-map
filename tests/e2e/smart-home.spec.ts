@@ -59,6 +59,8 @@ test("weekday morning at Home with Work shows «ΠΑΜΕ ΔΟΥΛΕΙΑ» with t
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ latitude: 37.9802, longitude: 23.7301 });   // ~25 m from Home
   net.answer(PLAN, plan(now));
+  const asked: string[] = [];
+  page.on("request", r => { if (PLAN.test(r.url())) asked.push(r.url()); });
   await page.goto("/athens/");
 
   const card = page.getByRole("button", { name: /ΠΑΜΕ ΔΟΥΛΕΙΑ/ });
@@ -67,6 +69,9 @@ test("weekday morning at Home with Work shows «ΠΑΜΕ ΔΟΥΛΕΙΑ» with t
   await expect(card).toContainText("φτάνεις 08:23 · 18′");
   await expect(card).toContainText("φύγε σε");
   await expect(card).toContainText("5′");
+  // Both ends go as the middle of their ~250 m grid cell.
+  expect(new URL(asked[0]).searchParams.get("from")).toBe("37.98125,23.73125");
+  expect(new URL(asked[0]).searchParams.get("to")).toBe("37.99125,23.74125");
 
   // A tap opens the trip planner for this trip: my location → Work as its end.
   await card.click();
@@ -74,6 +79,35 @@ test("weekday morning at Home with Work shows «ΠΑΜΕ ΔΟΥΛΕΙΑ» with t
   await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Δουλειά");
   await expect(page.getByRole("heading", { name: "Επόμενες διαδρομές" })).toBeVisible();
   expect(net.missing.filter(u => PLAN.test(u))).toEqual([]);
+  expect(net.errors).toEqual([]);
+});
+
+test("an empty or walk-only plan shows its state instead of «Αναζήτηση…»", async ({ page, context, net }) => {
+  await net.replay("athens-search");
+  await at(page, morning().toISOString());
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  await emptyIndex(page);
+  await quietMap(page, now);
+  await savedPlaces(page, [
+    { kind: "home", label: "Αθηνάς 12", lat: 37.98, lon: 23.73 },
+    { kind: "work", label: "Γραφείο", lat: 37.99, lon: 23.74 },
+  ]);
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 37.9802, longitude: 23.7301 });
+  const base = plan(now);
+  net.answer(PLAN, { ...base, itineraries: [] });
+  await page.goto("/athens/");
+
+  const card = page.getByRole("button", { name: /ΠΑΜΕ ΔΟΥΛΕΙΑ/ });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Καμία διαδρομή τώρα");
+  await expect(card).not.toContainText("Αναζήτηση…");
+
+  net.answer(PLAN, { ...base, itineraries: [], walk_only: { distance_m: 250, duration_s: 180 } });
+  await page.reload();
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Με τα πόδια");
+  await expect(card).toContainText("~3′");
   expect(net.errors).toEqual([]);
 });
 
