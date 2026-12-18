@@ -78,19 +78,46 @@ export function gaps(d: DayStats): number[] {
 }
 
 // The newest day, fetched again on a later call if the last try failed or is over an hour old.
+// The last good day is kept per city in localStorage, so offline users still see it.
+const LATEST_KEY = `stats.latest.v1.${PAGE_CITY}`;
+function cachedLatest(): DayStats | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(LATEST_KEY);
+    const day = raw ? JSON.parse(raw) as DayStats : null;
+    return day && validDay(day, day.date) ? day : null;
+  } catch {
+    return null; // private mode, blocked storage or a broken value
+  }
+}
+function saveLatest(day: DayStats | null) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (day) localStorage.setItem(LATEST_KEY, JSON.stringify(day));
+    else localStorage.removeItem(LATEST_KEY);
+  } catch { /* private mode */ }
+}
 let cache: { at: number; day: DayStats | null } | null = null;
 export async function latestDay(now = Date.now()): Promise<DayStats | null> {
   if (cache && now - cache.at < 3600_000) return cache.day;
-  const r = await fetch(`${STATS_BASE}/latest.json`);
-  if (r.status === 404) {
-    cache = { at: now, day: null };
-    return null;
+  try {
+    const r = await fetch(`${STATS_BASE}/latest.json`);
+    if (r.status === 404) {
+      cache = { at: now, day: null };
+      saveLatest(null);
+      return null;
+    }
+    if (!r.ok) throw new Error(`stats: HTTP ${r.status}`);
+    const day = (await r.json()) as DayStats;
+    if (!validDay(day, day?.date)) throw new Error("stats: unknown format");
+    saveLatest(day);
+    cache = { at: now, day };
+    return day;
+  } catch (e) {
+    const saved = cachedLatest();
+    if (saved) return saved;
+    throw e;
   }
-  if (!r.ok) throw new Error(`stats: HTTP ${r.status}`);
-  const day = (await r.json()) as DayStats;
-  if (!validDay(day, day?.date)) throw new Error("stats: unknown format");
-  cache = { at: now, day };
-  return day;
 }
 
 // ---- Start delays: the slowest lines over the newest days.
