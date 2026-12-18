@@ -23,7 +23,6 @@ from pathlib import Path
 
 ADDRESS = re.compile(r"^(.+?)\s+([1-9][0-9]{0,3})(?:\s*,\s*([^,]+))?$")
 DESCRIPTOR = re.compile(r"^(ΛΕΩΦΟΡΟΣ|ΛΕΩΦ\.?|ΟΔΟΣ|ΟΔ\.?)\s+")
-GREEK_ENDINGS = "ΣΝΟΥΗΑ"
 HOP_HEADERS = {"connection", "transfer-encoding", "content-length", "date", "server"}
 
 
@@ -87,9 +86,7 @@ class Cadastre:
         """Map Tachyon or query municipality text to Cadastre municipality codes."""
         out = set()
         for raw in names:
-            text = norm(raw)
-            text = re.sub(r"^(?:ΔΗΜΟΣ|ΔΗΜΟΤΙΚΗ ΕΝΟΤΗΤΑ)\s+", "", text)
-            text = text.replace("ΘΕΣΑΛΟΝΙΚ", "ΘΕΣΣΑΛΟΝΙΚ")
+            text = self._base_label(raw)
             if not text:
                 continue
             for code, label in self.cities:
@@ -98,9 +95,6 @@ class Cadastre:
                 elif text == "ΑΘΗΝΑ" and label == "ΑΘΗΝΑΙΩΝ":
                     out.add(code)
                 elif text == "ΘΕΣΣΑΛΟΝΙΚΗ" and label == "ΘΕΣΣΑΛΟΝΙΚΗΣ":
-                    out.add(code)
-                elif (len(text) >= 5 and len(label) >= 5 and text[:-1] == label[:-1]
-                      and text[-1] in GREEK_ENDINGS and label[-1] in GREEK_ENDINGS):
                     out.add(code)
         return out
 
@@ -155,6 +149,10 @@ class GeocodeProxy(BaseHTTPRequestHandler):
             conn.close()
 
     def do_OPTIONS(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        if parsed.path not in ("/api", "/api/"):
+            self._send(404, {}, b'{"error":"not_found"}')
+            return
         self.send_response(204)
         self.send_header("Content-Length", "0")
         self._cors_headers()
@@ -178,9 +176,10 @@ class GeocodeProxy(BaseHTTPRequestHandler):
         layer = next((value for key, value in params if key == "layer"), None)
         if status == 200 and hint and layer == "address":
             try:
-                features = json.loads(body).get("features", [])
+                data = json.loads(body)
             except (ValueError, AttributeError):
-                features = None
+                data = None
+            features = data.get("features") if isinstance(data, dict) else None
             if isinstance(features, list) and not features:
                 hinted = self._hint(parsed.path, params, headers)
                 if hinted is not None:
@@ -205,19 +204,23 @@ class GeocodeProxy(BaseHTTPRequestHandler):
         if status != 200:
             return None
         try:
-            features = json.loads(body).get("features", [])
+            data = json.loads(body)
         except (ValueError, AttributeError):
             return None
-        streets = [
-            feature for feature in features
-            if isinstance(feature, dict)
-            and feature.get("properties", {}).get("type") == "street"
-            and same_street(street, feature.get("properties", {}).get("name"))
-        ]
+        features = data.get("features") if isinstance(data, dict) else None
+        if not isinstance(features, list):
+            return None
+        streets = []
+        for feature in features:
+            properties = feature.get("properties") if isinstance(feature, dict) else None
+            if (isinstance(properties, dict)
+                    and properties.get("type") == "street"
+                    and same_street(street, properties.get("name"))):
+                streets.append(feature)
         if not streets:
             return None
         source = streets[0]
-        properties = source.get("properties", {})
+        properties = source["properties"]
         tachyon_codes = self.server.cadastre.codes_for(
             [properties.get("city"), properties.get("district")]
         )

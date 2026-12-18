@@ -293,6 +293,20 @@ describe("numbered addresses", () => {
     expect(found[0].pts).toEqual([[37.961782, 23.726719]]);
     expect(found[0].hint).toContain("Δήλωση Κτηματολογίου");
   });
+  it("ignores declaration hints on non-street features and unknown sources", async () => {
+    const raw = house("Φωτομάρα", "54", 23.72563, "Αθήνα", 37.96083);
+    const rawHouse = { type: "Feature", ...raw, properties: { ...raw.properties, declaration: { source: "cadastre", count: 1, candidates: [[37.961782, 23.726719]] } } };
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address" ? [rawHouse] : []);
+    const matched = await geocode("Φωτομάρα 54, Αθήνα");
+    expect(matched).toMatchObject([{ address: "matched", pts: [[37.96083, 23.72563]] }]);
+    expect(matched[0].hint ?? "").not.toContain("Κτηματολογίου");
+    const other = declaration(1);
+    other.properties.declaration.source = "other";
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address" ? [other] : []);
+    const preview = await geocode("Φωτομάρα 59, Αθήνα");
+    expect(preview[0]).toMatchObject({ pts: [[37.96083, 23.72563]], address: "unconfirmed" });
+    expect(preview[0].hint ?? "").not.toContain("Κτηματολογίου");
+  });
   it("accepts the provider's municipal-unit spelling for an explicit city", async () => {
     const urls = stubFetch((q, url) => q === "Τσιμισκή 43, Θεσσαλονίκη" && url.searchParams.get("layer") === "address"
       ? [house("Ιωάννη Τσιμισκή", "43", 22.939, "Δημοτική Ενότητα Θεσαλονίκης", 40.635)]

@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -39,6 +40,7 @@ HOUSE = {
 
 class FakeTachyon(http.server.BaseHTTPRequestHandler):
     requests = []
+    override = None
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -46,15 +48,18 @@ class FakeTachyon(http.server.BaseHTTPRequestHandler):
         FakeTachyon.requests.append((parsed.path, params))
         q = params.get("q", [""])[0]
         layer = params.get("layer", [None])[0]
-        if layer == "address":
-            features = [HOUSE] if q.startswith("Διονυσιου") else []
-        elif q.startswith("Διονυσιου"):
-            features = [{**STREET, "properties": {
-                **STREET["properties"], "name": "Διονυσίου Αρεοπαγίτου",
-            }}]
+        if FakeTachyon.override is not None:
+            body = FakeTachyon.override(q, layer)
         else:
-            features = [STREET]
-        body = json.dumps({"type": "FeatureCollection", "features": features}).encode()
+            if layer == "address":
+                features = [HOUSE] if q.startswith("Διονυσιου") else []
+            elif q.startswith("Διονυσιου"):
+                features = [{**STREET, "properties": {
+                    **STREET["properties"], "name": "Διονυσίου Αρεοπαγίτου",
+                }}]
+            else:
+                features = [STREET]
+            body = json.dumps({"type": "FeatureCollection", "features": features}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -72,6 +77,7 @@ def make_cadastre(path: Path) -> None:
         CREATE TABLE city(code TEXT PRIMARY KEY, label TEXT);
         CREATE TABLE point(street TEXT, num INTEGER, city TEXT, x INTEGER, y INTEGER);
         INSERT INTO city VALUES('4501', 'ΔΗΜΟΣ ΑΘΗΝΑΙΩΝ');
+        INSERT INTO city VALUES('4502', 'ΔΗΜΟΣ ΠΕΡΙΣΤΕΡΙΟΥ');
         INSERT INTO city VALUES('5104', 'ΔΗΜΟΣ ΝΙΚΑΙΑΣ - ΑΓΙΟΥ ΙΩΑΝΝΗ ΡΕΝΤΗ');
         INSERT INTO point VALUES('ΦΩΤΟΜΑΡΑ', 56, '4501', 23726719, 37961782);
         INSERT INTO point VALUES('ΦΩΤΟΜΑΡΑ', 56, '4501', 23726593, 37961842);
@@ -110,6 +116,8 @@ class ProxyTest(unittest.TestCase):
 
     def setUp(self):
         FakeTachyon.requests.clear()
+        FakeTachyon.override = None
+        self.addCleanup(setattr, FakeTachyon, "override", None)
 
     def get(self, **params):
         url = self.base + "?" + urllib.parse.urlencode(params)
@@ -158,6 +166,38 @@ class ProxyTest(unittest.TestCase):
         self.assertFalse(gh.same_street("Λεωφόρος Στρατού", "Οδός Στρατού"))
         self.assertTrue(gh.same_street("Λεωφόρος Στρατού", "ΛΕΩΦ. ΣΤΡΑΤΟΥ"))
         self.assertTrue(gh.same_street("Φωτομάρα", "ΦΩΤΟΜΑΡΑ"))
+
+    def test_municipality_matching_is_exact_or_explicit_alias(self):
+        cadastre = self.server.cadastre
+        self.assertEqual(cadastre.codes_for(["Περιστερίος"]), set())
+        self.assertEqual(cadastre.codes_for(["Δήμος Περιστερίου"]), {"4502"})
+        self.assertEqual(cadastre.codes_for(["Αθήνα"]), {"4501"})
+        self.assertEqual(cadastre.codes_for(["Δήμος Αθηναίων"]), {"4501"})
+
+    def test_malformed_backend_responses_fail_closed(self):
+        empty = b'{"type":"FeatureCollection","features":[]}'
+        for bad in (b"{}", b'{"features":null}', b'{"features":"x"}',
+                    b'{"features":[1]}', b'{"features":[{"properties":null}]}'):
+            with self.subTest(bad=bad):
+                FakeTachyon.requests.clear()
+                FakeTachyon.override = lambda q, layer, bad=bad: empty if layer == "address" else bad
+                body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
+                self.assertEqual(body["features"], [])
+                self.assertEqual(len(FakeTachyon.requests), 2)
+        FakeTachyon.override = lambda q, layer: b"{}"
+        body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
+        self.assertEqual(body, {})
+        self.assertEqual(len(FakeTachyon.requests), 3)
+
+    def test_options_matches_get_paths(self):
+        request = urllib.request.Request(self.base, method="OPTIONS")
+        with urllib.request.urlopen(request) as response:
+            self.assertEqual(response.status, 204)
+        request = urllib.request.Request(self.base.replace("/api", "/other"), method="OPTIONS")
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request)
+        self.assertEqual(caught.exception.code, 404)
+        caught.exception.close()
 
     def test_no_hint_without_matching_municipality_or_rows(self):
         for q in (

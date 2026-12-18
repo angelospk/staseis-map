@@ -39,9 +39,9 @@ on failure and at boot, with loopback-only listeners, 256 MiB for Tachyon and
 API with no account data.
 
 Health: query `/api?q=Διονυσιου%20Αρεοπαγιτου%2015&bbox=23.35,37.65,24.15,38.25&limit=1`
-and check the first result's street and house number. For the hint, add
-`&layer=address&hint=1&q=Φωτομάρα%2056,%20Αθήνα`; expect one street feature with
-`declaration.count=2` and two candidates. Inspect
+and check the first result's street and house number. For the hint, query
+`/api?q=Φωτομάρα%2056,%20Αθήνα&layer=address&hint=1&bbox=23.35,37.65,24.15,38.25&limit=8`
+and expect one street feature with `declaration.count=2` and two candidates. Inspect
 `systemctl status staseis-geocode staseis-geocode-tachyon` and their journal on
 the host. The immutable index and binary can be restored from the checksummed
 evaluation artifacts at `/home/harold/tachyon-evaluation` on the mini PC.

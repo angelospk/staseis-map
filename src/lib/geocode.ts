@@ -43,7 +43,8 @@ const placeNames = (p: Record<string, unknown>) =>
 interface Declaration { count: number; candidates: Pt[] }
 const declarationOf = (raw: unknown): Declaration | null => {
   if (!raw || typeof raw !== "object") return null;
-  const d = raw as { count?: unknown; candidates?: unknown };
+  const d = raw as { source?: unknown; count?: unknown; candidates?: unknown };
+  if (d.source !== "cadastre") return null;
   if (typeof d.count !== "number" || !Number.isInteger(d.count) || d.count < 1 || !Array.isArray(d.candidates)) return null;
   const candidates = d.candidates.flatMap((c): Pt[] => {
     if (!Array.isArray(c) || c.length !== 2 || !c.every(x => typeof x === "number" && Number.isFinite(x))) return [];
@@ -87,7 +88,7 @@ export function parsePhoton(body: unknown, query = "", city: CityId = PAGE_CITY)
       : p.osm_key === "place" ? "area" : p.type === "street" || (p.housenumber && !p.name) ? "street" : "poi";
     const place = [p.district ?? p.locality, p.city].filter((x): x is string => typeof x === "string" && x !== label);
     const street = kind === "poi" && p.street ? [[p.street, p.housenumber].filter(Boolean).join(" ")] : [];
-    const declaration = kind === "street" ? declarationOf(p.declaration) : null;
+    const declaration = p.type === "street" ? declarationOf(p.declaration) : null;
     const hint = [...new Set([
       ...(declaration ? [declarationHint(declaration)] : []),
       ...street, ...place,
