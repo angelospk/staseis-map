@@ -34,11 +34,11 @@ const citybus = Object.fromEntries(CITYBUS.map(c => [c.slug, {
   id: c.slug, name: c.name, center: c.center, zoom: c.zoom, radiusKm: c.radiusKm, ready: true, rail: false,
   agency: "ΚΤΕΛ", agencyThe: "Το ΚΤΕΛ", agencyOf: "του Αστικού ΚΤΕΛ", gtfsPage: "https://citybus.gr/", gtfsHost: "citybus.gr", ns: c.code, plan: true,
   inName: c.inName, box: { south: c.box[0], west: c.box[1], north: c.box[2], east: c.box[3] },
-  stats: c.service !== "timetable", alerts: true, telegram: true, service: c.service, hint: "Αστικό ΚΤΕΛ",
+  stats: c.service !== "timetable", alerts: c.service !== "timetable", telegram: c.service !== "timetable", service: c.service, hint: "Αστικό ΚΤΕΛ",
 } satisfies City])) as Record<CitybusSlug, City>;
 
 export const CITIES: Record<CityId, City> = {
-  athens: { id: "athens", name: "Αθήνα", center: [23.73, 37.98], zoom: 11.5, radiusKm: 70, ready: true, rail: true,
+  athens: { id: "athens", name: "Αθήνα", center: [23.7348, 37.9755], zoom: 11.5, radiusKm: 70, ready: true, rail: true,
     agency: "ΟΑΣΑ", agencyThe: "Ο ΟΑΣΑ", agencyOf: "του ΟΑΣΑ", gtfsPage: GTFS_PAGE, gtfsHost: "data.gov.gr", ns: "oasa", plan: true,
     inName: "στην Αθήνα", box: { south: 37.5, west: 22.9, north: 38.5, east: 24.5 },
     stats: true, alerts: true, telegram: true, service: "live", hint: "ΟΑΣΑ · Μετρό · Τραμ · Προαστιακός" },
