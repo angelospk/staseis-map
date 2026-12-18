@@ -103,6 +103,7 @@ const TEXT = "#ffffff";
 // μου» is never sent exactly. The app does the same (approxPoint, lib/data/store.dart).
 const GRID = 0.0025;
 const snap = (x: number) => Number(((Math.floor(x / GRID) + 0.5) * GRID).toFixed(5));
+export const approxPoint = ([lat, lon]: [number, number]): [number, number] => [snap(lat), snap(lon)];
 const flip = ([lat, lon]: [number, number]): [number, number] => [lon, lat];
 const isRec = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -110,9 +111,9 @@ const isRec = (v: unknown): v is Record<string, unknown> =>
 // The grid cell of a point as planUrl sends it: equal keys mean the same snapped point.
 export const planKey = ([lat, lon]: [number, number]) => `${String(snap(lat))},${String(snap(lon))}`;
 
-export function planUrl(base: string, from: [number, number], to: [number, number], afterS?: number): string {
+export function planUrl(base: string, from: [number, number], to: [number, number], afterS?: number, last = false): string {
   const after = afterS == null ? "" : `&after=${Math.floor(afterS / 60) * 60}`;
-  return `${base}/v2/plan?from=${planKey(from)}&to=${planKey(to)}&n=3${after}`;
+  return `${base}/v2/plan?from=${planKey(from)}&to=${planKey(to)}&n=3${after}${last ? "&last=true" : ""}`;
 }
 
 export function parsePlan(body: unknown): PlanResponse | null {
@@ -280,6 +281,11 @@ const WALL = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", year:
 export function athensWall(t: number): number {
   const p = Object.fromEntries(WALL.formatToParts(new Date(t * 1000)).map(x => [x.type, Number(x.value)]));
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) / 1000;
+}
+
+// The hour of the day in Athens (0-23) at a unix second.
+export function athensHour(t: number): number {
+  return Number(WALL.formatToParts(new Date(t * 1000)).find(x => x.type === "hour")?.value ?? 0) % 24;
 }
 
 // «Αναχώρηση στις HH:MM» as `after`: that time today in Athens, or tomorrow once it has passed.

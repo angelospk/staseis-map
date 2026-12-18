@@ -17,6 +17,7 @@
   import { towardsOfId } from "../towards";
   import { boardFallback, signCode, type StopBoard } from "../stops";
   import { firstEta } from "../etaPing";
+  import EveningCard from "./EveningCard.svelte";
   import SmartHomeCard from "./SmartHomeCard.svelte";
 
   let { app }: { app: AppState } = $props();
@@ -127,6 +128,8 @@
     {#snippet header()}
       <h2 class="title">Αγαπημένα</h2>
     {/snippet}
+    <!-- Smart card slot: evening «Τελευταία για σπίτι» (web#108); the generic home card (#107) goes beside it. -->
+    <EveningCard {app} />
     <SmartHomeCard {app} />
     {#if !app.favs.stops.length && !app.favs.lines.length}
       <p class="muted">Πάτα <Icon name="star" size={13} label="το αστέρι" /> σε μια στάση ή γραμμή για να μπει εδώ.</p>
