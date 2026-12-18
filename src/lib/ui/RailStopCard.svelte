@@ -10,7 +10,10 @@
   import type { AppState } from "../state.svelte";
   import Bell from "./Bell.svelte";
   import CardSheet, { whenText } from "./CardSheet.svelte";
+  import Icon from "./Icon.svelte";
   import { firstEta, landedOn } from "../etaPing";
+  import { walkUrl } from "../maps";
+  import { cachedMetroExits, loadMetroExits, type MetroExits } from "../metroExits";
 
   let { app }: { app: AppState } = $props();
 
@@ -61,6 +64,23 @@
   const lineOf = (id: string) => board?.lines.find(l => l.id === id) ?? details[id]?.line;
 
   $effect(() => { if (board) untrack(() => app.retitle(board!.stop.name)); });
+
+  // The station's exits (OSM, offline): loaded once, showed for a metro station only (not a tram or suburban stop).
+  let exits = $state.raw<MetroExits | null>(cachedMetroExits());
+  let allExits = $state(false);
+  $effect(() => {
+    if (!card) return;
+    let live = true;
+    if (!exits) void loadMetroExits().then(e => { if (live) exits = e; });
+    return () => { live = false; };
+  });
+  $effect(() => { void card?.id; allExits = false; });
+  const stationExits = $derived(
+    board && exits && board.stop.modes.includes("metro")
+      ? exits.namedExitsOf(board.stop.name, [board.stop.lat, board.stop.lon])
+      : [],
+  );
+  const shownExits = $derived(allExits || stationExits.length <= 4 ? stationExits : stationExits.slice(0, 4));
 
   // The alert sheet for one row: its line, and every headsign of its direction (the bot matches those).
   let alertFor = $state.raw<{ rail: Omit<RailSpec, "min" | "until">; color: { bg: string; fg: string } } | null>(null);
@@ -125,6 +145,28 @@
         {/each}
       </div>
     {/if}
+    {#if stationExits.length}
+      <section class="exits" aria-labelledby="station-exits-h">
+        <div class="exits-head">
+          <h3 id="station-exits-h">Έξοδοι σταθμού</h3>
+          {#if stationExits.length > 4}
+            <button type="button" class="link more" onclick={() => (allExits = !allExits)}>{allExits ? "Λιγότερες" : `Όλες (${stationExits.length})`}</button>
+          {/if}
+        </div>
+        <ul aria-label="Έξοδοι σταθμού">
+          {#each shownExits as e (e.name)}
+            <li>
+              <Icon name="exit" size={16} />
+              <span class="exit-name">{e.name}</span>
+              {#if e.wheelchair}<span class="lift" role="img" aria-label="Ανελκυστήρας" title="Ανελκυστήρας"><Icon name="lift" size={16} /></span>{/if}
+              <a class="walk" href={walkUrl([e.lat, e.lon])} target="_blank" rel="noopener" title="Οδηγίες με τα πόδια στο Google Maps"
+                aria-label="Οδηγίες με τα πόδια στο Google Maps για {e.name}"><Icon name="walk" size={16} /></a>
+            </li>
+          {/each}
+        </ul>
+        <p class="credit">Έξοδοι: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL)</a></p>
+      </section>
+    {/if}
   </CardSheet>
   {#if alertFor}
     {@const a = alertFor}
@@ -157,4 +199,17 @@
   .times .first { color: var(--fg); }
   .times .live { color: var(--fg); font-weight: 700; }
   .times .sched { font-style: italic; }
+  .exits { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .exits-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .exits h3 { margin: 0; color: var(--muted); font-size: 13px; font-weight: 700; }
+  .exits .more { min-height: 36px; padding: 0 6px; margin-right: -6px; font-size: 12.5px; font-weight: 600; }
+  .exits ul { list-style: none; margin: 2px 0 0; padding: 0; }
+  .exits li { display: flex; align-items: center; gap: 8px; min-height: 40px; color: var(--fg); font-size: 13px; }
+  .exits li > :global(.icon) { color: var(--muted); }
+  .exit-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .lift { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--muted); }
+  .walk { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-right: -6px; border-radius: 8px; color: var(--muted); }
+  .walk:hover { background: var(--control); color: var(--fg); }
+  .credit { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+  .credit a { color: inherit; }
 </style>

@@ -84,9 +84,11 @@ export interface PlanSummary {
 }
 
 // One step of the route view. A walk: metres, minutes, and where it ends (a stop's name; null for the trip's end).
+// A station: the minutes down to the platform (entry), the way out (exit) or a change inside the station (change).
 // A ride: its line, times, stops, and for a change (change: true) the minutes waited at the stop.
 export type PlanStep =
   | { kind: "walk"; m: number; min: number; from: [number, number]; to: [number, number]; toName: string | null; first: boolean }
+  | { kind: "station"; station: string; at: [number, number]; min: number; entry?: boolean; exit?: boolean; change?: boolean; line?: string }
   | { kind: "ride"; ride: PlanRide; depart: string; arrive: string; hops: number; min: number; wait: number; change: boolean;
       fromStop: string | null; toStop: string | null; fromAt: [number, number]; toAt: [number, number] };
 
@@ -168,24 +170,69 @@ export function planSummary(it: Itinerary, r: PlanResponse, nowS: number): PlanS
   };
 }
 
-// The route view of one trip: walk to the stop, the ride, the change, … the walk to the end.
+const RAIL_MODES = new Set(["metro", "tram", "suburban", "rail"]);
+const WALK_MPS = 1.33;   // the planner's walking speed (staseis-rt #216)
+
+// The route view of one trip, as on the app: walk to the stop, the ride, the change, … the walk to the end. The
+// planner counts a station's own minutes into the walks (staseis-rt #207, 120 s a metro end): the part above
+// walking the distance is a station step of its own, down to the platform (entry), out of it (exit), or a change
+// inside it from train to train.
 export function planSteps(it: Itinerary, r: PlanResponse): PlanStep[] {
   const out: PlanStep[] = [];
   let rode = false;
-  it.legs.forEach((l, k) => {
+  let afterRail = false;   // the last ride was a train: a walk from its station starts with the way out
+  let prevEnd = it.depart_at;
+  const lineLabel = (id: string) => r.lines[id]?.label || idLabel(id);
+  const railRide = (l?: PlanLeg | null) => !!l && l.kind === "ride" && RAIL_MODES.has(l.mode ?? r.lines[l.line ?? ""]?.mode ?? "");
+  it.legs.forEach((l, n) => {
     if (l.kind === "ride") {
-      const prev = it.legs[k - 1];
+      const rail = railRide(l);
       out.push({
         kind: "ride", ride: planRide(l, r), depart: hhmm(l.depart_at), arrive: hhmm(l.arrive_at), hops: l.hops ?? 0,
         min: minutes(l.arrive_at - l.depart_at), change: rode,
-        wait: prev ? Math.max(0, Math.round((l.depart_at - prev.arrive_at) / 60)) : 0,
+        wait: Math.max(0, Math.round((l.depart_at - prevEnd) / 60)),
         fromStop: l.from.stop, toStop: l.to.stop, fromAt: [l.from.lat, l.from.lon], toAt: [l.to.lat, l.to.lon],
       });
       rode = true;
-    } else if (isWalk(l)) {
-      out.push({ kind: "walk", m: l.distance_m ?? 0, min: minutes(l.arrive_at - l.depart_at), from: [l.from.lat, l.from.lon],
-        to: [l.to.lat, l.to.lon], toName: l.to.stop ? stopName(r, l.to.stop) : null, first: k === 0 });
+      afterRail = rail;
+    } else if (l.kind === "walk") {
+      const next = n + 1 < it.legs.length ? it.legs[n + 1] : null;
+      const from = l.from.stop ? stopName(r, l.from.stop) : "";
+      const fromAt: [number, number] = [l.from.lat, l.from.lon];
+      const toAt: [number, number] = [l.to.lat, l.to.lon];
+      const dist = l.distance_m ?? 0;
+      const extra = l.arrive_at - l.depart_at - dist / WALK_MPS;   // the station's minutes in this walk
+      // A change from train to train inside one station: its minutes are the station's.
+      if (afterRail && railRide(next) && l.from.stop != null && dist < WALK_MIN_M) {
+        out.push({ kind: "station", station: from, at: fromAt, min: Math.max(0, Math.round((l.arrive_at - l.depart_at) / 60)),
+          change: true, line: lineLabel(next!.line ?? "") });
+      } else {
+        // Before a train: the way in, down to the platform, after the walk to the station.
+        const into = !afterRail && railRide(next) && l.to.stop != null ? extra : 0;
+        if (dist < WALK_MIN_M) {
+          // A trip that starts in the station: no street to walk, only the way down.
+          if (into >= 60) {
+            out.push({ kind: "station", station: stopName(r, l.to.stop!), at: toAt, min: Math.round(into / 60), entry: true });
+          }
+        } else {
+          let walkMin = Math.max(0, Math.round((l.arrive_at - l.depart_at) / 60));
+          // After a train the planner counts the station's way out in this walk: its own station step first.
+          const outExtra = afterRail && l.from.stop != null ? extra : 0;
+          if (outExtra >= 60) {
+            const outMin = Math.min(walkMin, Math.round(outExtra / 60));
+            out.push({ kind: "station", station: from, at: fromAt, min: outMin, exit: true });
+            walkMin -= outMin;
+          }
+          const inMin = into >= 60 ? Math.min(walkMin, Math.round(into / 60)) : 0;
+          walkMin -= inMin;
+          out.push({ kind: "walk", m: dist, min: walkMin, from: fromAt, to: toAt, toName: l.to.stop ? stopName(r, l.to.stop) : null, first: n === 0 });
+          if (inMin > 0) {
+            out.push({ kind: "station", station: stopName(r, l.to.stop!), at: toAt, min: inMin, entry: true });
+          }
+        }
+      }
     }
+    prevEnd = l.arrive_at;
   });
   return out;
 }
