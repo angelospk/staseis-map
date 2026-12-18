@@ -24,9 +24,6 @@ const fakeStorage = {
   getItem: (k: string) => ls.get(k) ?? null,
   setItem: (k: string, v: string) => { ls.set(k, v); },
   removeItem: (k: string) => { ls.delete(k); },
-  clear: () => ls.clear(),
-  key: (i: number) => [...ls.keys()][i] ?? null,
-  get length() { return ls.size; },
 };
 
 async function load() {

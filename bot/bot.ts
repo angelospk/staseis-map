@@ -892,8 +892,11 @@ export class Bot {
         continue;
       }
       let hits: (RuleHit & { key?: string })[];
-      if (a.rule) hits = this.ruleCheck(a, a.rule, line, live, stat, nowS);
-      else {
+      if (a.rule) {
+        const before = a.watch.fired.length;
+        hits = this.ruleCheck(a, a.rule, line, live, stat, nowS);
+        if (a.watch.fired.length !== before) seen = true;
+      } else {
         const w = this.watches.get(a.id) ?? new AlertWatch(a.watch);
         this.watches.set(a.id, w);
         hits = w.check(a.spec, { [line]: live }, { [line]: stat }, nowS, this.citybus);
@@ -945,7 +948,9 @@ export class Bot {
       if (pastStop(stat, stops, at.i, v)) { drop(); continue; }
       const left = approaching(stops, at.i, v, nowS, stat);
       if (left == null) continue;
-      const eta_s = etaTo(variant, stat, v, at.i, nowS, this.citybus);
+      const recovered = stops[at.i - left + 1];
+      const vEta = recovered && recovered !== v.next_stop_id ? { ...v, next_stop_id: recovered } : v;
+      const eta_s = etaTo(variant, stat, vEta, at.i, nowS, this.citybus);
       const key = `${line}|${v.trip_id ?? `${v.id}|${v.variant}`}|${at.i}`;
       const h = { line, vehicle: v.id, left, stop: stops[at.i], delay_s: v.delay_s, eta_s };
       // Within the hour only: a bus waiting at its start grows a delay long before it matters.
@@ -974,8 +979,10 @@ export class Bot {
       const stops = stat.variants[at.id]?.stops;
       if (!stops) continue;
       if (pastStop(stat, stops, at.i, v)) return true;
-      hit.seenAt = Math.max(hit.seenAt, Math.floor(nowS));
-      return false;
+      if (approaching(stops, at.i, v, nowS, stat) != null) {
+        hit.seenAt = Math.max(hit.seenAt, Math.floor(nowS));
+        return false;
+      }
     }
     return false;
   }

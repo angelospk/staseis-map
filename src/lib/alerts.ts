@@ -21,44 +21,38 @@ function alongPosition(variant: Variant, v: Vehicle): number | null {
   return distanceM([lon, lat], [v.lon, v.lat]) <= ALONG_FIX_M ? at : null;
 }
 
-// True when the position alone puts v past stop i of its variant (pastByPosition in the app's eta.dart);
+// The bus's position relative to stop i of its variant: passed, or still before it with stops left;
 // null when the static geometry or the stop's place on it is missing.
-function pastByPosition(st: LineStatic, variant: Variant, v: Vehicle, i: number): boolean | null {
+function positionState(st: LineStatic, variant: Variant, v: Vehicle, i: number): { passed: true } | { passed: false; left: number | null } | null {
   if (variant.shape.length < 2) return null;
   const { known, all } = cachedStops(variant, st.stops);
   const k = known.findIndex(s => s.i === i);
   if (k < 0) return null;
   const off = all[k], along = alongPosition(variant, v);
-  if (along != null) return along - off > PASSED_M;
-  const cands = projectCandidates(variant.shape, [v.lon, v.lat]);
-  return cands.length > 0 && cands.every(c => c.s - off > PASSED_M);
-}
-
-// Stops left to stops[i] from the position alone, when next_stop_id is noisy, or null if it cannot place v.
-function positionLeft(st: LineStatic, variant: Variant, v: Vehicle, i: number): number | null {
-  if (variant.shape.length < 2) return null;
-  const { known, all } = cachedStops(variant, st.stops);
-  const k = known.findIndex(s => s.i === i);
-  if (k < 0) return null;
-  let s = alongPosition(variant, v);
-  if (s == null) {
+  let s: number;
+  if (along != null) {
+    if (along - off > PASSED_M) return { passed: true };
+    s = along;
+  } else {
     const cands = projectCandidates(variant.shape, [v.lon, v.lat]);
     if (!cands.length) return null;
+    if (cands.every(c => c.s - off > PASSED_M)) return { passed: true };
     s = Math.min(...cands.map(c => c.s));
   }
-  for (let j = 0; j <= k; j++) if (all[j] >= s - PASSED_M) return i - known[j].i + 1;
-  return null;
+  for (let j = 0; j <= k; j++) if (all[j] >= s - PASSED_M) return { passed: false, left: i - known[j].i + 1 };
+  return { passed: false, left: null };
 }
 
 // Past stops[i] by both next_stop_id and position (pastStop in the app's rules.dart): a noisy
-// next_stop_id alone does not end a run. A stop the variant passes twice never counts as past.
+// next_stop_id alone does not end a run, and missing geometry never counts as GPS agreement.
+// A stop the variant passes twice never counts as past.
 export function pastStop(st: LineStatic, stops: string[], i: number, v: Vehicle): boolean {
   const next = v.next_stop_id;
   if (!next) return false;
   const k = stops.indexOf(next);
   if (!(k > i && stops.indexOf(next, k + 1) < 0)) return false;
   const variant = v.variant ? st.variants[v.variant] : undefined;
-  return variant != null && pastByPosition(st, variant, v, i) !== false;
+  return variant != null && positionState(st, variant, v, i)?.passed === true;
 }
 
 // Stops left to the boarding stop stops[i], itself included (1 = the bus's next stop is yours), or
@@ -73,8 +67,8 @@ export function approaching(stops: string[], i: number, v: Vehicle, nowS: number
   if (k <= i) return i - k + 1;
   if (!st) return null;
   const variant = v.variant ? st.variants[v.variant] : undefined;
-  if (!variant || pastByPosition(st, variant, v, i) !== false) return null;
-  return positionLeft(st, variant, v, i);
+  const pos = variant ? positionState(st, variant, v, i) : null;
+  return pos && !pos.passed ? pos.left : null;
 }
 
 // until: Unix s. name: the boarding stop's name in the planner's index; a static file with another
@@ -115,7 +109,9 @@ export class AlertWatch {
         const key = `${line}|${v.trip_id ?? `${v.id}|${v.variant}`}|${at.i}`;
         if (this.fired.has(key)) continue;
         this.fired.set(key, nowS);
-        const up = upcomingStops(variant, st.stops, v, useSpeed).find(x => x.i === at.i);
+        const recovered = stops[at.i - left + 1];
+        const vEta = recovered && recovered !== v.next_stop_id ? { ...v, next_stop_id: recovered } : v;
+        const up = upcomingStops(variant, st.stops, vEta, useSpeed).find(x => x.i === at.i);
         const eta_s = up ? Math.max(0, up.at - nowS) : null;
         hits.push({ line, vehicle: v.id, left, stop: stops[at.i], delay_s: v.delay_s, ...(eta_s != null && { eta_s }) });
       }
