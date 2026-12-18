@@ -118,9 +118,13 @@ describe("the lookup", () => {
     const rideOnly: PlanStep[] = [rideStep("M3"),
       { kind: "walk", m: 120, min: 2, from: [37.9751, 23.73574], to: snapped, toName: null, first: false }];
     expect(stepExit(exits, rideOnly, 0, home, dest)).toMatchObject({ entry: false, exit: { name: "Πλατεία Συντάγματος", wheelchair: true } });
-    // A bus has no station exits; a ride followed by a station step is not an outdoor walk.
+    // Only a metro ride names a station exit: not a bus, tram, suburban line or a ride followed by a station step.
     const bus: PlanStep[] = [{ ...rideStep("040"), ride: { ...rideStep("040").ride, kind: "bus", mode: "bus", label: "040" } }, rideOnly[1]];
     expect(stepExit(exits, bus, 0, home, dest)).toBeNull();
+    const tramLabel: PlanStep[] = [rideStep("T6"), rideOnly[1]];
+    expect(stepExit(exits, tramLabel, 0, home, dest)).toBeNull();
+    const suburban: PlanStep[] = [{ ...rideStep("Π1"), ride: { ...rideStep("Π1").ride, kind: "suburban", mode: "suburban", label: "Π1" } }, rideOnly[1]];
+    expect(stepExit(exits, suburban, 0, home, dest)).toBeNull();
     const viaStation: PlanStep[] = [rideStep("M3"), { kind: "station", station: "Σύνταγμα", at: [37.9751, 23.73574], min: 2, exit: true }];
     expect(stepExit(exits, viaStation, 0, home, dest)).toBeNull();
   });

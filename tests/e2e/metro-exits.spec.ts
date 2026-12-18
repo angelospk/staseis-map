@@ -6,7 +6,8 @@ import { expect, test, geocoder } from "./net";
 const OSM_CREDIT = /© OpenStreetMap contributors \(ODbL\)/;
 // 404 console lines of map tiles and label fonts outside the recording's view (net.missing names them).
 const MAP_404 = /Failed to load resource: the server responded with a status of 404 \(Not Found\)$/;
-const NO_MAP_MISSING = /\/v2\/plan\?|\/vehicles\/tiles\/|tiles\.openfreemap\.org\/fonts\//;
+const NO_STOP_MISSING = /\/vehicles\/tiles\/|tiles\.openfreemap\.org\/fonts\//;
+const NO_TRIP_MISSING = /\/v2\/plan\?|\/vehicles\/tiles\/|tiles\.openfreemap\.org\/fonts\//;
 
 test("a metro station card lists its named exits, lifts and walking directions, with OSM credit", async ({ page, net }) => {
   test.setTimeout(120_000);   // the film slows every step down
@@ -35,11 +36,11 @@ test("a metro station card lists its named exits, lifts and walking directions, 
   await expect(exits.getByRole("listitem")).toHaveCount(4);
 
   // The station's stop card moves the map onto a view the recording lacks: only map tiles and label fonts may be missing.
-  expect(net.missing.filter(u => !NO_MAP_MISSING.test(u))).toEqual([]);
+  expect(net.missing.filter(u => !NO_STOP_MISSING.test(u))).toEqual([]);
   expect(net.errors.filter(e => !MAP_404.test(e))).toEqual([]);
 });
 
-test("a tram stop card shows no station exits", async ({ page, net }) => {
+test("a tram or suburban stop card shows no station exits", async ({ page, net }) => {
   await net.replay("athens-trip");
   net.answer(/\/v2\/stops\/stasy%3A[^/]*-tram$/i, {
     stop: { id: "stasy:συνταγμα-tram", name: "Σύνταγμα", name_en: null, lat: 37.9751, lon: 23.7357, modes: ["tram"], lines: [], source: "stasy" },
@@ -49,7 +50,17 @@ test("a tram stop card shows no station exits", async ({ page, net }) => {
   await expect(page.getByRole("heading", { name: "Σύνταγμα" })).toBeVisible();
   await expect(page.getByText("Τραμ", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Έξοδοι σταθμού" })).toHaveCount(0);
-  expect(net.missing.filter(u => !NO_MAP_MISSING.test(u))).toEqual([]);
+
+  // A Proastiakos stop has no metro exits either.
+  net.answer(/\/v2\/stops\/stasy%3A[^/]*-metro$/i, {
+    stop: { id: "stasy:συνταγμα-metro", name: "Σύνταγμα", name_en: null, lat: 37.9751, lon: 23.7357, modes: ["suburban"], lines: [], source: "stasy" },
+    lines: [], arrivals: [],
+  });
+  await page.goto(`/athens/stop/${encodeURIComponent("stasy-συνταγμα-metro")}`);
+  await expect(page.getByRole("heading", { name: "Σύνταγμα" })).toBeVisible();
+  await expect(page.getByText("Προαστιακός", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Έξοδοι σταθμού" })).toHaveCount(0);
+  expect(net.missing.filter(u => !NO_STOP_MISSING.test(u))).toEqual([]);
   expect(net.errors.filter(e => !MAP_404.test(e))).toEqual([]);
 });
 
@@ -128,7 +139,7 @@ test("a planner trip names the entrance and exit nearest to the walk before and 
   await expect(exit).toContainText("Έξοδος: Βασιλίσσης Σοφίας/Ριζάρη");
   await expect(exit.getByRole("img", { name: "Ανελκυστήρας" })).toBeVisible();
   // The opened trip moves the map onto its metro ride: only map tiles and label fonts may be missing from the recording.
-  expect(net.missing.filter(u => !NO_MAP_MISSING.test(u))).toEqual([]);
+  expect(net.missing.filter(u => !NO_TRIP_MISSING.test(u))).toEqual([]);
   expect(net.errors.filter(e => !MAP_404.test(e))).toEqual([]);
 });
 
@@ -142,6 +153,6 @@ test("a ride straight to a street walk (no exit step) names the station exit on 
   await expect(ride).toContainText("Έξοδος: Βασιλίσσης Σοφίας/Ριζάρη");
   await expect(ride.getByRole("img", { name: "Ανελκυστήρας" })).toBeVisible();
   await expect(steps.getByText(/Έξοδος από τον σταθμό/)).toHaveCount(0);
-  expect(net.missing.filter(u => !NO_MAP_MISSING.test(u))).toEqual([]);
+  expect(net.missing.filter(u => !NO_TRIP_MISSING.test(u))).toEqual([]);
   expect(net.errors.filter(e => !MAP_404.test(e))).toEqual([]);
 });

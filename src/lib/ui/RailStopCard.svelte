@@ -71,7 +71,7 @@
   $effect(() => {
     if (!card) return;
     let live = true;
-    if (!exits) void loadMetroExits().then(e => { if (live) exits = e; });
+    if (!exits) void loadMetroExits().then(() => { if (live) exits = cachedMetroExits(); });
     return () => { live = false; };
   });
   $effect(() => { void card?.id; allExits = false; });

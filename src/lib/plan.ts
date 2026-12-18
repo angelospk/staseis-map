@@ -133,6 +133,7 @@ const idLabel = (id: string) => id.slice(id.indexOf(":") + 1);
 
 const stopName = (r: PlanResponse, id: string) => titleCase(r.stops[id]?.name ?? id);
 const minutes = (s: number) => Math.max(1, Math.round(s / 60));
+const walkMinutes = (s: number) => Math.max(1, Math.ceil(s / 60));
 const isWalk = (l: PlanLeg) => l.kind === "walk" && (l.distance_m ?? 0) >= WALK_MIN_M;
 
 function planRide(l: PlanLeg, r: PlanResponse): PlanRide {
@@ -156,7 +157,7 @@ export function planSummary(it: Itinerary, r: PlanResponse, nowS: number): PlanS
   const rides: PlanRide[] = [], chain: ChainItem[] = [];
   for (const l of it.legs) {
     if (l.kind === "ride") { chain.push({ kind: "ride", ride: rides.length }); rides.push(planRide(l, r)); }
-    else if (isWalk(l)) chain.push({ kind: "walk", min: minutes(l.arrive_at - l.depart_at) });
+    else if (isWalk(l)) chain.push({ kind: "walk", min: walkMinutes(l.arrive_at - l.depart_at) });
   }
   return {
     depart: hhmm(it.depart_at),

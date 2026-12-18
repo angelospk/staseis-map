@@ -162,10 +162,10 @@ export function stepExit(
   if (!exits || index < 0 || index >= steps.length) return null;
   const s = steps[index];
   if (s.kind === "ride") {
-    // Timed results can go directly from a ride to a street walk, without an exit leg.
-    if (s.ride.kind === "bus" || isTram(s.ride.kind, s.ride.label) || index + 1 >= steps.length) return null;
+    // A metro ride can go straight to a street walk, without an exit step.
+    if (s.ride.kind !== "metro" || isTram(s.ride.kind, s.ride.label) || !s.ride.to) return null;
     const next = steps[index + 1];
-    if (next?.kind !== "walk" || !s.ride.to) return null;   // no named exit for an internal transfer
+    if (next?.kind !== "walk") return null;   // no named exit for an internal transfer
     const e = exits.bestExit(s.ride.to, next.toName === null ? to : next.to, s.toAt);
     return e ? { exit: e, entry: false } : null;
   }

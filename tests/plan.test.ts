@@ -185,8 +185,8 @@ describe("rideKind", () => {
 describe("the chain of a row", () => {
   it("walks (in minutes) and rides in order, without a 0 m walk", () => {
     const s = planSummary(twoRides.itineraries[0], twoRides, 0);
-    // 0 m walk to Σύνταγμα left out; 95 m change walk = 200 s → 3′; 515 m to the end = 400 s → 7′.
-    expect(s.chain).toEqual([{ kind: "ride", ride: 0 }, { kind: "walk", min: 3 }, { kind: "ride", ride: 1 }, { kind: "walk", min: 7 }]);
+    // 0 m walk to Σύνταγμα left out; 95 m change walk = 200 s → 4′ (ceil, as the steps); 515 m to the end = 400 s → 7′.
+    expect(s.chain).toEqual([{ kind: "ride", ride: 0 }, { kind: "walk", min: 4 }, { kind: "ride", ride: 1 }, { kind: "walk", min: 7 }]);
     expect(s.rides.map(r => r.kind)).toEqual(["metro", "bus"]);
   });
   it("leaves out a short walk inside a stop (under 40 m)", () => {

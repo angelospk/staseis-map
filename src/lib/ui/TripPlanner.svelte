@@ -20,7 +20,7 @@
   import Bell from "./Bell.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import { walkUrl } from "../maps";
-  import { cachedMetroExits, loadMetroExits, stepExit, type MetroExits } from "../metroExits";
+  import { cachedMetroExits, loadMetroExits, stepExit, type MetroExits, type NamedMetroExit } from "../metroExits";
   import { alertTargets, anyMetro, boardings, centre, distM, findTransfers, findTrips, geocode, legTrip, loadTripIndex, metroDirect, metroPlaces, nearestStation, places, searchPlaces,
     staleIndex, suggest, termini, toggleTripLine, type Pt, type TripIndex, type TripLine, type TripTransfer } from "../trip";
 
@@ -382,11 +382,10 @@
   $effect(() => {
     if (!detailIt) return;
     let live = true;
-    if (!metroExits) void loadMetroExits().then(e => { if (live) metroExits = e; });
+    if (!metroExits) void loadMetroExits().then(() => { if (live) metroExits = cachedMetroExits(); });
     return () => { live = false; };
   });
   const exitFor = (k: number) => metroExits && from && to ? stepExit(metroExits, steps, k, from.pts[0], to.pts[0]) : null;
-  const hasExitStep = (k: number) => { const n = steps[k + 1]; return n?.kind === "station" && !!n.exit; };
   type StationStep = Extract<PlanStep, { kind: "station" }>;
   function stationTitle(st: StationStep): string {
     if (st.entry) return `Στην αποβάθρα · σταθμός ${st.station}`;
@@ -593,6 +592,14 @@
   <span class="mode" style:--c={r.color} style:--t={r.text}><Icon name={stepIcon(r)} size={14} />{r.label}</span>
 {/snippet}
 
+{#snippet via(ex: { exit: NamedMetroExit; entry: boolean }, label: string)}
+  <span class="via">
+    <Icon name="exit" size={14} />
+    <span>{label}: {ex.exit.name}</span>
+    {#if ex.exit.wheelchair}<span class="lift" role="img" aria-label="Ανελκυστήρας" title="Ανελκυστήρας"><Icon name="lift" size={14} /></span>{/if}
+  </span>
+{/snippet}
+
 <div class="trip" role="dialog" tabindex="-1" aria-labelledby="trip-h" {@attach focusIn}
   onkeydown={e => { if (e.key === "Escape" && !openField) { e.stopPropagation(); if (detail) backToList(); else close(); } }}>
   {#if folded && from && to && (planShown || detailSum || trips || planRows.length)}
@@ -642,13 +649,7 @@
           <li class="st station" style:--c={stationColor(k)}>
             <span class="body">
               <span class="stile"><Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span></span>
-              {#if ex}
-                <span class="via">
-                  <Icon name="exit" size={14} />
-                  <span>{st.entry ? "Είσοδος" : "Έξοδος"}: {ex.exit.name}</span>
-                  {#if ex.exit.wheelchair}<span class="lift" role="img" aria-label="Ανελκυστήρας" title="Ανελκυστήρας"><Icon name="lift" size={14} /></span>{/if}
-                </span>
-              {/if}
+              {#if ex}{@render via(ex, st.entry ? "Είσοδος" : "Έξοδος")}{/if}
             </span>
           </li>
         {:else if st.kind === "walk"}
@@ -661,6 +662,7 @@
             </span>
           </li>
         {:else}
+          {@const ex = exitFor(k)}
           {#if st.change}<li class="st xfer"><span class="body"><Icon name="swap" size={14} /> Αλλαγή · αναμονή {st.wait}′</span></li>{/if}
           <li class="st ride" style:--c={st.ride.color}>
             <span class="sl"><span class="t tnum">{st.depart}</span><i class="node" aria-hidden="true"></i>
@@ -668,16 +670,7 @@
             <span class="body">
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
               <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′</small>
-              {#if !hasExitStep(k)}
-                {@const ex = exitFor(k)}
-                {#if ex}
-                  <span class="via">
-                    <Icon name="exit" size={14} />
-                    <span>Έξοδος: {ex.exit.name}</span>
-                    {#if ex.exit.wheelchair}<span class="lift" role="img" aria-label="Ανελκυστήρας" title="Ανελκυστήρας"><Icon name="lift" size={14} /></span>{/if}
-                  </span>
-                {/if}
-              {/if}
+              {#if ex}{@render via(ex, "Έξοδος")}{/if}
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
               <button type="button" class="sname" title="Η στάση στον χάρτη" onclick={() => focusStop(st.toAt)}>Αποβίβαση: {st.ride.to}</button></span>
