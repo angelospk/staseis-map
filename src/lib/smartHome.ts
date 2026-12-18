@@ -1,0 +1,38 @@
+// The one smart card at the top of «Κοντά σου» and «Αγαπημένα» (app: lib/core/home_sheet.dart pickSmart):
+// «Πάμε δουλειά» on a weekday morning at home, «Γυρνάς σπίτι» away from home (the evening 19:00–03:00 is
+// the last-rides card, #108), else the next bus of a favourite stop; without Home and favourites it asks
+// where home is. Pure: no fetch, no DOM.
+
+import { distM, type Pt } from "./geo";
+import type { FavStop } from "./favs";
+import { athensWall } from "./plan";
+
+export type SmartKind = "toWork" | "goHome" | "eveningHome" | "askHome" | "nextFav" | "none";
+
+export const HOME_NEAR_M = 500; // closer than this the user is home
+
+const athensClock = (nowS: number) => new Date(athensWall(nowS) * 1000); // read the wall clock in UTC fields
+
+export function pickSmart(o: { nowS: number; me: Pt | null; home: Pt | null; work: Pt | null; hasFav: boolean }): SmartKind {
+  const rest: SmartKind = o.hasFav ? "nextFav" : "none";
+  if (!o.me) return rest;
+  if (!o.home) return o.hasFav ? "nextFav" : "askHome";
+  const w = athensClock(o.nowS);
+  const hour = w.getUTCHours(), day = w.getUTCDay(); // 0 = Sunday
+  if (distM(o.me, o.home) >= HOME_NEAR_M) {
+    return hour >= 19 || hour < 3 ? "eveningHome" : "goHome";
+  }
+  if (o.work && day >= 1 && day <= 5 && hour >= 6 && hour < 10) return "toWork";
+  return rest;
+}
+
+// The favourite stop of the time of day: in the morning (Athens before 15:00) the one near Home, after
+// that near Work; without saved places the first stop keeps its place in the list.
+export function pickFavStop(stops: FavStop[], o: { nowS: number; home: Pt | null; work: Pt | null }): FavStop | null {
+  if (!stops.length) return null;
+  const morning = athensClock(o.nowS).getUTCHours() < 15;
+  const at = morning ? o.home ?? o.work : o.work ?? o.home;
+  if (!at) return stops[0];
+  const d = (s: FavStop) => distM([s.lat, s.lon], at);
+  return stops.reduce((best, s) => (d(s) < d(best) ? s : best), stops[0]);
+}
