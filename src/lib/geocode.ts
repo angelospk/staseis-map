@@ -55,29 +55,29 @@ export function parsePhoton(body: unknown, query = ""): Place[] {
 // city its tile box.
 export const GEOCODE_BOX = {
   ...Object.fromEntries(Object.values(CITIES).map(c => [c.id, `${c.box.west},${c.box.south},${c.box.east},${c.box.north}`])),
-  athens: "23.35,37.65,24.15,38.25",
+  athens: "23.3,37.6,24.2,38.35",
   thessaloniki: "22.70,40.45,23.20,40.80",
 } as Record<CityId, string>;
 
 // Areas and streets (Ταύρος has no stop of its name), from Photon (OpenStreetMap data, made for search
 // as you type; the caller waits for a pause in typing). Answers are cached; a point biases them to the
 // places near it, and a house number the map does not know falls back to its street.
-const GEOCODE_URL = import.meta.env.VITE_GEOCODE_URL || "https://photon.komoot.io/api/";
+const GEOCODE_URL = import.meta.env.VITE_GEOCODE_URL || "https://geocode.haroldpoi.dev/api";
 const geocoded = new Map<string, Place[]>();
 export async function geocode(query: string, signal?: AbortSignal, near?: Pt): Promise<Place[]> {
   // About 1 km: the point is sent as it is cached, so one answer serves the points near it.
-  const at = near?.map(x => Number(x.toFixed(2)));
-  const q = query.trim(), key = `${fold(q)}|${at ?? ""}`;
+  // Without a point, bias to the page city's centre (as the app does).
+  const center = CITIES[PAGE_CITY].center;
+  const at = (near ?? [center[1], center[0]]).map(x => Number(x.toFixed(2)));
+  const q = query.trim(), key = `${fold(q)}|${at}`;
   const hit = geocoded.get(key);
   if (hit) return hit;
   const ask = async (qq: string) => {
     const u = new URL(GEOCODE_URL);
     // The page's city only.
     Object.entries({ q: qq, bbox: GEOCODE_BOX[PAGE_CITY], limit: "8" }).forEach(([k, v]) => u.searchParams.set(k, v));
-    if (at) {
-      u.searchParams.set("lat", String(at[0]));
-      u.searchParams.set("lon", String(at[1]));
-    }
+    u.searchParams.set("lat", String(at[0]));
+    u.searchParams.set("lon", String(at[1]));
     const r = await fetch(u, { signal });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const [west, south, east, north] = GEOCODE_BOX[PAGE_CITY].split(",").map(Number);

@@ -21,12 +21,13 @@ describe("geocode", () => {
     await geocode("Μασούτης", undefined, [37.96, 23.7]);
     expect(urls[0].searchParams.get("lat")).toBe("37.96");
     expect(urls[0].searchParams.get("lon")).toBe("23.7");
-    expect(urls[0].searchParams.get("bbox")).toBe("23.35,37.65,24.15,38.25");
+    expect(urls[0].searchParams.get("bbox")).toBe("23.3,37.6,24.2,38.35");
   });
-  it("sends no point without one", async () => {
+  it("biases to the city centre without a point", async () => {
     const urls = stubFetch(() => [street("Αμερικής")]);
     await geocode("Σκλαβενίτης");
-    expect(urls[0].searchParams.has("lat")).toBe(false);
+    expect(urls[0].searchParams.get("lat")).toBe("37.98");
+    expect(urls[0].searchParams.get("lon")).toBe("23.73");
   });
   it("finds the street when OpenStreetMap does not know the house number", async () => {
     const urls = stubFetch(q => (q === "Πανεπιστημίου" ? [street("Πανεπιστημίου")] : []));

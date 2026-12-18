@@ -59,7 +59,7 @@ test("Tachyon: an accentless address opens its pin and becomes the trip destinat
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Διονυσιου Αρεοπαγιτου 15");
   const url = new URL((await request).url());
   expect(url.searchParams.get("q")).toBe("Διονυσιου Αρεοπαγιτου 15");
-  const endpoint = new URL(process.env.VITE_GEOCODE_URL || "https://photon.komoot.io/api/");
+  const endpoint = new URL(process.env.VITE_GEOCODE_URL || "https://geocode.haroldpoi.dev/api");
   expect(url.origin + url.pathname).toBe(endpoint.origin + endpoint.pathname);
   const address = page.getByRole("button", { name: /Διονυσίου Αρεοπαγίτου 15/ }).first();
   // An address must use the street icon, not the area icon (place=house in Tachyon).
