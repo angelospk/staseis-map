@@ -117,7 +117,8 @@ async function openRizariTrip(page: Page) {
 
 function rizariPlace(net: { answer(match: RegExp, body: unknown): void }) {
   net.answer(geocoder, { type: "FeatureCollection", features: [] });
-  net.answer(/photon\.komoot\.io\/api\/\?q=%CE%A1%CE%B9%CE%B6/, {
+  // Both the default Photon URL and the Tachyon geocoder (VITE_GEOCODE_URL) carry q first.
+  net.answer(/\/api\/?\?q=%CE%A1%CE%B9%CE%B6/, {
     type: "FeatureCollection",
     features: [{
       type: "Feature", geometry: { type: "Point", coordinates: [23.746, 37.9757] },
