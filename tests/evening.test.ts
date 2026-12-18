@@ -95,6 +95,13 @@ describe("evening rides home (web#108)", () => {
     const emptyAfter = eveningOptions([p], { "oasa:1": [] }, offline);
     expect(emptyAfter.find(o => o.first.run === "first")?.canCatch(now)).toBe(false);
 
+    // A fresh plan changing only the onward transfer still drops the missing first run.
+    const changed: PlanResponse = {
+      ...p,
+      itineraries: p.itineraries.map(it => ({ ...it, legs: it.legs.map(l => (l.run === "link" ? { ...l, run: "link2" } : l)) })),
+    };
+    expect(eveningOptions([changed], { "oasa:1": [] }, options).find(o => o.first.run === "first")?.canCatch(now)).toBe(false);
+
     const cancelledRows = parseBoardings({ arrivals: [{ run: "first", at: now + 600, source: "timetable", status: "cancelled" }] });
     const cancelled = eveningOptions([p], { "oasa:1": cancelledRows }, options);
     const cancelledFailed = eveningOptions([p], { "oasa:1": null }, cancelled);

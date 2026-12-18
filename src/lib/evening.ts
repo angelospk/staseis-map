@@ -150,13 +150,26 @@ export class EveningOption {
   }
 }
 
+// Boarding history belongs to the first stop + first run, not the whole itinerary: a fresh plan can
+// change the onward legs while the first ride stays the same.
+const boardingKey = (first: PlanLeg) =>
+  `${first.from.stop ?? ""}|${first.run ?? `${first.line ?? ""}@${first.depart_at}`}`;
+
 // The last rides home of tonight, matched with the live boards of their first stop.
 export function eveningOptions(
   plans: readonly PlanResponse[],
   boards: Record<string, Boarding[] | null | undefined>,
   previous: readonly EveningOption[] = [],
 ): EveningOption[] {
-  const prior = new Map(previous.map(o => [o.key, o]));
+  const prior = new Map<string, { dropped: boolean; seenLive: boolean; cancelled: Boarding | null }>();
+  for (const o of previous) {
+    const k = boardingKey(o.first), p = prior.get(k);
+    prior.set(k, {
+      dropped: (p?.dropped ?? false) || o.dropped,
+      seenLive: (p?.seenLive ?? false) || o.seenLive,
+      cancelled: p?.cancelled ?? (o.boarding?.cancelled ? o.boarding : null),
+    });
+  }
   const out = new Map<string, EveningOption>();
   for (const plan of plans) {
     for (const trip of plan.itineraries) {
@@ -164,15 +177,15 @@ export function eveningOptions(
       if (!first || !validTiming(trip)) continue;
       const stop = first.from.stop;
       const rows = stop == null ? null : boards[stop];
-      const old = prior.get(new EveningOption(plan, trip, first, null).key);
+      const old = prior.get(boardingKey(first));
       let arrival = first.run == null || rows == null ? null : rows.find(a => a.run === first.run) ?? null;
       // A failed board request falls back to the timetable, but keeps a known cancellation and the
       // record of a run seen live before, so a later successful empty board still drops it.
-      if (rows == null && old?.boarding?.cancelled === true) arrival = old.boarding;
+      if (rows == null && old?.cancelled) arrival = old.cancelled;
       const seenLive = old?.seenLive === true || arrival?.live === true;
       const dropped = rows == null
         ? old?.dropped === true
-        : arrival == null && (old?.dropped === true || old?.boarding?.cancelled === true || old?.seenLive === true);
+        : arrival == null && (old?.dropped === true || old?.cancelled != null || old?.seenLive === true);
       const option = new EveningOption(plan, trip, first, arrival, dropped, seenLive);
       if (!out.has(option.key)) out.set(option.key, option);
     }
