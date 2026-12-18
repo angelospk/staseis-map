@@ -1,15 +1,16 @@
 [Unit]
-Description=Staseis Greek address search (Tachyon v0.2.1)
-After=network.target
+Description=Staseis Greek address search (Tachyon + Cadastre pin hint)
+After=network.target staseis-geocode-tachyon.service
+Wants=staseis-geocode-tachyon.service
 StartLimitIntervalSec=60
 StartLimitBurst=5
 
 [Service]
 DynamicUser=yes
-ExecStart=/opt/staseis-geocode/tachyon serve --data /opt/staseis-geocode/shards --listen 127.0.0.1:18789 --workers 2 --cors-origin *
+ExecStart=/usr/bin/python3 -B /opt/staseis-geocode/geocode_hint.py --listen 127.0.0.1:18789 --tachyon http://127.0.0.1:18790 --cadastre /opt/staseis-geocode/addresses.sqlite
 Restart=on-failure
 RestartSec=5
-MemoryMax=256M
+MemoryMax=128M
 CPUQuota=50%
 NoNewPrivileges=yes
 ProtectSystem=strict

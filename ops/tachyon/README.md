@@ -8,34 +8,55 @@ Only `/api` (and `/api/`) is routed; other paths, including batch requests,
 return 404. Other tunnel routes are unchanged. The previous tunnel config is
 backed up as `/etc/cloudflared/config.yml.bak-tachyon-20261214-*` on the host.
 
-Files in `/opt/staseis-geocode`, root-owned and read-only to the service:
+The public port runs `geocode_hint.py`, a small proxy in front of Tachyon.
+Tachyon listens on `127.0.0.1:18790`. A request without `hint=1` gets Tachyon's
+response unchanged. With `layer=address&hint=1` and no Tachyon house hit, the
+proxy returns a street feature with `properties.declaration` (municipality,
+street and number from the Cadastre, plus candidate coordinates). The client
+only pre-positions the manual confirmation pin; declarations never become
+exact or routable addresses. The proxy adds CORS and never logs query text.
+
+Files in `/opt/staseis-geocode`, root-owned and read-only to the services:
 
 - `tachyon`: official v0.2.1 Linux x86_64 binary, SHA-256
   `104ff0adf1fe0875285c3cb66966ff0b511358fa038d9e4409db6e8c25ba4766`.
 - `shards/gr.idx`: Greece v4, data 2026-12-06, SHA-256
   `3a5a9eb7304a814a24faeac84bc742b11f51e34e4f9865737e75f165e3b2408d`.
+- `geocode_hint.py`: local proxy and Cadastre declaration lookup.
+- `addresses.sqlite`: Cadastre declarations index (111.6 MB, shipped from the
+  mini PC evaluation artifact `~/tachyon-evaluation/cadastre/addresses.sqlite`).
 - `LICENSE`: upstream MIT license. Index data is OpenStreetMap / ODbL.
+- Cadastre declarations: Ελληνικό Κτηματολόγιο, «Στοιχεία οδών δηλώσεων
+  Ελληνικού Κτηματολογίου», CC BY 4.0, via the OpenAddresses Greece conversion
+  of 2026-09-29. The index is rebuilt on the mini PC with
+  `cadastre.py`; declarations are owner records, not verified entrances.
 
-Install the adjacent unit in `/etc/systemd/system/staseis-geocode.service`;
-`systemctl enable --now staseis-geocode`. It restarts on failure and at boot,
-with two workers, a 256 MiB memory limit and a 50% CPU limit. CORS allows
-browser queries; this is a public, read-only API with no account data.
+Install both units in `/etc/systemd/system/` (`staseis-geocode-tachyon.service`
+for Tachyon on 18790 and `staseis-geocode.service` for the proxy on 18789);
+`systemctl enable --now staseis-geocode-tachyon staseis-geocode`. Both restart
+on failure and at boot, with loopback-only listeners, 256 MiB for Tachyon and
+128 MiB for the proxy. CORS allows browser queries; this is a public, read-only
+API with no account data.
 
 Health: query `/api?q=Διονυσιου%20Αρεοπαγιτου%2015&bbox=23.35,37.65,24.15,38.25&limit=1`
-and check the first result's street and house number. Inspect
-`systemctl status staseis-geocode` and `journalctl -u staseis-geocode` on the host.
-The immutable index and binary can be restored from the checksummed evaluation
-artifacts at `/home/harold/tachyon-evaluation` on the mini PC. Updates are manual:
-validate a replacement with the 15-address benchmark before installing it and
-restarting the service. No unattended upstream data or binary updates.
-The v0.2.1 server source and a journal check after real queries confirm that
-search text and coordinates are not logged. The public privacy page describes
-Cloudflare transit and the browser's two-decimal location bias separately
-from the Android/iOS app, which still uses Photon with the city centre.
+and check the first result's street and house number. For the hint, add
+`&layer=address&hint=1&q=Φωτομάρα%2056,%20Αθήνα`; expect one street feature with
+`declaration.count=2` and two candidates. Inspect
+`systemctl status staseis-geocode staseis-geocode-tachyon` and their journal on
+the host. The immutable index and binary can be restored from the checksummed
+evaluation artifacts at `/home/harold/tachyon-evaluation` on the mini PC.
+Updates are manual: validate a replacement with the 15-address benchmark before
+installing it and restarting the service. No unattended upstream data or binary
+updates. Search text and coordinates are not logged by Tachyon or the proxy.
+The public privacy page describes Cloudflare transit and the browser's
+two-decimal location bias separately from the Android/iOS app, which still uses
+Photon with the city centre.
 
 Both production build and E2E tests use `VITE_GEOCODE_URL` from `deploy.yml`.
-To roll back to Photon, remove this variable and rebuild/deploy. Do not stop
-the geocoder until clients with the preceding build have had time to update.
+To roll back to Photon, remove this variable and rebuild/deploy. To roll back
+to Tachyon alone, install the prior single unit on `127.0.0.1:18789` and
+disable `staseis-geocode-tachyon`. Do not stop the geocoder until clients with
+the preceding build have had time to update.
 
 The benchmark verifies result labels, not all building coordinates. Rizari 2
 has two OSM address entries in different neighbourhoods; the first-result

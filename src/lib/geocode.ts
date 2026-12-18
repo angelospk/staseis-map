@@ -39,6 +39,22 @@ const numberIn = (text: string) => {
 const placeNames = (p: Record<string, unknown>) =>
   [p.city, p.district, p.locality].filter((x): x is string => typeof x === "string" && x.trim() !== "");
 
+// Cadastre declaration candidates: pre-position the manual pin only, never route directly.
+interface Declaration { count: number; candidates: Pt[] }
+const declarationOf = (raw: unknown): Declaration | null => {
+  if (!raw || typeof raw !== "object") return null;
+  const d = raw as { count?: unknown; candidates?: unknown };
+  if (typeof d.count !== "number" || !Number.isInteger(d.count) || d.count < 1 || !Array.isArray(d.candidates)) return null;
+  const candidates = d.candidates.flatMap((c): Pt[] => {
+    if (!Array.isArray(c) || c.length !== 2) return [];
+    const [lat, lon] = c.map(Number);
+    return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [[lat, lon]] : [];
+  });
+  return candidates.length ? { count: d.count, candidates } : null;
+};
+const declarationHint = (d: Declaration) =>
+  d.count > 1 ? `Δηλώσεις Κτηματολογίου (${d.count})` : "Δήλωση Κτηματολογίου";
+
 // One observation is the same only when both identity and coordinates agree.
 const observationKey = (p: Place) =>
   [p.label, p.hint ?? "", p.kind ?? "", p.address ?? "", p.pts.map(pt => pt.join(",")).join(";")].join("|");
@@ -71,7 +87,11 @@ export function parsePhoton(body: unknown, query = "", city: CityId = PAGE_CITY)
       : p.osm_key === "place" ? "area" : p.type === "street" || (p.housenumber && !p.name) ? "street" : "poi";
     const place = [p.district ?? p.locality, p.city].filter((x): x is string => typeof x === "string" && x !== label);
     const street = kind === "poi" && p.street ? [[p.street, p.housenumber].filter(Boolean).join(" ")] : [];
-    const hint = [...new Set([...street, ...place].filter(x => x !== label))].join(", ");
+    const declaration = kind === "street" ? declarationOf(p.declaration) : null;
+    const hint = [...new Set([
+      ...(declaration ? [declarationHint(declaration)] : []),
+      ...street, ...place,
+    ].filter(x => x !== label))].join(", ");
     const places = placeNames(p);
     const streetMatch = address
       ? matchStreet(address[1], p.street, { number: address[2], locality: address[3], candidatePlaces: places, city })
@@ -82,7 +102,7 @@ export function parsePhoton(body: unknown, query = "", city: CityId = PAGE_CITY)
     const key = [label, hint, ...(matched ? [lat, lon] : [])].join("|");
     if (seen.has(key)) return [];
     seen.add(key);
-    return [{ label, ...(hint ? { hint } : {}), pts: [[lat, lon]], lines: [], kind,
+    return [{ label, ...(hint ? { hint } : {}), pts: declaration ? declaration.candidates : [[lat, lon]], lines: [], kind,
       ...(matched ? { address: "matched" as const } : {}) }];
   });
 }
@@ -99,6 +119,8 @@ export const GEOCODE_BOX = {
 // as you type; the caller waits for a pause in typing). Answers are cached; a point biases them to the
 // places near it, and a house number the map does not know falls back to its street.
 const GEOCODE_URL = import.meta.env.VITE_GEOCODE_URL || "https://photon.komoot.io/api/";
+// The self-hosted Tachyon proxy understands the opt-in Cadastre hint; public Photon does not need it.
+const DECLARATION_HINTS = !GEOCODE_URL.includes("photon.komoot.io");
 const geocoded = new Map<string, Place[]>();
 export const clearGeocodeCache = () => geocoded.clear();
 export async function geocode(query: string, signal?: AbortSignal, near?: Pt, city: CityId = PAGE_CITY): Promise<Place[]> {
@@ -110,7 +132,10 @@ export async function geocode(query: string, signal?: AbortSignal, near?: Pt, ci
   const ask = async (qq: string, addressLayer = false, matchQuery = q) => {
     const u = new URL(GEOCODE_URL);
     const params: Record<string, string> = { q: qq, bbox: GEOCODE_BOX[city], limit: "8" };
-    if (addressLayer) params.layer = "address";
+    if (addressLayer) {
+      params.layer = "address";
+      if (DECLARATION_HINTS) params.hint = "1";
+    }
     // The page's city only.
     Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
     if (at) {

@@ -259,6 +259,40 @@ describe("numbered addresses", () => {
     const found = await geocode("Τσιμισκή 11", undefined, undefined, "athens");
     expect(found.every(p => p.address !== "matched")).toBe(true);
   });
+  const declaration = (count: number, candidates: unknown = [[37.961782, 23.726719], [37.961842, 23.726593]]) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [23.72563, 37.96083] },
+    properties: {
+      name: "Φωτομάρα", osm_key: "highway", type: "street", city: "Αθήνα",
+      declaration: { source: "cadastre", count, candidates },
+    },
+  });
+  it("keeps a Cadastre declaration preview-only and starts the pin at its candidates", async () => {
+    const urls = stubFetch((_q, url) => url.searchParams.get("layer") === "address" ? [declaration(2)] : []);
+    const found = await geocode("Φωτομάρα 56, Αθήνα");
+    expect(urls).toHaveLength(1);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({
+      label: "Φωτομάρα",
+      address: "unconfirmed",
+      requested: "Φωτομάρα 56, Αθήνα",
+      pts: [[37.961782, 23.726719], [37.961842, 23.726593]],
+    });
+    expect(found[0].hint).toContain("Δεν επιβεβαιώθηκε ο αριθμός 56");
+    expect(found[0].hint).toContain("Δηλώσεις Κτηματολογίου (2)");
+  });
+  it("labels one declaration as a declaration and ignores malformed candidates", async () => {
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address" ? [declaration(1, [[37.961782]])] : []);
+    expect((await geocode("Φωτομάρα 57, Αθήνα"))[0]).toMatchObject({
+      pts: [[37.96083, 23.72563]],
+      address: "unconfirmed",
+    });
+    stubFetch((_q, url) => url.searchParams.get("layer") === "address"
+      ? [declaration(1, [[37.961782, 23.726719]])] : []);
+    const found = await geocode("Φωτομάρα 58, Αθήνα");
+    expect(found[0].pts).toEqual([[37.961782, 23.726719]]);
+    expect(found[0].hint).toContain("Δήλωση Κτηματολογίου");
+  });
   it("accepts the provider's municipal-unit spelling for an explicit city", async () => {
     const urls = stubFetch((q, url) => q === "Τσιμισκή 43, Θεσσαλονίκη" && url.searchParams.get("layer") === "address"
       ? [house("Ιωάννη Τσιμισκή", "43", 22.939, "Δημοτική Ενότητα Θεσαλονίκης", 40.635)]

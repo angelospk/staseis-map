@@ -155,6 +155,49 @@ test("numbered query: a street fallback needs a pin preview, not one-click routi
   await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toHaveCount(0);
 });
 
+test("Cadastre declaration pre-positions the manual pin and never routes directly", async ({ page, net }) => {
+  await net.replay("athens-address-pin");
+  net.answer(geocoder, { type: "FeatureCollection", features: [] });
+  net.answer(/layer=address/, { type: "FeatureCollection", features: [{
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [23.72563, 37.96083] },
+    properties: {
+      name: "Φωτομάρα", osm_key: "highway", type: "street", city: "Αθήνα",
+      declaration: { source: "cadastre", count: 2, candidates: [[37.961782, 23.726719], [37.961842, 23.726593]] },
+    },
+  }] });
+  await page.goto("/athens/");
+  await openSearch(page);
+  const requests: URL[] = [];
+  page.on("request", r => { if (geocoder.test(r.url())) requests.push(new URL(r.url())); });
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Φωτομάρα 56, Αθήνα");
+  const row = page.getByRole("button", { name: /Φωτομάρα.*Δεν επιβεβαιώθηκε ο αριθμός 56.*Δηλώσεις Κτηματολογίου \(2\)/ });
+  await expect(row).toBeVisible();
+  if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the declaration warning before opening it
+  expect(requests.map(u => [u.searchParams.get("q"), u.searchParams.get("layer")])).toEqual([
+    ["Φωτομάρα 56, Αθήνα", "address"],
+  ]);
+  if (process.env.VITE_GEOCODE_URL) expect(requests[0].searchParams.get("hint")).toBe("1");
+  await expect(page.getByRole("button", { name: /Διαδρομή προς/ })).toHaveCount(0);
+  await row.click();
+  await expect(page.getByRole("heading", { name: "Φωτομάρα" })).toBeVisible();
+  await expect(page.getByText("Δηλώσεις Κτηματολογίου (2)")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toHaveCount(0);
+  if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the preview-only card
+  await page.getByRole("button", { name: "Επιλογή σημείου στον χάρτη" }).click();
+  const pin = page.locator(".address-pin");
+  await expect(pin).toBeVisible();
+  await expect(pin).toHaveAttribute("data-at", "37.961782,23.726719");
+  if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the pin pre-positioned at the declaration
+  await page.getByRole("button", { name: "Επιβεβαίωση σημείου" }).click();
+  await expect(page.getByRole("heading", { name: "Φωτομάρα 56, Αθήνα" })).toBeVisible();
+  await expect(page.getByText("Δηλώσεις Κτηματολογίου (2)")).toBeVisible();
+  await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός 56")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toBeVisible();
+  if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the confirmed destination
+  expect(net.missing.filter(u => !/\/vehicles\/tiles\//.test(u))).toEqual([]);
+});
+
 test("manual map pin confirms an unconfirmed number and completes a journey", async ({ page, net }) => {
   await net.replay("athens-address-pin");
   net.answer(geocoder, { type: "FeatureCollection", features: [{
