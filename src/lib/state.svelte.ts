@@ -36,6 +36,7 @@ import { CITIES, type CityId } from "./cities";
 import { loadSavedPlaces, placeKey, savePlace, savedPlacesKey, type PlaceKind } from "./savedPlaces";
 import { cityUrl, favKey } from "./cityBases";
 import { cardFromUrl, cityInUrl, pageCityOf, pageUrl } from "./paths";
+import { eveningReminderKey, loadLeaveReminder, type LeaveReminder } from "./evening";
 
 export const STALE_S = 120;
 // A picked line whose feed has no vehicles for this many updates in a row is taken off the map.
@@ -142,6 +143,10 @@ export class AppState {
   // A searched place opened on the map (PlaceCard): pinned and centred, with «Διαδρομή προς εδώ» and nearby stops.
   selectedPlace = $state.raw<Place | null>(null);
   savedPlaces = $state.raw(loadSavedPlaces(stored(savedPlacesKey(this.cityId), [], Array.isArray)));
+  // The evening card's leave reminder (evening.ts): one trip and its leave time, in this city's storage.
+  eveningReminder = $state.raw<LeaveReminder | null>(loadLeaveReminder(stored(eveningReminderKey(this.cityId), null, () => true)));
+  eveningReminderRev = 0;
+  private eveningReminderTimer: ReturnType<typeof setTimeout> | undefined;
   savePlace(place: Place, kind: PlaceKind) {
     this.savedPlaces = savePlace(this.savedPlaces, place, kind);
     store(savedPlacesKey(this.cityId), this.savedPlaces);
@@ -756,6 +761,49 @@ export class AppState {
   constructor() {
     if (this.alertSpec) this.setAlert(this.alertSpec);   // a push alert from before the reload
     void retryStops();   // stops of push alerts the server did not confirm
+    this.restoreEveningReminder();
+  }
+
+  // A newer explicit reminder choice bumps the revision; a poll's automatic update checks it first.
+  setEveningReminder(r: LeaveReminder | null, ifCurrent?: (cur: LeaveReminder | null) => boolean): boolean {
+    if (ifCurrent && !ifCurrent(this.eveningReminder)) return false;
+    if (!ifCurrent) this.eveningReminderRev++;
+    this.eveningReminder = r;
+    if (r) store(eveningReminderKey(this.cityId), r);
+    else { try { localStorage.removeItem(eveningReminderKey(this.cityId)); } catch { /* private mode */ } }
+    this.scheduleEveningReminder();
+    return true;
+  }
+
+  private restoreEveningReminder() {
+    const r = this.eveningReminder;
+    if (!r) return;
+    if (r.at <= this.serverMs() / 1000) {
+      this.eveningReminder = null;
+      try { localStorage.removeItem(eveningReminderKey(this.cityId)); } catch { /* private mode */ }
+      return;
+    }
+    this.scheduleEveningReminder();
+  }
+
+  private scheduleEveningReminder() {
+    clearTimeout(this.eveningReminderTimer);
+    this.eveningReminderTimer = undefined;
+    const r = this.eveningReminder;
+    if (!r) return;
+    const delay = Math.max(0, r.at * 1000 - this.serverMs());
+    this.eveningReminderTimer = setTimeout(() => this.fireEveningReminder(r), delay);
+  }
+
+  private fireEveningReminder(r: LeaveReminder) {
+    this.eveningReminderTimer = undefined;
+    if (this.eveningReminder !== r) return;
+    const N = globalThis.Notification;
+    if (typeof N === "function" && N.permission === "granted") {
+      try { new N("Φύγε τώρα", { body: "Τελευταία για σπίτι", tag: "evening-leave" }); } catch { /* refused by the browser */ }
+    }
+    this.eveningReminder = null;
+    try { localStorage.removeItem(eveningReminderKey(this.cityId)); } catch { /* private mode */ }
   }
 
   // The watcher loads with the first alert and then follows app.alert.

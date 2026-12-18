@@ -1,0 +1,163 @@
+// The evening «Τελευταία για σπίτι» card (web#108): with Home saved and the rider away in the evening,
+// «Κοντά σου» and «Αγαπημένα» show the last rides home, a backup option and a leave reminder.
+import { expect, test } from "./net";
+
+const FROM = [37.9755, 23.7356] as const;
+const HOME = [37.8926, 23.7471] as const;
+const BOARD = [37.974, 23.735] as const;
+const TRANSFER = [37.951, 23.739] as const;
+const OFF = [37.894, 23.747] as const;
+
+function eveningPlan(now: number, trips: { start: number; run: string; line: string; change: boolean }[], last = true) {
+  const point = (p: readonly number[], stop: string | null = null) => ({ lat: p[0], lon: p[1], stop });
+  const leg = (kind: "walk" | "ride", a: readonly number[], b: readonly number[], start: number, end: number,
+    extra: Record<string, unknown> = {}) => ({
+    kind, from: point(a, (extra.fromStop as string | null) ?? null), to: point(b, (extra.toStop as string | null) ?? null),
+    depart_at: now + start, arrive_at: now + end, distance_m: kind === "walk" ? 100 : null,
+    shape: [a, b], mode: "bus", ...extra,
+  });
+  const itinerary = (start: number, run: string, line: string, change: boolean) => {
+    const end = start + (change ? 930 : 690);
+    const legs = [
+      leg("walk", FROM, BOARD, start, start + 120, { fromStop: null, toStop: "oasa:1" }),
+      leg("ride", BOARD, change ? TRANSFER : OFF, start + 120, start + 600,
+        { fromStop: "oasa:1", toStop: change ? "oasa:2" : "oasa:3", line, run, headsign: "Κέντρο", hops: 3 }),
+      ...(change ? [
+        leg("walk", TRANSFER, TRANSFER, start + 600, start + 630, { fromStop: "oasa:2", toStop: "oasa:2" }),
+        leg("ride", TRANSFER, OFF, start + 690, start + 840,
+          { fromStop: "oasa:2", toStop: "oasa:3", line: "oasa:550", run: "link", headsign: "Νότος", hops: 4 }),
+      ] : []),
+      leg("walk", OFF, HOME, end - 90, end, { fromStop: "oasa:3", toStop: null }),
+    ];
+    return { depart_at: now + start, arrive_at: now + end, duration_s: end - start, transfers: change ? 1 : 0,
+      walk_m: 300, modes: ["bus"], legs };
+  };
+  const line = (id: string, label: string) => ({ id, mode: "bus", label, name: label, name_en: null, color: "#1122AA", text_color: "#ffffff", source: "oasa" });
+  const stop = (id: string, name: string, p: readonly number[]) => ({ id, name, name_en: null, lat: p[0], lon: p[1], modes: ["bus"], lines: [], source: "oasa" });
+  return {
+    service_day: "2026-12-10", from: { lat: FROM[0], lon: FROM[1] }, to: { lat: HOME[0], lon: HOME[1] },
+    after: now, last, itineraries: trips.map(t => itinerary(t.start, t.run, t.line, t.change)), walk_only: null,
+    lines: { "oasa:040": line("oasa:040", "040"), "oasa:550": line("oasa:550", "550"), "oasa:X14": line("oasa:X14", "X14") },
+    stops: { "oasa:1": stop("oasa:1", "Σύνταγμα", BOARD), "oasa:2": stop("oasa:2", "Αλλαγή", TRANSFER), "oasa:3": stop("oasa:3", "Ελληνικό", OFF) },
+    sources: [],
+  };
+}
+
+const eveningBoard = (firstAt: number, missing = false) => ({
+  stop: { id: "oasa:1", name: "Σύνταγμα" }, lines: [],
+  arrivals: [
+    { run: "other", at: firstAt - 400, source: "live", line: "oasa:040" },
+    ...(!missing ? [{ run: "first", at: firstAt, source: "live", vehicle: "oasa:vehicle:42" }] : []),
+  ],
+});
+
+test.beforeEach(async ({ page, context, net }) => {
+  await net.replay("athens-trip");
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: FROM[0], longitude: FROM[1] });
+  await page.addInitScript(() => {
+    const w = window as unknown as { __notes: { title: string; body?: string }[] };
+    w.__notes = [];
+    class TestNotification {
+      static permission = "granted";
+      static requestPermission = () => Promise.resolve("granted");
+      constructor(title: string, opts?: { body?: string }) { w.__notes.push({ title, body: opts?.body }); }
+    }
+    Object.defineProperty(window, "Notification", { value: TestNotification, configurable: true });
+    localStorage.setItem("places.v1.athens", JSON.stringify([
+      { kind: "home", place: { label: "Σπίτι", pts: [[37.8926, 23.7471]] } },
+    ]));
+  });
+  // Nearby stop boards outside the fixture (the evening card uses the specific oasa:1 board below).
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)\d+(?:\?|$)/, { stop: { id: "oasa:0", name: "Στάση" }, lines: [], arrivals: [] });
+});
+
+test("evening home card lists last rides, backup and leave reminder", async ({ page, net }) => {
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  const plan = eveningPlan(now, [
+    { start: 480, run: "first", line: "oasa:040", change: true },
+    { start: 1200, run: "later", line: "oasa:X14", change: false },
+  ]);
+  net.answer(/\/v2\/plan\?/, plan);
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)1(?:\?|$)/, eveningBoard(now + 570));
+  const lastReq = page.waitForRequest(r => {
+    const u = new URL(r.url());
+    return u.pathname === "/v2/plan" && u.searchParams.get("last") === "true";
+  });
+  await page.goto("/athens/");
+  const req = new URL((await lastReq).url());
+  expect(req.searchParams.get("last")).toBe("true");
+  expect(req.searchParams.get("from")).toBe("37.97625,23.73625");   // ~250 m grid, not the exact fix
+  expect(req.searchParams.get("to")).toBe("37.89375,23.74625");
+  expect(Number(req.searchParams.get("after")) % 60).toBe(0);
+
+  const card = page.getByRole("region", { name: "Τελευταία για σπίτι" });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("040 → 550");
+  await expect(card).toContainText(/\d+′/);
+
+  await card.getByRole("button", { name: /Τελευταία για σπίτι/ }).click();
+  await expect(card).toContainText("Φύγε σε");
+  await expect(card).toContainText("βάσει προγράμματος");
+  await expect(card.getByRole("button", { name: /Αν το χάσεις, πάρε X14 · φύγε στις \d\d:\d\d/ })).toBeVisible();
+  await card.getByRole("button", { name: "Ειδοποίηση αναχώρησης για το τελευταίο" }).click();
+  await expect(card.getByRole("button", { name: "Ακύρωση ειδοποίησης" })).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("eveningReminder.v1.athens") ?? "null"))).not.toBeNull();
+
+  // A trip row reuses the planner's map and steps.
+  await card.locator("button.triprow").first().click();
+  await expect(card.getByRole("list", { name: "Βήματα" })).toBeVisible();
+  await expect(card.getByRole("list", { name: "Βήματα" })).toContainText("550");
+
+  // The favourites surface mounts the same card.
+  await page.getByRole("navigation", { name: "Κύρια" }).getByRole("button", { name: "Αγαπημένα", exact: true }).click();
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: /Τελευταία για σπίτι/ }).click();
+  await expect(card.getByRole("button", { name: "Ακύρωση ειδοποίησης" })).toBeVisible();
+  expect(net.missing.filter(u => !/fonts|vehicles\/tiles/.test(u))).toEqual([]);
+  expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
+});
+
+test("evening leave reminder fires a notification at leave time", async ({ page, net }) => {
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  // Departure at now + 50 s: walk 120 s, live board at now + 170 s.
+  net.answer(/\/v2\/plan\?/, eveningPlan(now, [{ start: 50, run: "first", line: "oasa:040", change: false }]));
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)1(?:\?|$)/, eveningBoard(now + 170));
+  await page.goto("/athens/");
+  const card = page.getByRole("region", { name: "Τελευταία για σπίτι" });
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: /Τελευταία για σπίτι/ }).click();
+  await card.getByRole("button", { name: "Ειδοποίηση αναχώρησης για το τελευταίο" }).click();
+  await expect(card.getByRole("button", { name: "Ακύρωση ειδοποίησης" })).toBeVisible();
+  await page.clock.fastForward(51_000);
+  await expect.poll(async () => (await page.evaluate(() => (window as unknown as { __notes: { title: string; body?: string }[] }).__notes))[0])
+    .toEqual({ title: "Φύγε τώρα", body: "Τελευταία για σπίτι" });
+  await expect(card.getByRole("button", { name: "Ακύρωση ειδοποίησης" })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("eveningReminder.v1.athens"))).toBeNull();
+  expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
+});
+
+test("evening card moves to Plan B after a dropped run", async ({ page, net }) => {
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  const plan = eveningPlan(now, [
+    { start: 480, run: "first", line: "oasa:040", change: true },
+    { start: 1200, run: "later", line: "oasa:X14", change: false },
+  ]);
+  net.answer(/\/v2\/plan\?/, plan);
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)1(?:\?|$)/, eveningBoard(now + 570));
+  await page.goto("/athens/");
+  const card = page.getByRole("region", { name: "Τελευταία για σπίτι" });
+  await expect(card).toContainText("040 → 550");
+
+  const freshReq = page.waitForRequest(r => {
+    const u = new URL(r.url());
+    return u.pathname === "/v2/plan" && !u.searchParams.has("last");
+  });
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)1(?:\?|$)/, eveningBoard(now + 570, true));
+  await page.clock.fastForward(20_000);
+  await freshReq;
+  await expect(card).toContainText("X14");
+  await expect(card).not.toContainText("040 → 550");
+  await expect(card).toContainText("βάσει προγράμματος");
+  expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
+});
