@@ -35,7 +35,8 @@ Phase 0 resilience and Phase 1 performance safeguards:
   and busy-slot responses are not cached. It is memory-only, per-process, and
   never persisted. Do not enable Cloudflare/edge caching for `/api`: URLs
   contain user queries. A stale pooled Tachyon connection retries once on a
-  fresh connection; invalid Cadastre coordinates fail open and are not cached.
+  fresh connection before response headers; timeouts and dropped bodies do
+  not retry. Invalid Cadastre coordinates fail open and are not cached.
 - Each client thread keeps a read-only SQLite connection, uses a municipality
   lookup map, reuses a keep-alive connection to Tachyon, and disables Nagle on
   client responses. Thread resources close with the client connection.

@@ -8,6 +8,7 @@ import json
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -48,11 +49,18 @@ class FakeTachyon(http.server.BaseHTTPRequestHandler):
     override = None
     extra_headers = {}
     connections = 0
+    closed_connections = 0
     close_silently = False
+    delay = 0.0
+    delay_predicate = None
 
     def setup(self):
         FakeTachyon.connections += 1
         super().setup()
+
+    def finish(self):
+        FakeTachyon.closed_connections += 1
+        super().finish()
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -60,15 +68,22 @@ class FakeTachyon(http.server.BaseHTTPRequestHandler):
         FakeTachyon.requests.append((parsed.path, params))
         q = params.get("q", [""])[0]
         layer = params.get("layer", [None])[0]
+        if FakeTachyon.delay and (
+            FakeTachyon.delay_predicate is None or FakeTachyon.delay_predicate(q, layer)
+        ):
+            time.sleep(FakeTachyon.delay)
         if FakeTachyon.override is not None:
             body = FakeTachyon.override(q, layer)
             if body == b"__truncated__":
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", "100")
-                self.end_headers()
-                self.wfile.write(b'{"features":')
                 self.close_connection = True
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", "100")
+                    self.end_headers()
+                    self.wfile.write(b'{"features":')
+                except ConnectionError:
+                    pass
                 return
         else:
             if layer == "address":
@@ -80,14 +95,17 @@ class FakeTachyon(http.server.BaseHTTPRequestHandler):
             else:
                 features = [STREET]
             body = json.dumps({"type": "FeatureCollection", "features": features}).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        for key, value in FakeTachyon.extra_headers.items():
-            self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(body)
-        if FakeTachyon.close_silently:
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            for key, value in FakeTachyon.extra_headers.items():
+                self.send_header(key, value)
+            if FakeTachyon.close_silently:
+                self.close_connection = True
+            self.end_headers()
+            self.wfile.write(body)
+        except ConnectionError:
             self.close_connection = True
 
     def log_message(self, *_args):
@@ -143,11 +161,16 @@ class ProxyTest(unittest.TestCase):
         FakeTachyon.override = None
         FakeTachyon.extra_headers = {}
         FakeTachyon.connections = 0
+        FakeTachyon.closed_connections = 0
         FakeTachyon.close_silently = False
+        FakeTachyon.delay = 0.0
+        FakeTachyon.delay_predicate = None
         self.server.cache.clear()
         self.addCleanup(setattr, FakeTachyon, "override", None)
         self.addCleanup(setattr, FakeTachyon, "extra_headers", {})
         self.addCleanup(setattr, FakeTachyon, "close_silently", False)
+        self.addCleanup(setattr, FakeTachyon, "delay", 0.0)
+        self.addCleanup(setattr, FakeTachyon, "delay_predicate", None)
 
     def get(self, **params):
         url = self.base + "?" + urllib.parse.urlencode(params)
@@ -407,16 +430,26 @@ class ProxyTest(unittest.TestCase):
 
 
     def test_malformed_legacy_response_not_cached(self):
-        FakeTachyon.override = lambda q, layer: b"not json"
-        status, _, body = self.get_http(q="Σύνταγμα", limit="8")
-        self.assertEqual(status, 200)
-        self.assertEqual(body, b"not json")
-        FakeTachyon.override = None
-        FakeTachyon.requests.clear()
-        status, _, body = self.get_http(q="Σύνταγμα", limit="8")
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body)["features"], [STREET])
-        self.assertEqual(len(FakeTachyon.requests), 1)
+        for bad in (
+            b"not json",
+            b'{"features":[1]}',
+            b'{"features":[{"properties":null}]}',
+            b'{"type":"FeatureCollection","features":[1]}',
+            b'{"type":"FeatureCollection","features":[{"properties":null}]}',
+            b'{"type":"Other","features":[]}',
+        ):
+            with self.subTest(bad=bad):
+                self.server.cache.clear()
+                FakeTachyon.override = lambda q, layer, bad=bad: bad
+                status, _, body = self.get_http(q="Σύνταγμα", limit="8")
+                self.assertEqual(status, 200)
+                self.assertEqual(body, bad)
+                FakeTachyon.override = None
+                FakeTachyon.requests.clear()
+                status, _, body = self.get_http(q="Σύνταγμα", limit="8")
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["features"], [STREET])
+                self.assertEqual(len(FakeTachyon.requests), 1)
 
     def test_malformed_secondary_not_cached_and_recovers(self):
         empty = b'{"type":"FeatureCollection","features":[]}'
@@ -459,6 +492,7 @@ class ProxyTest(unittest.TestCase):
     def test_pooled_backend_connection_reuse_and_stale_retry(self):
         client = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
         self.addCleanup(client.close)
+
         def get(q):
             path = "/api?" + urllib.parse.urlencode({"q": q, "limit": "8"})
             client.request("GET", path)
@@ -466,6 +500,7 @@ class ProxyTest(unittest.TestCase):
             body = response.read()
             self.assertEqual(response.status, 200)
             return body
+
         before = FakeTachyon.connections
         get("Σύνταγμα")
         get("Μοναστηράκι")
@@ -475,6 +510,57 @@ class ProxyTest(unittest.TestCase):
         FakeTachyon.close_silently = False
         get("Πλάκα")
         self.assertEqual(FakeTachyon.connections - before, 2)
+        closed_before = FakeTachyon.closed_connections
+        client.close()
+        for _ in range(200):
+            if FakeTachyon.closed_connections > closed_before:
+                break
+            time.sleep(0.01)
+        self.assertGreater(FakeTachyon.closed_connections, closed_before)
+
+
+    def test_primary_timeout_not_retried(self):
+        client = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        self.addCleanup(client.close)
+
+        def request(q):
+            path = "/api?" + urllib.parse.urlencode({"q": q, "limit": "8"})
+            client.request("GET", path)
+            response = client.getresponse()
+            body = response.read()
+            return response.status, body
+
+        status, _ = request("Σύνταγμα")
+        self.assertEqual(status, 200)
+        FakeTachyon.delay = 0.3
+        FakeTachyon.delay_predicate = lambda q, layer: True
+        FakeTachyon.requests.clear()
+        connections_before = FakeTachyon.connections
+        with mock.patch.object(gh, "PRIMARY_TIMEOUT", 0.05):
+            status, body = request("Μοναστηράκι")
+        self.assertEqual(status, 502)
+        self.assertEqual(json.loads(body), {"error": "geocoder_unavailable"})
+        self.assertEqual(len(FakeTachyon.requests), 1)
+        self.assertEqual(FakeTachyon.connections, connections_before)
+
+    def test_secondary_timeout_fails_open_without_retry(self):
+        self.server.cache.clear()
+        FakeTachyon.delay = 0.3
+        FakeTachyon.delay_predicate = lambda q, layer: layer is None
+        FakeTachyon.requests.clear()
+        with mock.patch.object(gh, "SECONDARY_TIMEOUT", 0.05):
+            status, _, body = self.get_http(
+                q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8",
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["features"], [])
+        self.assertEqual(len(FakeTachyon.requests), 2)
+        FakeTachyon.delay = 0.0
+        FakeTachyon.delay_predicate = None
+        FakeTachyon.requests.clear()
+        body = self.get(q="Φωτομάρα 56, Αθήνα", layer="address", hint="1", limit="8")
+        self.assertEqual(body["features"][0]["properties"]["declaration"]["count"], 2)
+        self.assertEqual(len(FakeTachyon.requests), 2)
 
 
 if __name__ == "__main__":

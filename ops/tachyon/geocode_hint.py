@@ -29,6 +29,14 @@ ADDRESS = re.compile(r"^(.+?)\s+([1-9][0-9]{0,3})(?:\s*,\s*([^,]+))?$")
 DESCRIPTOR = re.compile(r"^(ΛΕΩΦΟΡΟΣ|ΛΕΩΦ\.?|ΟΔΟΣ|ΟΔ\.?)\s+")
 HOP_HEADERS = {"connection", "transfer-encoding", "content-length", "date", "server"}
 CACHE_HEADERS = {"etag", "last-modified", "cache-control", "expires", "age"}
+STALE_CONNECTION = (
+    http.client.RemoteDisconnected,
+    BrokenPipeError,
+    ConnectionResetError,
+    ConnectionAbortedError,
+)
+PRIMARY_TIMEOUT = 10
+SECONDARY_TIMEOUT = 3
 SKIP = object()
 
 
@@ -61,7 +69,15 @@ def is_feature_collection(body):
         data = json.loads(body)
     except (ValueError, AttributeError):
         return False
-    return isinstance(data, dict) and isinstance(data.get("features"), list)
+    if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
+        return False
+    features = data.get("features")
+    if not isinstance(features, list):
+        return False
+    for feature in features:
+        if not isinstance(feature, dict) or not isinstance(feature.get("properties"), dict):
+            return False
+    return True
 
 
 def parse_query(query):
@@ -177,7 +193,7 @@ class GeocodeProxy(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _backend(self, path, params, timeout=10):
+    def _backend(self, path, params, timeout=PRIMARY_TIMEOUT):
         query = urllib.parse.urlencode(params)
         target = path + (f"?{query}" if query else "")
         host, port = self.server.tachyon
@@ -195,17 +211,23 @@ class GeocodeProxy(BaseHTTPRequestHandler):
             try:
                 conn.request("GET", target, headers={"Accept": "application/json"})
                 response = conn.getresponse()
+            except STALE_CONNECTION:
+                conn.close()
+                local.conn = None
+                if not reused or attempt == 2:
+                    raise
+                continue
+            except Exception:
+                conn.close()
+                local.conn = None
+                raise
+            try:
                 body = response.read()
                 headers = dict(response.getheaders())
                 if response.will_close:
                     conn.close()
                     local.conn = None
                 return response.status, headers, body
-            except (OSError, http.client.HTTPException):
-                conn.close()
-                local.conn = None
-                if not reused or attempt == 2:
-                    raise
             except Exception:
                 conn.close()
                 local.conn = None
@@ -237,7 +259,7 @@ class GeocodeProxy(BaseHTTPRequestHandler):
             self._send(status, headers, body, headers.get("Content-Type", "application/json; charset=utf-8"))
             return
         try:
-            status, headers, body = self._backend(parsed.path, params)
+            status, headers, body = self._backend(parsed.path, params, timeout=PRIMARY_TIMEOUT)
         except (OSError, http.client.HTTPException):
             self._send(502, {"Cache-Control": "no-store"}, b'{"error":"geocoder_unavailable"}')
             return
@@ -280,7 +302,8 @@ class GeocodeProxy(BaseHTTPRequestHandler):
             return None
         try:
             status, street_headers, body = self._backend(
-                path, [(key, value) for key, value in params if key != "layer"], timeout=3,
+                path, [(key, value) for key, value in params if key != "layer"],
+                timeout=SECONDARY_TIMEOUT,
             )
         except (OSError, http.client.HTTPException):
             return SKIP
