@@ -9,10 +9,10 @@ export function duration(sec: number): string {
   return `${Math.floor(t / 60)}′${String(t % 60).padStart(2, "0")}″`;
 }
 
-// Delay with sign: "+45″", "−2′"; under 30″ it is on time.
+// Delay with sign: "+45″", "−2′"; under 60″ it is on time.
 export function fmtDelay(s: number): string {
   const a = Math.abs(s);
-  if (a < 30) return "στην ώρα του";
+  if (a < 60) return "στην ώρα του";
   const sign = s > 0 ? "+" : "−";
   return a < 60 ? `${sign}${Math.round(a)}″` : `${sign}${Math.round(a / 60)}′`;
 }

@@ -14,12 +14,14 @@ describe("duration", () => {
 });
 
 describe("fmtDelay", () => {
-  it("is signed and short: whole minutes from one minute, seconds under it", () => {
+  it("is on time under 60s, then signed whole minutes", () => {
     expect(fmtDelay(0)).toBe("στην ώρα του");
-    expect(fmtDelay(20)).toBe("στην ώρα του");
-    expect(fmtDelay(-29)).toBe("στην ώρα του");
-    expect(fmtDelay(45)).toBe("+45″");
-    expect(fmtDelay(-12 - 30)).toBe("−42″");
+    expect(fmtDelay(30)).toBe("στην ώρα του");
+    expect(fmtDelay(59)).toBe("στην ώρα του");
+    expect(fmtDelay(-45)).toBe("στην ώρα του");
+    expect(fmtDelay(-59)).toBe("στην ώρα του");
+    expect(fmtDelay(60)).toBe("+1′");
+    expect(fmtDelay(-60)).toBe("−1′");
     expect(fmtDelay(140)).toBe("+2′");
     expect(fmtDelay(170)).toBe("+3′");
     expect(fmtDelay(-90)).toBe("−2′");
