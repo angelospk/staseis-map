@@ -220,7 +220,7 @@ export function mergePlan(a: PlanResponse, b: PlanResponse): PlanResponse {
 // An Athens wall-clock time as the unix second of that instant read as UTC (for the day and the offset).
 const WALL = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", year: "numeric", month: "2-digit", day: "2-digit",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-function athensWall(t: number): number {
+export function athensWall(t: number): number {
   const p = Object.fromEntries(WALL.formatToParts(new Date(t * 1000)).map(x => [x.type, Number(x.value)]));
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) / 1000;
 }
