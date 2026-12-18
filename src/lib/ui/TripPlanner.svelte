@@ -12,14 +12,17 @@
   import { fetchLines, getJSON } from "../api";
   import { API_BASE } from "../config";
   import { loadAccents, titleCase } from "../nearby";
-  import { PLAN_RETRY_MS, changesText, departAfter, hasRail, laterAfter, leaveText, mergePlan, parsePlan, planFC, planRetry, planSteps, planStops,
-    otherRoutes, planSummary, planUrl, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
+  import { PLAN_RETRY_MS, changesText, departAfter, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
+    planChangeWait, planSteps, planStops, planSummary, planTight, planUrl, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
+  import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
   import { needsAddressPin } from "../geo";
   import type { AppState } from "../state.svelte";
   import AlertForm from "./AlertForm.svelte";
   import Bell from "./Bell.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
+  import StopBoardMini from "./StopBoardMini.svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { walkUrl } from "../maps";
   import { cachedMetroExits, loadMetroExits, stepExit, type MetroExits, type NamedMetroExit } from "../metroExits";
   import { alertTargets, anyMetro, boardings, centre, distM, findTransfers, findTrips, geocode, legTrip, loadTripIndex, metroDirect, metroPlaces, nearestStation, places, searchPlaces,
@@ -40,6 +43,14 @@
   let folded = $state(false);
   let openField = $state<Field | null>(null);
   let activeKey = $state<string | null>(null);
+  const narrow = new MediaQuery("(max-width: 719px)");
+  // An inline stop dropdown in the steps (key = step index + which stop), not the map card.
+  let openInline = $state<string | null>(null);
+  // Follow the trip step by step («Ακολούθησέ τη», Next).
+  let follow = $state(false);
+  let followK = $state(0);
+  // The Telegram switch beside the start reminder.
+  let tgOn = $state(false);
   // Geocoder answers for the open field's text, and the request in flight (one per field).
   let geo = $state.raw<{ text: string; places: Place[] } | null>(null);
   let geoBusy = $state(false);
@@ -315,7 +326,11 @@
   // Options that left over a minute ago are dropped; with none left, a list asked for long ago is asked again.
   const planRows = $derived.by(() => {
     void accents;
-    return plan ? plan.r.itineraries.filter(it => it.depart_at > nowS - 60).map(it => ({ at: itKey(it), ...planSummary(it, plan!.r, nowS) })) : [];
+    if (!plan) return [];
+    return plan.r.itineraries.filter(it => it.depart_at > nowS - 60).map(it => {
+      const s = planSummary(it, plan!.r, nowS);
+      return { at: itKey(it), ...s, tight: planTight(it, s) };
+    });
   });
   $effect(() => {
     if (departure == null && plan && !planRows.length && !detail && plan.r.itineraries.length && plan.r.after < nowS - 60) untrack(() => { plan = null; planGen++; });   // one request, not one a second
@@ -348,11 +363,17 @@
     detail = at;
     alertOpen = false;
     planAlert = null;
+    openInline = null;
+    follow = false;
+    followK = 0;
+    tgOn = false;
   }
   function backToList() {
     detail = null;
     alertOpen = false;
     planAlert = null;
+    openInline = null;
+    follow = false;
   }
   // New timed trips with none of them on the map: the first one shows there, as a preview.
   $effect(() => {
@@ -380,6 +401,54 @@
   const detailIt = $derived(detail && plan ? plan.r.itineraries.find(x => itKey(x) === detail) ?? null : null);
   const detailSum = $derived.by(() => { void accents; return detailIt && plan ? planSummary(detailIt, plan.r, nowS) : null; });
   const steps = $derived.by((): PlanStep[] => { void accents; return detailIt && plan ? planSteps(detailIt, plan.r) : []; });
+  const detailTight = $derived(detailIt && detailSum ? planTight(detailIt, detailSum) : null);
+  const changeWait = $derived(detailIt ? planChangeWait(detailIt) : null);
+  const detailAlt = $derived.by(() => {
+    if (!detail || !detailTight || !detailSum) return null;
+    const alt = planAlternative(planRows, detail);
+    return alt ? { ...alt, diff: alt.mins - detailSum.mins } : null;
+  });
+  const remindKey = $derived(detail && detailIt ? `${detail}:${detailIt.depart_at}` : "");
+  const remindOn = $derived(!!app.tripRemind && app.tripRemind.key === remindKey);
+  const reminded = $derived(!!app.tripReminded && app.tripReminded.key === remindKey);
+  function toggleRemind(on: boolean) {
+    if (!detailIt || !detailSum) return;
+    if (!on) { if (remindOn) app.setTripRemind(null); return; }
+    app.setTripRemind({ key: remindKey, at: detailIt.depart_at, text: `${from?.label ?? ""} → ${to?.label ?? ""} · ξεκίνα στις ${detailSum.depart}` });
+  }
+  function followTitle(k: number): string {
+    if (k >= steps.length) return `Έφτασες: ${to?.label ?? "προορισμός"}`;
+    const st = steps[k];
+    if (st.kind === "walk") return `Περπάτημα ${st.min}′${st.toName ? ` ως ${st.toName}` : ""}`;
+    if (st.kind === "station") return stationTitle(st);
+    return `Ανέβα στη ${st.ride.label} προς ${st.ride.headsign || st.ride.to}`;
+  }
+  function followDetail(k: number): string {
+    if (k >= steps.length) return "Τέλος διαδρομής.";
+    const st = steps[k];
+    if (st.kind === "walk") return `${Math.round(st.m / 10) * 10} μ.${st.first && from ? ` από ${from.label}` : ""}`;
+    if (st.kind === "station") return `${st.min}′ · ${st.entry ? "προς αποβάθρα" : st.exit ? "προς έξοδο" : "αλλαγή γραμμής"}`;
+    return `${st.ride.from} → ${st.ride.to} · ${st.hops ? `${st.hops} στάσεις · ` : ""}${st.min}′${st.change ? ` · αναμονή ${st.wait}′` : ""}`;
+  }
+  function changeKind(k: number): string {
+    const prev = steps[k - 1];
+    if (prev?.kind === "station" && prev.change) return `αλλαγή γραμμής στον σταθμό ${prev.station}`;
+    if (prev?.kind === "station" && prev.exit) return `αλλαγή μετά την έξοδο από ${prev.station}`;
+    if (prev?.kind === "walk") return `αλλαγή σε άλλη στάση · περπάτημα ${prev.min}′`;
+    return "αλλαγή στην ίδια στάση";
+  }
+  function nextRideLine(k: number): string | undefined {
+    const r = steps.slice(k).find(x => x.kind === "ride");
+    return r?.kind === "ride" ? r.ride.line : undefined;
+  }
+  function toggleStepStop(key: string, stopId: string | null, name: string, at?: [number, number]) {
+    if (!stopId) { openStopCard(null, name, at); return; }
+    openInline = openInline === key ? null : key;
+  }
+  function stepFollow(d: number) {
+    followK = Math.max(0, Math.min(steps.length, followK + d));
+    void tick().then(() => document.querySelector(".steps .st.following")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  }
   const stepIcon = (r: PlanRide): IconName => r.kind;
   // The station exits (OSM, offline): loaded once, named on the entry/exit steps.
   let metroExits = $state.raw<MetroExits | null>(cachedMetroExits());
@@ -414,10 +483,43 @@
     }
     return "var(--muted)";
   }
-  // A stop of a step tapped: the map goes there (on a phone the planner folds so it shows).
-  function focusStop(at: [number, number]) {
-    app.flyTo([at[1], at[0]]);
-    if (phone()) folded = true;
+  // A stop or station of a step tapped: its card opens over the map and the planner folds to its summary (unfolded,
+  // the steps are back). Without a card id the map just goes to its point.
+  function openStopCard(stopId: string | null, name: string, at?: [number, number]) {
+    const card = stopCardOf(stopId, name, app.metro);
+    if (card) app.push(card);
+    else if (at) app.flyTo([at[1], at[0]]);
+    folded = true;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+  }
+
+  // The stop or station id of a station step: the ride before it (its get-off) or after it (its boarding).
+  function stationStopId(k: number): string | null {
+    const st = steps[k];
+    if (st?.kind !== "station") return null;
+    if (st.exit) {
+      for (let i = k - 1; i >= 0; i--) { const p = steps[i]; if (p.kind === "ride") return p.toStop; if (p.kind === "station") break; }
+    }
+    for (let i = k + 1; i < steps.length; i++) { const p = steps[i]; if (p.kind === "ride") return p.fromStop; if (p.kind === "station") break; }
+    for (let i = k - 1; i >= 0; i--) { const p = steps[i]; if (p.kind === "ride") return p.toStop; }
+    return null;
+  }
+
+  // The stop a walk step ends at (the next ride's boarding stop), when there is one.
+  function walkStopId(k: number): string | null {
+    for (let i = k + 1; i < steps.length; i++) {
+      const p = steps[i];
+      if (p.kind === "ride") return p.fromStop;
+      if (p.kind !== "station") break;
+    }
+    return null;
+  }
+
+  function shareTelegram() {
+    if (!from || !to || !detailSum) return;
+    const text = planShareText(from.label, to.label, detailSum);
+    const url = `https://t.me/share/url?url=${encodeURIComponent(location.href)}&text=${encodeURIComponent(text)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   // The result shown alone (a line, or "l1>l2" for a change), with its stops on the map.
@@ -644,40 +746,104 @@
     <div class="dsum">
       <span class="top"><b class="dur">{s.mins}′</b><span class="span tnum">{s.depart} → {s.arrive}</span>{#if leave}<span class="leave" class:now={!s.leaveIn}>{leave}</span>{/if}</span>
       <small>{changesText(s.transfers)} · {walkText(s.walk_m)}</small>
+      <small class="feas" class:tight={!!detailTight}>{detailTight ? "Οριακά" : (changeWait != null ? `Προλαβαίνεις · φτάνεις ${changeWait}′ πριν την αλλαγή` : "Προλαβαίνεις")}</small>
+    </div>
+    {#if detailTight}
+      <div class="tightbox" role="status">
+        <span>
+          <b>{detailTight}</b>
+          {#if detailAlt}
+            <small>Πιο άνετη επιλογή: {detailAlt.depart} → {detailAlt.arrive} · {detailAlt.mins}′{detailAlt.diff === 0 ? " · ίδια διάρκεια" : ` (${detailAlt.diff > 0 ? "+" : ""}${detailAlt.diff}′)`}</small>
+          {/if}
+        </span>
+        {#if detailAlt}<button type="button" class="altshow" onclick={() => openDetail(detailAlt.at)}>Δες την</button>{/if}
+      </div>
+    {/if}
+    {#if reminded && app.tripReminded}
+      <div class="reminded" role="alert">
+        <span><Bell /> Ώρα να ξεκινήσεις! {app.tripReminded.text}</span>
+        <button type="button" class="link" onclick={() => app.clearTripReminded()}>Εντάξει</button>
+      </div>
+    {/if}
+    {#if follow}
+      <div class="followbox" role="status" aria-live="polite">
+        <span class="fprog">{followK >= steps.length ? "Τέλος" : `Βήμα ${followK + 1} από ${steps.length}`}</span>
+        <b>{followTitle(followK)}</b>
+        <small>{followDetail(followK)}</small>
+        <div class="fbtns">
+          <button type="button" class="fback" disabled={followK === 0} onclick={() => stepFollow(-1)}>‹ Πίσω</button>
+          {#if followK < steps.length}
+            <button type="button" class="fnext" onclick={() => stepFollow(1)}>Επόμενο βήμα ›</button>
+          {:else}
+            <button type="button" class="fnext" onclick={() => { follow = false; followK = 0; }}>Τέλος</button>
+          {/if}
+        </div>
+      </div>
+    {/if}
+    <div class="acts">
+      <button type="button" class="share followstart" class:on={follow} aria-pressed={follow} onclick={() => { follow = !follow; followK = 0; if (follow) void tick().then(() => document.querySelector(".steps .st.following")?.scrollIntoView({ block: "nearest" })); }}>{follow ? "Ακολουθείς τη διαδρομή" : "Ακολούθησέ τη"}</button>
+    </div>
+    <div class="remind">
+      <label class="rrow">
+        <span class="txt"><b>Πες μου πότε να ξεκινήσω</b><small>{remindOn ? `Θα σου πω στις ${s.depart}${s.leaveIn > 0 ? ` (σε ${s.leaveIn}′)` : ""}.` : "Υπενθύμιση όταν έρθει η ώρα."}</small></span>
+        <input type="checkbox" class="tog" checked={remindOn} onchange={e => toggleRemind(e.currentTarget.checked)} />
+      </label>
+      <label class="rrow">
+        <span class="txt"><b>Στείλε το στο Telegram</b><small>{tgOn ? `Άνοιξε το Telegram · Ξεκίνα στις ${s.depart}` : "Η διαδρομή και η ώρα έναρξης."}</small></span>
+        <input type="checkbox" class="tog" checked={tgOn} onchange={e => { tgOn = e.currentTarget.checked; if (tgOn) shareTelegram(); }} />
+      </label>
     </div>
     <ol class="steps" aria-label="Βήματα">
       <li class="st end start"><span class="t tnum">{s.depart}</span><i class="node" aria-hidden="true"></i><b>{from?.label}</b></li>
       {#each steps as st, k (k)}
         {#if st.kind === "station"}
           {@const ex = st.entry || st.exit ? exitFor(k) : null}
-          <li class="st station" style:--c={stationColor(k)}>
+          <li class="st station" class:following={follow && followK === k} style:--c={stationColor(k)}>
             <span class="body">
-              <span class="stile"><Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span></span>
+              <button type="button" class="stile" title="Γραμμές που περνούν από τον σταθμό" aria-expanded={openInline === `${k}:station`} onclick={() => toggleStepStop(`${k}:station`, stationStopId(k), st.station, st.at)}>
+                <Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span><span class="caret" class:open={openInline === `${k}:station`} aria-hidden="true"></span>
+              </button>
               {#if ex}{@render via(ex, st.entry ? "Είσοδος" : "Έξοδος")}{/if}
             </span>
+            {#if openInline === `${k}:station` && stationStopId(k)}
+              <div class="inline"><StopBoardMini {app} stopId={stationStopId(k)!} name={st.station} oncard={() => openStopCard(stationStopId(k), st.station, st.at)} /></div>
+            {/if}
           </li>
         {:else if st.kind === "walk"}
-          <li class="st walk">
+          <li class="st walk" class:following={follow && followK === k}>
             <span class="body">
               <span class="wline"><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</span>
-              <small>{st.toName ? `ως ${st.toName}` : `ως ${to?.label ?? "τον προορισμό"}`}</small>
+              {#if st.toName && walkStopId(k)}
+                <button type="button" class="sname inline" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:walk`} onclick={() => toggleStepStop(`${k}:walk`, walkStopId(k), st.toName!, st.to)}>ως {st.toName} <span class="caret" class:open={openInline === `${k}:walk`} aria-hidden="true"></span></button>
+              {:else}
+                <small>{st.toName ? `ως ${st.toName}` : `ως ${to?.label ?? "τον προορισμό"}`}</small>
+              {/if}
               <a class="dir" href={walkUrl(st.to, st.first ? startPt : st.from)} target="_blank" rel="noopener"
                 aria-label="Οδηγίες με τα πόδια {st.toName ? `ως ${st.toName}` : "ως τον προορισμό"}, στο Google Maps">Οδηγίες</a>
             </span>
+            {#if openInline === `${k}:walk` && walkStopId(k) && st.toName}
+              <div class="inline"><StopBoardMini {app} stopId={walkStopId(k)!} name={st.toName} line={nextRideLine(k)} oncard={() => openStopCard(walkStopId(k), st.toName!, st.to)} /></div>
+            {/if}
           </li>
         {:else}
           {@const ex = exitFor(k)}
-          {#if st.change}<li class="st xfer"><span class="body"><Icon name="swap" size={14} /> Αλλαγή · αναμονή {st.wait}′</span></li>{/if}
-          <li class="st ride" style:--c={st.ride.color}>
+          {#if st.change}<li class="st xfer" class:following={follow && followK === k}><span class="body"><Icon name="swap" size={14} /> {changeKind(k)} · αναμονή {st.wait}′</span></li>{/if}
+          <li class="st ride" class:following={follow && followK === k} style:--c={st.ride.color}>
             <span class="sl"><span class="t tnum">{st.depart}</span><i class="node" aria-hidden="true"></i>
-              <button type="button" class="sname" title="Η στάση στον χάρτη" onclick={() => focusStop(st.fromAt)}>{st.ride.from}</button></span>
+              <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from} <span class="caret" class:open={openInline === `${k}:from`} aria-hidden="true"></span></button></span>
             <span class="body">
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
               <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′</small>
               {#if ex}{@render via(ex, "Έξοδος")}{/if}
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
-              <button type="button" class="sname" title="Η στάση στον χάρτη" onclick={() => focusStop(st.toAt)}>Αποβίβαση: {st.ride.to}</button></span>
+              <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:to`} onclick={() => toggleStepStop(`${k}:to`, st.toStop, st.ride.to, st.toAt)}>Αποβίβαση: {st.ride.to} <span class="caret" class:open={openInline === `${k}:to`} aria-hidden="true"></span></button></span>
+            {#if openInline === `${k}:from` && st.fromStop}
+              <div class="inline"><StopBoardMini {app} stopId={st.fromStop} name={st.ride.from} line={st.ride.line} oncard={() => openStopCard(st.fromStop, st.ride.from, st.fromAt)} /></div>
+            {/if}
+            {#if openInline === `${k}:to` && st.toStop}
+              <div class="inline"><StopBoardMini {app} stopId={st.toStop} name={st.ride.to} line={st.ride.line} oncard={() => openStopCard(st.toStop, st.ride.to, st.toAt)} /></div>
+            {/if}
           </li>
         {/if}
       {/each}
@@ -705,6 +871,7 @@
     {/if}
   {:else}
     <div class="row">
+      {#if narrow.current}<button type="button" class="tripback" aria-label="Πίσω στον χάρτη" title="Πίσω στον χάρτη" onclick={close}>‹</button>{/if}
       <h3 id="trip-h">Διαδρομή</h3>
       {#if canFold}
         <button type="button" class="icon" aria-label="Σύμπτυξη" title="Σύμπτυξη" onclick={() => (folded = true)}>
@@ -794,6 +961,7 @@
               <span class="top">
                 <b class="dur">{p.mins}′</b>
                 <span class="span tnum">{p.depart} → {p.arrive}</span>
+                {#if p.tight}<span class="warnbadge" title={p.tight}>Οριακά</span>{/if}
                 {#if leave}<span class="leave" class:now={!p.leaveIn}>{leave}</span>{/if}
               </span>
               <span class="chain">
@@ -888,6 +1056,11 @@
   .trip { min-height: 0; padding: 10px 12px 12px; font-size: 13px;
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow);
     backdrop-filter: blur(8px); box-sizing: border-box; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+  /* A phone: the planner is a page of its own, under the map's buttons (Panel.svelte .popwrap.page). */
+  @media (max-width: 719px) {
+    .trip { flex: 1; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); backdrop-filter: none;
+      padding: calc(10px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)); }
+  }
   .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .tnum { font-variant-numeric: tabular-nums; }
   .row { display: flex; align-items: center; gap: 4px; }
@@ -895,6 +1068,63 @@
   .icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none;
     color: var(--muted); font-size: 20px; cursor: pointer; }
   .icon:hover { background: var(--control); color: var(--fg); }
+  .share { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 0 12px; margin: 2px 0 2px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--control); color: var(--fg); font: inherit; font-size: 13px;
+    font-weight: 600; cursor: pointer; }
+  .share:hover { background: var(--control-hover); }
+  .acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+  .followstart.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  @media (max-width: 719px) { .acts { flex-direction: column; } .share { width: 100%; box-sizing: border-box; min-height: 40px; } }
+  .tripback { flex: none; width: 36px; height: 36px; margin-left: -8px; border: 0; border-radius: 10px; background: none; color: var(--fg);
+    font-size: 28px; line-height: 1; cursor: pointer; }
+  .tripback:hover { background: var(--control); }
+  .feas { font-weight: 600; }
+  .feas.tight { color: var(--late-text); }
+  .warnbadge { padding: 2px 7px; border-radius: 10px; background: var(--late-text); color: #fff; font-size: 11.5px; font-weight: 700; }
+  .tightbox { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 8px 10px; border: 1px solid var(--late-text);
+    border-radius: 12px; background: var(--warn-bg); font-size: 12.5px; }
+  .tightbox span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .tightbox b { color: var(--late-text); }
+  .tightbox small { color: var(--muted); }
+  .altshow { flex: none; min-height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent);
+    font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .reminded { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 8px 10px; border-radius: 12px;
+    background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 600; }
+  .reminded span { flex: 1; display: inline-flex; align-items: center; gap: 5px; }
+  .reminded .link { color: inherit; }
+  .followbox { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; padding: 10px 12px; border-radius: 14px;
+    background: var(--accent-soft); border: 1px solid var(--accent); }
+  .followbox .fprog { color: var(--accent); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+  .followbox b { font-size: 15px; }
+  .followbox small { color: var(--muted); font-size: 12px; }
+  .fbtns { display: flex; gap: 8px; margin-top: 4px; }
+  .fback, .fnext { min-height: 36px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .fback { border: 1px solid var(--border); background: var(--surface); color: var(--fg); }
+  .fback:disabled { opacity: .4; cursor: default; }
+  .fnext { flex: 1; border: 0; background: var(--accent); color: var(--on-accent); }
+  .remind { display: flex; flex-direction: column; margin: 6px 0 2px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface); overflow: hidden; }
+  .rrow { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; box-sizing: border-box; cursor: pointer; }
+  .rrow + .rrow { border-top: 1px solid var(--border); }
+  .rrow .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .rrow b { font-size: 13px; }
+  .rrow small { color: var(--muted); font-size: 11.5px; }
+  .tog { appearance: none; flex: none; position: relative; width: 44px; height: 26px; margin: 0; border-radius: 13px;
+    background: var(--border); cursor: pointer; transition: background .15s; }
+  .tog::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
+  .tog:checked { background: var(--accent); }
+  .tog:checked::after { transform: translateX(18px); }
+  .tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .tog, .tog::after { transition: none; } }
+  .inline { padding: 0 0 8px calc(var(--tw) + 36px); }
+  @media (max-width: 719px) { .followbox { position: sticky; top: 0; z-index: 2; } }
+  .caret { display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent;
+    border-top: 5px solid var(--accent); vertical-align: middle; transition: transform .15s; }
+  .caret.open { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: reduce) { .caret { transition: none; } }
+  .st.following { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; background: var(--accent-soft); }
+  .st.end.following { background: none; }
   .back { flex: 1; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 8px; margin-left: -6px; border: 0;
     border-radius: 8px; background: none; color: var(--accent); font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
   .back:hover { background: var(--control); }
@@ -1007,7 +1237,9 @@
   .st.station::before { left: calc(var(--rx) - 2px); top: 14px; bottom: 14px; border-left: 0; width: 5px; border-radius: 3px; background: var(--c); opacity: 1; }
   .st.station .body { padding-top: 8px; padding-bottom: 8px; }
   .stile { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; max-width: 100%; padding: 6px 10px; border-radius: 10px;
-    background: var(--surface); border: 1px solid var(--border); color: var(--fg); font-size: 14px; font-weight: 600; line-height: 1.3; }
+    background: var(--surface); border: 1px solid var(--border); color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; line-height: 1.3;
+    text-align: left; cursor: pointer; }
+  .stile:hover { color: var(--accent); border-color: var(--accent); }
   .stile .tnum { margin-left: 4px; color: var(--muted); font-weight: 600; font-size: 13px; }
   .via { display: inline-flex; align-items: center; gap: 5px; margin-top: 5px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
   .via .lift { display: inline-grid; place-items: center; color: var(--muted); }
@@ -1021,6 +1253,7 @@
   .sname { min-width: 0; padding: 4px 0; border: 0; background: none; color: var(--fg); font-size: 13.5px; font-weight: 600;
     text-align: left; cursor: pointer; overflow-wrap: anywhere; }
   .sname:hover { color: var(--accent); text-decoration: underline; }
+  .sname.inline { padding: 0; font-size: 12px; font-weight: 400; color: var(--muted); }
   .body { display: flex; flex-direction: column; gap: 3px; padding: 6px 0 6px calc(var(--tw) + 36px); }
   .body small { color: var(--muted); font-size: 12px; }
   .ride .body { padding-top: 4px; padding-bottom: 4px; }

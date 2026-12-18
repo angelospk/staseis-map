@@ -1,5 +1,9 @@
 # Agent rules
 
+## Package manager
+
+Use `bun` for every command in this repo (`bun run test`, `bun run check`, `bun run build`, `bun run e2e`, `bun run e2e:video`, `bunx …`), never `npm` or `npx`.
+
 ## Quality of service
 
 Before you show service quality (line, vehicle or segment colours; headways, OTP, frequency), read
@@ -80,19 +84,19 @@ that version: title and 2-5 bullets in plain Greek for users, not commit text
 internal changes need no release; they go into the next one.
 
 
-## End-to-end tests (`npm run e2e`)
+## End-to-end tests (`bun run e2e`)
 
 The agent tests what a user does, not Harold. `tests/e2e/*.spec.ts` run the production build in
 Chromium at phone size (Playwright), with the backend replayed from `tests/e2e/recorded/<name>.json`
 and the page clock set to the recording time (`tests/e2e/net.ts`). CI runs them before every
 deploy; a failure stops the deploy.
 
-- A change to the UI or to what the site does adds or extends a scenario, then `npm run e2e`
+- A change to the UI or to what the site does adds or extends a scenario, then `bun run e2e`
   passes before the work is done. Check that the new test fails without the change.
 - Stage a case on top of a recording: `net.answer` (a JSON answer, e.g. 503 `warming_up`),
   `net.edit` (change a recorded answer, e.g. `trip_guess: false`), `net.fail` (no network).
-- A scenario that needs new answers gets its own recording: `E2E_RECORD=1 npx playwright test
-  -g "<test>"` after `npm run build` (one test per recording name; the last test to record a name
+- A scenario that needs new answers gets its own recording: `E2E_RECORD=1 bunx playwright test
+  -g "<test>"` after `bun run build` (one test per recording name; the last test to record a name
   wins). Check that `net.missing` is empty. Never record a URL that carries a token.
 - Ask Harold for a phone test only for what a browser cannot show: push, the installed PWA,
   real GPS on the move.
@@ -101,7 +105,7 @@ deploy; a failure stops the deploy.
 
 Harold decides on a new feature from a short film of it, not from a phone test. A new feature users will
 see (a new screen, card, flow or control) goes on a branch `feat/<name>`, with its E2E scenario. Film
-the scenario (`npm run e2e:video -- -g "<test title>"` → `e2e-video/<test>.mp4`) and look at frames of it yourself before you show it
+the scenario (`bun run e2e:video -- -g "<test title>"` → `e2e-video/<test>.mp4`) and look at frames of it yourself before you show it
 (`ffmpeg -ss <s> -i <mp4> -frames:v 1 <png>`). Then show it in the
 reply as a Markdown image with the absolute path (T3 plays it inline), one line on what it shows. Add the branch preview link too (`https://<branch>.athens-transit-map.pages.dev`, preview.yml).
 Merge to `main` only after Harold's OK. Fixes and small UI tweaks need no film and go straight to `main`

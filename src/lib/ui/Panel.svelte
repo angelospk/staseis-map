@@ -241,6 +241,9 @@
   <StatusBanner {app} />
 
   {#snippet tail()}
+    <button type="button" class="tool city-switch" aria-label="Αλλαγή πόλης, {app.cityInfo.name}" title="Αλλαγή πόλης" onclick={() => app.openCityPicker()}>
+      <Icon name="area" size={18} />
+    </button>
     {#if collapsed && app.selected.length}
       <button type="button" class="tool" aria-haspopup="dialog"
         aria-label="Αναζήτηση γραμμής ή στάσης" title="Αναζήτηση" onclick={() => (app.finder = "all")}>
@@ -249,12 +252,6 @@
         </svg>
       </button>
     {/if}
-    <button type="button" class="tool favbtn" class:on={app.favsOpen} aria-pressed={app.favsOpen} aria-label="Αγαπημένα" title="Αγαπημένα"
-      onclick={() => app.toggleFavs()}>
-      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill={app.favsOpen ? "currentColor" : "none"} stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-        <path d="M10 2.6l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 7.9l5-.7z" />
-      </svg>
-    </button>
     <button type="button" class="fold" aria-expanded={!collapsed} aria-controls="panel-body" bind:this={foldButton}
       aria-label={collapsed ? "Εμφάνιση λεπτομερειών" : "Απόκρυψη λεπτομερειών"} onclick={fold}>
       <svg viewBox="0 0 12 8" width="14" height="10" aria-hidden="true" class={{ up: !collapsed }}>
@@ -267,7 +264,7 @@
 
 <!-- The popover of a map button opens on the right, beside the buttons (on a phone over the panel). -->
 {#if pop}
-  <div class="popwrap" class:raised={pop === "layers" || pop === "help"} class:planner={pop === "trip"} class:page={pop === "layers" && narrow.current}>
+  <div class="popwrap" class:raised={pop === "layers" || pop === "help"} class:planner={pop === "trip"} class:page={narrow.current}>
     {#if pop === "trip"}
       {#if !app.cityInfo.plan}
         <div class="pop"><p class="hint">Οι οδηγίες (από εδώ ως εκεί) έρχονται σύντομα {app.cityInfo.inName}. Ως τότε, δες τις γραμμές και τις στάσεις στον χάρτη.</p></div>
@@ -282,6 +279,10 @@
       {/if}
     {:else if pop === "help"}
       <div class="pop" id="pop-help" role="dialog" tabindex="-1" aria-label="Τι σημαίνει κάθε σύμβολο">
+        <div class="sethead">
+          {#if narrow.current}<button type="button" class="setback" aria-label="Πίσω στον χάρτη" onclick={() => { pop = null; void refocus("help"); }}>‹</button>{/if}
+          <h3>Τι σημαίνει κάθε σύμβολο</h3>
+        </div>
         <button type="button" class="feedback" onclick={() => { toggle("help"); dispatchEvent(new Event("openfeedback")); }}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
           Δώσε feedback ή πες μας ένα πρόβλημα
@@ -299,6 +300,9 @@
 
         <h4>Εμφάνιση</h4>
         <div class="group">
+          <button type="button" class="row link" onclick={() => { pop = null; app.openCityPicker(); }}>
+            <span class="txt"><span class="name">Πόλη</span></span><span class="val">{app.cityInfo.name}</span><span class="chev" aria-hidden="true">›</span>
+          </button>
           <div class="row">
             <span class="txt"><span class="name">Θέμα χάρτη</span></span>
             <div class="seg" role="radiogroup" aria-label="Θέμα">
@@ -396,14 +400,15 @@
   </div>
 {/if}
 
-<!-- A phone's bar at the map's foot, over the bare map and the home sheets only. -->
-{#if narrow.current && !pop && !app.stack.length && !app.selectedPlace && !app.finder}<BottomBar {app} />{/if}
+<!-- The bar at the map's foot, over the bare map and the home sheets only. -->
+{#if !pop && !app.stack.length && !app.selectedPlace && !app.finder}<BottomBar {app} />{/if}
 
 <div class="rail" role="toolbar" aria-label="Εργαλεία χάρτη" inert={pop === "layers" && narrow.current}>
   <button type="button" class="tool" class:on={pop === "layers"} class:filtering={app.only.fresh || app.only.onTime} aria-expanded={pop === "layers"} aria-controls="pop-layers"
     bind:this={layersButton} aria-label="Ρυθμίσεις" data-tip="Ρυθμίσεις: τι δείχνει ο χάρτης, θέμα, φίλτρα, ταχύτητα" onclick={() => toggle("layers")}>
-    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-      <path d="M2 10S5 4.8 10 4.8 18 10 18 10 15 15.2 10 15.2 2 10 2 10z" /><circle cx="10" cy="10" r="2.5" />
+    <svg class="gear" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8.6 2.5h2.8l.4 1.7a5.5 5.5 0 0 1 1.4.8l1.6-.6 1.4 2.4-1.3 1.2a5.7 5.7 0 0 1 0 1.8l1.3 1.2-1.4 2.4-1.6-.6a5.5 5.5 0 0 1-1.4.8l-.4 1.7H8.6l-.4-1.7a5.5 5.5 0 0 1-1.4-.8l-1.6.6-1.4-2.4 1.3-1.2a5.7 5.7 0 0 1 0-1.8L3.8 6.8l1.4-2.4 1.6.6a5.5 5.5 0 0 1 1.4-.8z" />
+      <circle cx="10" cy="10" r="2.4" />
     </svg>
   </button>
   <button type="button" class="tool" class:on={pop === "trip"} class:pinned={!!app.tripEnds && pop !== "trip"} aria-expanded={pop === "trip"} bind:this={tripButton}
@@ -444,9 +449,7 @@
   .tool { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin: 0; border: 0; border-radius: 8px;
     background: none; color: var(--muted); cursor: pointer; }
   .tool:hover, .tool.on { background: var(--control); color: var(--fg); }
-  .favbtn.on { color: var(--star); }
-  @media (pointer: coarse) { .favbtn { width: 44px; height: 44px; } }
-  @media (max-width: 719px) { .favbtn { display: none; } }   /* the bar at the foot has «Αγαπημένα» (BottomBar) */
+  @media (max-width: 719px) { .city-switch { display: none; } }
   .favpill { display: flex; align-items: center; gap: 2px; width: fit-content; max-width: 100%; min-height: 32px; margin-top: 8px;
     padding: 0 2px 0 10px; border: 1px solid var(--star); border-radius: 16px; font-size: 12px; box-sizing: border-box; }
   .favpill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -569,8 +572,8 @@
   }
   /* «Ρυθμίσεις» (pop-layers): grouped rows as the fork's MapSettings. */
   .set { padding: 12px; }
-  .set .sethead { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
-  .set .sethead h3 { margin: 0; font-size: 17px; }
+  .set .sethead, .pop .sethead { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .set .sethead h3, .pop .sethead h3 { margin: 0; font-size: 17px; }
   .setback { flex: none; width: 36px; height: 36px; margin-left: -6px; border: 0; border-radius: 10px; background: none; color: var(--fg);
     font-size: 28px; line-height: 1; cursor: pointer; }
   .setback:hover { background: var(--control); }
@@ -606,7 +609,7 @@
   .tog:disabled { opacity: .5; }
   .tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { .tog, .tog::after { transition: none; } }
-  /* A phone: «Ρυθμίσεις» is a page of its own, over the map and its buttons. */
+  /* A phone: «Ρυθμίσεις», «Τι σημαίνει κάθε σύμβολο» and «Διαδρομή» are pages of their own, over the map and its buttons. */
   @media (max-width: 719px) {
     .popwrap.page { inset: 0 !important; z-index: 9; width: auto; max-width: none !important; max-height: none !important; }
     .popwrap.page .pop { flex: 1; border: 0; border-radius: 0; box-shadow: none;

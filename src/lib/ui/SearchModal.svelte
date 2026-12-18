@@ -5,6 +5,7 @@
   // picks. A pick closes the modal and replaces the card stack with that card.
   import { tick, untrack } from "svelte";
   import { isBusId } from "../busNs";
+  import { CITIES, findCities, type CityId } from "../cities";
   import { PAGE_CITY } from "../config";
   import { recentKey } from "../cityBases";
   import { fetchV2Lines, fetchV2Stops } from "../api";
@@ -41,6 +42,8 @@
   const isOpen = $derived(!!app.finder);
   const byId = $derived(new Map(lines.map(l => [l.id, l])));
   const stopById = $derived(new Map(stops.map(s => [s[0], s])));
+  // A searched city name suggests switching city (other cities only); the search comes back in the new city.
+  const cityHits = $derived(query.trim() ? findCities(query).filter(id => id !== app.cityId) : []);
   const foundLines = $derived(kind === "stops" || kind === "places" ? [] : findLines(lines, query, chips));
   const foundStops = $derived(kind === "lines" || kind === "places" ? [] : findStops(stops, query, chips));
   // «Δημοτικά», while the layer is on: municipal lines (also by municipality, «Χολαργός») and named stops. Buses.
@@ -80,6 +83,8 @@
     });
   });
   $effect(() => { void app.finder; void query; void chips; shown = PAGE; });
+  // Closed from anywhere (Escape, backdrop, a city picker): the next open starts clean.
+  $effect(() => { if (!isOpen && query) query = ""; });
 
   async function load() {
     if (lines.length && stops.length) return;
@@ -98,6 +103,12 @@
     const o = opener as HTMLElement | null;
     opener = null;
     if (refocus) void tick().then(() => o?.focus?.());
+  }
+
+  function changeCity(id: CityId) {
+    try { sessionStorage.setItem("searchResume", "1"); } catch { /* private mode */ }
+    close(false);
+    app.setCity(id);   // the page reloads in the new city and brings the search back (state.svelte.ts)
   }
 
   function remember(r: Recent) {
@@ -237,12 +248,27 @@
         {/each}
       </div>
       {/if}
+      <button type="button" class="citybar" onclick={() => { close(false); app.openCityPicker(); }}>
+        <Icon name="pin" size={15} /> Πόλη: <b>{app.cityInfo.name}</b><span>· Αλλαγή πόλης</span>
+      </button>
 
       <div class="results" aria-live="polite">
         {#if failed}
           <p class="muted">Δεν φόρτωσε η λίστα. <button type="button" class="link" onclick={load}>Δοκίμασε ξανά</button></p>
         {:else if loading && !empty}
           <p class="muted">Φόρτωση…</p>
+        {/if}
+
+        {#if cityHits.length}
+          <div class="citysug" role="group" aria-label="Πόλη">
+            {#each cityHits.slice(0, 3) as id (id)}
+              <button type="button" class="cityhit" onclick={() => changeCity(id)} aria-label="Αλλαγή πόλης: {CITIES[id].name}">
+                <span class="cityico"><Icon name="pin" size={22} /></span>
+                <span class="citytxt"><small>Πόλη · πάτα για αλλαγή πόλης</small><b>{CITIES[id].name}</b></span>
+                <span class="chev" aria-hidden="true">›</span>
+              </button>
+            {/each}
+          </div>
         {/if}
 
         {#if empty}
@@ -336,6 +362,22 @@
   .seg button { flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .citybar { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; min-height: 34px; margin-top: 8px;
+    padding: 0 10px; border: 1px solid var(--border); border-radius: 17px; background: none; color: var(--muted); font: inherit;
+    font-size: 12.5px; cursor: pointer; }
+  .citybar b { color: var(--fg); font-weight: 700; }
+  .citybar:hover { background: var(--control); }
+  .citysug { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
+  .cityhit { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 58px; padding: 8px 12px;
+    border: 1.5px solid var(--accent); border-radius: 14px; background: var(--accent-soft); color: var(--fg); font: inherit;
+    text-align: left; cursor: pointer; }
+  .cityhit:hover { filter: brightness(1.04); }
+  .cityico { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+    background: var(--accent); color: var(--on-accent); }
+  .citytxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .citytxt small { color: var(--accent); font-size: 12px; font-weight: 600; }
+  .citytxt b { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
+  .cityhit .chev { color: var(--accent); font-size: 24px; line-height: 1; }
   .chip { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px; border: 1px solid var(--border);
     border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
   .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }

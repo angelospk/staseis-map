@@ -152,3 +152,161 @@ test("departure day stays attached to the requested instant when the minute pass
   await expect(page.getByText("Αύριο", { exact: true })).toHaveCount(0);
   expect(requests).toBe(1);
 });
+
+test("a step opens its boarding stop's lines inline, refreshes every 30 s, and its card is a tap away", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  net.answer(/\/v2\/stops\/stasy/, {
+    stop: { id: "stasy:ομονοια-metro", name: "Ομόνοια", lat: 37.98418, lon: 23.72869, modes: ["metro"], lines: [] },
+    lines: [{ id: "stasy:M1", label: "M1" }, { id: "oasa:040", label: "040" }],
+    arrivals: [
+      { line: "stasy:M1", stop: "stasy:ομονοια-metro", headsign: "ΚΗΦΙΣΙΑ", at: 1796930700, scheduled_at: 1796930700,
+        delay_s: 0, source: "live", run: "r1", vehicle: "v1", vehicle_label: null, platform: null, status: "on_time" },
+      { line: "oasa:040", stop: "stasy:ομονοια-metro", headsign: "ΠΕΙΡΑΙΑΣ", at: 1796930820, scheduled_at: 1796930820,
+        delay_s: 0, source: "live", run: "r2", vehicle: "v2", vehicle_label: null, platform: null, status: "on_time" },
+    ],
+  });
+  await plan(page);
+  await page.locator(".cards .card").first().click();
+  const steps = page.getByRole("list", { name: "Βήματα" });
+  await expect(steps).toBeVisible();
+  // The planner is a full-screen page on a phone, with a back button to the map.
+  const pageBox = await page.locator(".popwrap.page .trip").boundingBox();
+  const view = page.viewportSize()!;
+  expect(pageBox!.x).toBeLessThanOrEqual(1);
+  expect(pageBox!.width).toBeGreaterThanOrEqual(view.width - 2);
+  // Telegram: a visible button, the route as a message with the start time and the page as the link.
+  await page.evaluate(() => {
+    const w = window as unknown as { __open: string[] };
+    w.__open = [];
+    window.open = (u?: string | URL) => { w.__open.push(String(u)); return null; };
+  });
+  await page.getByRole("checkbox", { name: /Στείλε το στο Telegram/ }).check();
+  const opened = new URL(await page.evaluate(() => (window as unknown as { __open: string[] }).__open[0]));
+  expect(opened.origin + opened.pathname).toBe("https://t.me/share/url");
+  const text = opened.searchParams.get("text")!;
+  expect(text).toContain("Διαδρομή: Σύνταγμα → Κηφισιά");
+  expect(text).toContain("Ξεκίνα στις 21:27");
+  expect(text).toMatch(/→ \d\d:\d\d · \d+′ · /);
+  expect(text).toContain("χωρίς αλλαγή");
+  expect(text).toContain("M1 προς");
+  expect(opened.searchParams.get("url")).toBe(page.url());
+  // Tapping the boarding station drops down the lines and next minutes in place; the steps stay.
+  const stopReq = page.waitForRequest(/\/v2\/stops\/stasy/);
+  await steps.locator(".st.ride .sname").first().click();
+  await stopReq;
+  const mini = page.getByRole("region", { name: /Επόμενες αφίξεις · Ομόνοια/ });
+  await expect(mini).toBeVisible();
+  await expect(mini).toContainText("Επόμενες αφίξεις");
+  // Another line at the same stop, and how soon it comes.
+  await expect(mini).toContainText("Επίσης βολεύουν:");
+  await expect(mini).toContainText("040");
+  await expect(mini).toContainText("σε 4′");
+  await expect(mini).toContainText("M1");
+  await expect(mini).toContainText("Κηφισιά");
+  await expect(mini).toContainText("2′");
+  await expect(steps).toBeVisible();
+  await expect(page.locator(".trip .summary")).toHaveCount(0);
+  // Refreshed every 30 seconds while open.
+  let asked = 0;
+  page.on("request", r => { if (/\/v2\/stops\/stasy/.test(r.url())) asked++; });
+  await page.clock.runFor(31_000);
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  // The full stop card is still one tap away, and folds the planner as before.
+  await mini.locator(".cardlink").click();
+  await expect(page.getByRole("heading", { name: "Ομόνοια" })).toBeVisible();
+  await expect(page.locator(".trip .summary")).toBeVisible();
+  await page.locator(".trip .summary").click();
+  await expect(steps).toBeVisible();
+  expect(net.missing.filter(u => !/fonts|sprites|vehicles\/tiles|\/v2\/lines\/(stasy|oasa)/.test(u))).toEqual([]);
+  expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
+});
+
+test("a tight trip suggests an alternative with its time difference, and «Δες την» opens it", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  const cards = page.locator(".cards .card");
+  // The second trip changes at Μοναστηράκι with 1′ to spare: marked tight.
+  await expect(cards.nth(1)).toContainText("Οριακά");
+  await cards.nth(1).click();
+  const box = page.locator(".tightbox");
+  await expect(box).toContainText("Οριακά");
+  await expect(box).toContainText("Πιο άνετη επιλογή");
+  await expect(box).toContainText("+4′");
+  await box.getByRole("button", { name: "Δες την" }).click();
+  await expect(page.locator(".tightbox")).toHaveCount(0);
+  await expect(page.locator(".dsum")).toContainText("Προλαβαίνεις");
+  await expect(page.locator(".dsum")).toContainText("21:27 → 22:17");
+});
+
+test("«Ακολούθησέ τη» walks a trip step by step with Next", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  await page.locator(".cards .card").first().click();
+  await page.getByRole("button", { name: "Ακολούθησέ τη" }).click();
+  const box = page.locator(".followbox");
+  await expect(box).toBeVisible();
+  await expect(box).toContainText("Βήμα 1 από");
+  await expect(box).toContainText("Περπάτημα");
+  const next = box.getByRole("button", { name: /Επόμενο βήμα/ });
+  await next.click();
+  await expect(box).toContainText("Βήμα 2 από");
+  for (let i = 0; i < 10 && await box.getByRole("button", { name: /Επόμενο βήμα/ }).count(); i++) {
+    await box.getByRole("button", { name: /Επόμενο βήμα/ }).click();
+  }
+  await expect(box).toContainText("Έφτασες: Κηφισιά");
+  await box.getByRole("button", { name: "Τέλος" }).click();
+  await expect(box).toHaveCount(0);
+});
+
+test("the start reminder and the Telegram switch: «Πες μου πότε να ξεκινήσω» and the start time in the message", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  await page.locator(".cards .card").first().click();
+  await page.evaluate(() => {
+    const w = window as unknown as { __open: string[] };
+    w.__open = [];
+    window.open = (u?: string | URL) => { w.__open.push(String(u)); return null; };
+  });
+  const tg = page.getByRole("checkbox", { name: /Στείλε το στο Telegram/ });
+  await expect(tg).not.toBeChecked();
+  await tg.check();
+  const opened = new URL(await page.evaluate(() => (window as unknown as { __open: string[] }).__open[0]));
+  expect(opened.searchParams.get("text")).toContain("Ξεκίνα στις 21:27");
+  const rem = page.getByRole("checkbox", { name: /Πες μου πότε να ξεκινήσω/ });
+  await rem.check();
+  await expect(rem).toBeChecked();
+  await expect(page.locator(".rrow").first()).toContainText("Θα σου πω στις 21:27");
+  await expect(page.locator(".rrow").nth(1)).toContainText("Άνοιξε το Telegram");
+  await page.clock.fastForward(5 * 60_000);
+  await expect(page.getByRole("alert")).toContainText("Ώρα να ξεκινήσεις");
+  await expect(page.getByRole("alert")).toContainText("ξεκίνα στις 21:27");
+  await page.getByRole("alert").getByRole("button", { name: "Εντάξει" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("mobile toolbar pages: gear settings, help and planner are full screen with a back arrow", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.goto("/athens/");
+  const gear = page.getByRole("button", { name: "Ρυθμίσεις", exact: true });
+  await expect(gear.locator("svg.gear")).toBeVisible();
+  await expect(gear.locator("svg path[d^='M2 10S5']")).toHaveCount(0);
+  await gear.click();
+  const view = page.viewportSize()!;
+  const setBox = await page.locator(".popwrap.page #pop-layers").boundingBox();
+  expect(setBox!.width).toBeGreaterThanOrEqual(view.width - 2);
+  await page.getByRole("button", { name: "Πίσω στον χάρτη" }).click();
+  await expect(page.locator(".popwrap.page")).toHaveCount(0);
+  // Help: full page with back.
+  await page.getByRole("button", { name: "Τι σημαίνει κάθε σύμβολο" }).click();
+  const help = page.locator(".popwrap.page #pop-help");
+  await expect(help).toBeVisible();
+  const helpBox = await help.boundingBox();
+  expect(helpBox!.width).toBeGreaterThanOrEqual(view.width - 2);
+  await page.getByRole("button", { name: "Πίσω στον χάρτη" }).click();
+  await expect(page.locator(".popwrap.page")).toHaveCount(0);
+  // Planner: full page; its back arrow returns to the map.
+  await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
+  await expect(page.locator(".popwrap.page .trip")).toBeVisible();
+  await page.getByRole("button", { name: "Πίσω στον χάρτη" }).click();
+  await expect(page.locator(".popwrap")).toHaveCount(0);
+});

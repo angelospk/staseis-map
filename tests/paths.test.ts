@@ -39,7 +39,7 @@ describe("parsePath", () => {
     expect(parsePath("/")).toEqual({ city: null, card: null });
     expect(parsePath("/index.html")).toEqual({ city: null, card: null });
     expect(parsePath("/stop/oasa-400075.html")).toEqual({ city: null, card: null });   // the old Athens page
-    expect(parsePath("/patra/stop/oasa-1")).toEqual({ city: null, card: null });
+    expect(parsePath("/patr/stop/oasa-1")).toEqual({ city: null, card: null });
     expect(parsePath("/athens/stats/")).toEqual({ city: "athens", card: null });
     expect(parsePath("/athens/stop/400075")).toEqual({ city: "athens", card: null });
     expect(parsePath("/athens/vehicle/oasa-1")).toEqual({ city: "athens", card: null });
@@ -92,13 +92,22 @@ describe("the city of a page load", () => {
     expect(pageCityOf("/thessaloniki/stop/oasa-1", "?city=athens", "athens")).toBe("thessaloniki");
     expect(pageCityOf("/", "?city=thessaloniki", "athens")).toBe("thessaloniki");
     expect(pageCityOf("/", "", "thessaloniki")).toBe("thessaloniki");
-    expect(pageCityOf("/", "?city=patra", "nowhere")).toBe("athens");
+    expect(pageCityOf("/", "?city=patra", "nowhere")).toBe("patras");
   });
   it("cityInUrl: a path or ?city= names the city (a hand pick or a shared link); the bare / does not", () => {
     expect(cityInUrl("/athens/", "")).toBe(true);
     expect(cityInUrl("/", "?city=thessaloniki")).toBe(true);
-    expect(cityInUrl("/", "?city=patra")).toBe(false);
+    expect(cityInUrl("/", "?city=patra")).toBe(true);
     expect(cityInUrl("/", "?stop=oasa:1")).toBe(false);
     expect(cityInUrl("/stop/oasa-1.html", "")).toBe(false);
   });
+});
+
+it("resolves only the whole city component and keeps the linked card", () => {
+  expect(pageCityOf("/SKG/", "", null)).toBe("thessaloniki");
+  expect(pageCityOf("/", "?city=SKG", null)).toBe("thessaloniki");
+  expect(pageCityOf("/skg-old/", "", "patras")).toBe("patras");
+  for (const name of ["Πάτρας", "ΠΑΤΡΑ", "Patra", "Patras", "PAT"]) {
+    expect(parsePath(encodeURI(`/${name}/stop/pat-403`))).toEqual({ city: "patras", card: { kind: "stop", id: "pat:403" } });
+  }
 });

@@ -1,12 +1,12 @@
 <script lang="ts">
-  // The phone's floating bar at the foot of the map (as the app's, iOS Find My style): «Κοντά σου» and «Αγαπημένα».
+  // The floating bar at the foot of the map (as the app's, iOS Find My style): «Κοντά σου» and «Αγαπημένα».
   // A tab opens its sheet over the map; the open one, tapped again, folds back to the bare map. Only over the bare map
   // or a home sheet: a card, a place, the search or a map menu take its place (Panel.svelte hides it).
   import type { AppState } from "../state.svelte";
   import Icon from "./Icon.svelte";
 
   let { app }: { app: AppState } = $props();
-  const near = $derived(app.nearShown);
+  const near = $derived(app.nearShown && !app.choosingCity);
   const favs = $derived(app.favsOpen);
 </script>
 
@@ -30,6 +30,14 @@
   .tab { flex: 1; display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 56px; padding: 0;
     border: 0; border-radius: 999px; background: none; color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 600;
     cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .tab { min-width: 0; }
+  .tab span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  @media (min-width: 720px) {
+    .bar { left: calc(50% + 190px); width: min(320px, calc(100% - 410px)); bottom: 32px; }
+    .tab { display: flex; justify-content: center; align-items: center; gap: 5px; min-height: 38px; }
+    .tab :global(svg) { flex: none; width: 17px; height: 17px; }
+    .tab span { min-width: 0; }
+  }
   .tab.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   @media (hover: hover) { .tab:not(.on):hover { background: var(--control); } }

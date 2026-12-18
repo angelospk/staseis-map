@@ -88,3 +88,21 @@ test("the place card offers each side with its own lines and destination", async
   await expect(page).toHaveURL(/oasa-60617/);
   await expect(page.locator(".code b")).toHaveText("060617");
 });
+
+test("area search pins the result and opens nearby arrivals without GPS", async ({ page, net }) => {
+  net.answer(geocoder, { type: "FeatureCollection", features: [{
+    type: "Feature", geometry: { type: "Point", coordinates: [lon, sides[0].lat] },
+    properties: { name: "Ιπποκράτους", city: "Αθήνα", osm_key: "highway", osm_value: "residential" },
+  }] });
+  await page.goto("/athens/");
+  await page.getByLabel("Αναζήτηση περιοχής").fill("Ιπποκράτους");
+  await page.getByRole("button", { name: /Ιπποκράτους/ }).first().click();
+  await expect(page.locator(".stop-pin")).toBeVisible();
+  await expect(page.locator("section.stop .row")).toHaveCount(2);
+  await expect(page.locator(".me")).toHaveCount(0);
+  await page.clock.runFor(1500);
+  const marker = (await page.locator(".stop-pin").boundingBox())!;
+  const sheet = (await page.locator(".card.bar").boundingBox())!;
+  expect(marker.y + marker.height).toBeLessThan(sheet.y);
+  expect(marker.y).toBeGreaterThan(0);
+});

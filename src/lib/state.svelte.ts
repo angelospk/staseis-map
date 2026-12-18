@@ -36,7 +36,7 @@ import { CITIES, type CityId } from "./cities";
 import { confirmAddressPin as confirmPlacePin } from "./geo";
 import { loadSavedPlaces, placeKey, savePlace, savedPlacesKey, type PlaceKind } from "./savedPlaces";
 import { cityUrl, favKey } from "./cityBases";
-import { cardFromUrl, cityInUrl, pageCityOf, pageUrl } from "./paths";
+import { cardFromUrl, cityInUrl, pageCityOf, pageUrl, withPageExtras } from "./paths";
 import { eveningReminderKey, loadLeaveReminder, type LeaveReminder } from "./evening";
 
 export const STALE_S = 120;
@@ -125,8 +125,18 @@ export class AppState {
   favsOpen = $state(false);
   // «Κοντά σου» (NearbyPanel): the stops near the user, shown while no card and no favourites are open. myPos: the
   // last location fix ([lat, lon]); locState: the locate button's state. Both written by MapView.
-  nearOpen = $state(false);
   myPos = $state.raw<[number, number] | null>(null);
+  nearOpen = $state(false);
+  choosingCity = $state(false);
+  nearPin = $state.raw<{ at: [number, number]; label: string } | null>(null);
+  nearAt = $derived(this.nearPin?.at ?? this.myPos);
+  pinNearby(at: [number, number], label = "Σημείο στον χάρτη") {
+    this.selectedPlace = null;
+    this.closeCards();
+    this.favsOpen = this.choosingCity = false;
+    this.nearPin = { at, label };
+    this.nearOpen = true;
+  }
   locState = $state<LocState>("off");
   // The page opened on a link to a card or to lines: it shows that, not «Κοντά σου».
   linked = false;
@@ -137,6 +147,10 @@ export class AppState {
   cityPicked = false;
   // The search modal (B8): closed, or open on a kind filter.
   finder = $state<"all" | "lines" | "stops" | "places" | null>(null);
+  // A trip start reminder (TripPlanner): armed at a unix second, announced once then cleared.
+  tripRemind = $state.raw<{ key: string; at: number; text: string } | null>(null);
+  tripReminded = $state.raw<{ key: string; text: string } | null>(null);
+  private tripRemindTimer: ReturnType<typeof setTimeout> | undefined;
   // A place from the search modal to plan a trip to: the panel opens the trip planner, which takes it as its end.
   tripTo = $state.raw<Place | null>(null);
   // The same from a stop card's «Ταξίδι από εδώ»: the planner takes it as its start.
@@ -381,6 +395,11 @@ export class AppState {
     try {
       this.cityPicked = sessionStorage.getItem("cityPicked") === "1";
       sessionStorage.removeItem("cityPicked");
+      // A city chosen from the search suggestions brings search back in the new city.
+      if (sessionStorage.getItem("searchResume") === "1") {
+        sessionStorage.removeItem("searchResume");
+        this.finder = "all";
+      }
     } catch { this.cityPicked = false; }
     this.cityId = pageCityOf(location.pathname, location.search, stored<unknown>("city", null, () => true));
     store("city", this.cityId);
@@ -389,9 +408,16 @@ export class AppState {
     // Not document.title: a prerendered stop or line page (scripts/seo.ts) has the card in its title already.
     this.baseTitle = `Στάσεις · ${CITIES[this.cityId].name}`;
     this.nav = new CardNav(history, s => { this.stack = s; this.show(s[s.length - 1] ?? null); },
-      s => pageUrl(this.cityId, s[s.length - 1] ?? null, this.selected) + location.hash);
+      s => withPageExtras(pageUrl(this.cityId, s[s.length - 1] ?? null, this.selected), location.search, location.hash));
     addEventListener("popstate", e => this.nav?.popped(e.state));
     addEventListener("online", () => this.backOnline());
+    document.addEventListener("keydown", e => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest?.("input, textarea, select, [contenteditable=true]") || this.finder || document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      this.finder = "all";
+    });
     this.nav.start(linkedCard);
     for (const id of this.selected) this.startLine(id);
     void Promise.allSettled(this.selected.map(fetchLineStatic)).then(() => { if (!this.stack.length) this.fit(this.selected); });   // a linked card frames its own
@@ -658,6 +684,7 @@ export class AppState {
     if (c !== this.cityId) {
       store("city", c);
       if (fly) { try { sessionStorage.setItem("cityPicked", "1"); } catch { /* private mode */ } }
+      if (this.finder) { try { sessionStorage.setItem("searchResume", "1"); } catch { /* private mode */ } }
       if (typeof location !== "undefined") location.replace(cityUrl(c));
       return;
     }
@@ -667,16 +694,26 @@ export class AppState {
   // Metro, tram, Proastiakos, municipal buses and OASA alerts: Athens only.
   private get rail() { return CITIES[this.cityId].rail; }
 
+  // «Αλλαγή πόλης» (desktop panel icon, phone Settings row): the city picker sheet over the map.
+  openCityPicker() {
+    this.closeCards();
+    this.selectedPlace = null;
+    this.finder = null;
+    this.favsOpen = false;
+    this.nearOpen = true;
+    this.choosingCity = true;
+  }
   // «Κοντά σου» opens over the bare map only: an open card stays as it is.
-  showNear() {
+  showNear(chooseCity = false) {
+    this.choosingCity = chooseCity;
     if (this.stack.length) return;
     this.favsOpen = false;
     this.nearOpen = true;
   }
   nearShown = $derived(this.nearOpen && !this.favsOpen && this.stack.length === 0 && !this.selectedPlace);
   // The stop groups near the user, nearest first; the city layer keeps the lines of the nearest ones and dims the rest.
-  nearGroups = $derived(this.stopIx && this.myPos ? nearbyGroups(this.stopIx, this.myPos, { max: 4 }) : []);
-  nearFocus = $derived(this.nearShown && this.nearGroups.length ? focusLines(this.nearGroups) : null);
+  nearGroups = $derived(this.stopIx && this.nearAt ? nearbyGroups(this.stopIx, this.nearAt, { max: 4 }) : []);
+  nearFocus = $derived(this.nearShown && !this.choosingCity && this.nearGroups.length ? focusLines(this.nearGroups) : null);
 
   setFavOnly(on: boolean) {
     this.favOnly = on;
@@ -794,6 +831,28 @@ export class AppState {
     this.scheduleEveningReminder();
     return true;
   }
+
+  // «Πες μου πότε να ξεκινήσω»: one armed reminder for the open trip; it fires at `at` (unix seconds).
+  setTripRemind(r: { key: string; at: number; text: string } | null) {
+    clearTimeout(this.tripRemindTimer);
+    this.tripRemindTimer = undefined;
+    this.tripRemind = r;
+    if (!r) return;
+    const fire = () => {
+      if (this.tripRemind?.key !== r.key) return;
+      this.tripRemind = null;
+      this.tripReminded = { key: r.key, text: r.text };
+      this.say(`Ώρα να ξεκινήσεις! ${r.text}`);
+      try {
+        if (typeof Notification !== "undefined" && Notification.permission === "granted")
+          new Notification("Ώρα να ξεκινήσεις", { body: r.text });
+      } catch { /* no notifications */ }
+    };
+    const wait = Math.max(0, r.at * 1000 - (Date.now() + this.clock.ms));
+    if (wait <= 0) fire();
+    else this.tripRemindTimer = setTimeout(fire, wait);
+  }
+  clearTripReminded() { this.tripReminded = null; }
 
   private restoreEveningReminder() {
     const r = this.eveningReminder;
@@ -1124,7 +1183,7 @@ export class AppState {
 
   private writeUrl() {
     const top = this.stack[this.stack.length - 1] ?? null;
-    history.replaceState(history.state, "", pageUrl(this.cityId, top, this.selected) + location.hash);
+    history.replaceState(history.state, "", withPageExtras(pageUrl(this.cityId, top, this.selected), location.search, location.hash));
   }
 
   private startLine(id: string) {

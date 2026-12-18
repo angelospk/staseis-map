@@ -689,6 +689,18 @@
   // The locate button: off → find me and follow; following → off; not following → follow again.
   // Each tap that leaves the location on also opens «Κοντά σου»; turning it off closes it.
   function locateClick() {
+    app.choosingCity = false;
+    if (app.nearPin && !me && locState !== "off" && locState !== "denied") {
+      app.nearPin = null;
+      app.cityLocked = false;
+      app.showNear();
+      flyOnFix = cityOnFix = follow = true;
+      return;
+    }
+    if (app.nearPin) {
+      app.nearPin = null;
+      follow = false;
+    }
     locationChosen = true;
     automaticFollow = false;
     if (locState === "off" || locState === "denied") {
@@ -1167,7 +1179,8 @@
         popup.setLngLat(e.lngLat).setDOMContent(segInfo(p, kmh)).addTo(m);
         return;
       }
-      app.closeCards();
+      if (document.querySelector(".popwrap.planner")) app.closeCards();
+      else app.pinNearby([e.lngLat.lat, e.lngLat.lng]);
     });
     for (const layer of ["route-halo", "routes-hit", "stops", "city-dot", "metro-station", "suburban-station", "speed", "train-dot", "municipal-hit", "municipal-stop"]) {
       m.on("mouseenter", layer, () => (m.getCanvas().style.cursor = "pointer"));
@@ -1177,12 +1190,7 @@
     map = m;
     app.fit = fitTo;
     // «Χρήση της θέσης μου» (NearbyPanel): a tap, so the user's city wins over a ?city= in the URL.
-    app.locate = () => {
-      if (locState !== "off" && locState !== "denied") return;
-      locationChosen = true;
-      app.cityLocked = false;
-      locateMe();
-    };
+    app.locate = locateClick;
     app.showCity = c => {
       follow = false;
       m.flyTo({ center: CITIES[c].center, zoom: CITIES[c].zoom, duration: reducedMotion.matches ? 0 : 1200 });
@@ -1208,6 +1216,12 @@
       follow = false;   // the tapped thing, not the user, is what to look at
       const pad = sheetPad();
       if (innerWidth < 720) pad.bottom = Math.max(pad.bottom, sheetReserve(innerHeight));   // a loading card grows
+      if (app.nearShown && app.nearPin) {
+        if (innerWidth < 720) {
+          // The pinned list can grow after the camera moves. Leave its first half and the bar clear.
+          pad.bottom = Math.min(innerHeight * 0.74, innerHeight - pad.top - 70);
+        } else pad.left = Math.max(pad.left, 400);
+      }
       const p = m.project(at), c = m.getCanvas();
       const inside = p.x > pad.left && p.x < c.clientWidth - pad.right && p.y > pad.top && p.y < c.clientHeight - pad.bottom;
       const zoom = focusZoom(m.getZoom(), inside, min);
@@ -1533,7 +1547,12 @@
   let pinKey = "";
   $effect(() => {
     if (!loaded) return;
-    const at = app.addressPin ? null : stopPin(app);
+    const point = app.nearShown && !app.choosingCity ? app.nearPin : null;
+    const at: LngLat | null = point ? [point.at[1], point.at[0]] : app.addressPin ? null : stopPin(app);
+    if (point) {
+      locationChosen = true;
+      automaticFollow = follow = flyOnFix = cityOnFix = false;
+    }
     const key = at ? at.join(",") : "";
     if (key === pinKey) return;
     pinKey = key;

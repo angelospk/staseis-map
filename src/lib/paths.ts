@@ -3,7 +3,7 @@
 // line picks (?l=) stay in the query; old links (/?stop=, ?city=) still open.
 
 import { cardFromQuery, cardQuery, type Card } from "./cards";
-import { initialCity, isCityId, type CityId } from "./cities";
+import { initialCity, resolveCity, type CityId } from "./cities";
 
 // An id's ":" become "-" in a path (oasa:040 -> oasa-040). A namespace has no "-", so the first "-" is the ":".
 export const slug = (id: string) => id.replaceAll(":", "-");
@@ -17,8 +17,8 @@ const decode = (s: string) => { try { return decodeURIComponent(s); } catch { re
 // The city a path names, and the stop or line card it opens. Also reads the prerendered file name (x.html).
 export function parsePath(pathname: string): { city: CityId | null; card: Card | null } {
   const parts = pathname.split("/").filter(Boolean);
-  const city = parts[0] ?? null;
-  if (!isCityId(city)) return { city: null, card: null };
+  const city = resolveCity(decode(parts[0] ?? ""));
+  if (!city) return { city: null, card: null };
   const kind = parts[1], raw = parts[2];
   if ((kind !== "stop" && kind !== "line") || raw === undefined || parts.length > 3) return { city, card: null };
   const s = decode(raw.replace(/\.html$/, ""));
@@ -53,4 +53,11 @@ export const pageCityOf = (pathname: string, search: string, stored: unknown): C
 
 // The URL names the city (a hand pick or a shared link): a location fix does not switch away from it.
 export const cityInUrl = (pathname: string, search: string): boolean =>
-  !!parsePath(pathname).city || isCityId(new URLSearchParams(search).get("city"));
+  !!parsePath(pathname).city || !!resolveCity(new URLSearchParams(search).get("city"));
+
+// CardNav rebuilds the transit parameters on each navigation. Keep unrelated parameters and the fragment.
+export function withPageExtras(path: string, search: string, hash: string): string {
+  const extra = new URLSearchParams(search);
+  for (const key of ["city", "stop", "line", "vehicle", "dir", "l"]) extra.delete(key);
+  return path + (extra.size ? (path.includes("?") ? "&" : "?") + extra.toString() : "") + hash;
+}

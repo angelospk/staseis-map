@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planRetry, planFC, planKey, planSteps, planStops, planSummary, planUrl, hasRail, otherRoutes, rideKind, walkText,
-  type Itinerary, type PlanResponse } from "../src/lib/plan";
+import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planChangeWait, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, rideKind, walkText,
+  type Itinerary, type PlanResponse, type PlanSummary } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
 
@@ -237,6 +237,52 @@ describe("texts of a row", () => {
   });
   it("says when to leave, only within the hour", () => {
     expect([0, 4, 60, 61].map(leaveText)).toEqual(["φύγε τώρα", "φύγε σε 4′", "φύγε σε 60′", null]);
+  });
+});
+
+describe("planShareText", () => {
+  const sum: PlanSummary = {
+    depart: "08:02", arrive: "08:26", mins: 24, leaveIn: 3, transfers: 1, walk_m: 300,
+    rides: [
+      { line: "oasa:040", label: "040", color: "#000", text: "#fff", mode: "bus", kind: "bus", headsign: "Σύνταγμα", from: "Πλατεία", to: "Ομόνοια" },
+      { line: "stasy:M1", label: "M1", color: "#000", text: "#fff", mode: "metro", kind: "metro", headsign: "Κηφισιά", from: "Ομόνοια", to: "Κηφισιά" },
+    ],
+    chain: [{ kind: "ride", ride: 0 }, { kind: "ride", ride: 1 }],
+  };
+  it("writes the trip, its times, changes and every ride", () => {
+    expect(planShareText("Σύνταγμα", "Κηφισιά", sum)).toBe([
+      "Διαδρομή: Σύνταγμα → Κηφισιά",
+      "Ξεκίνα στις 08:02",
+      "08:02 → 08:26 · 24′ · 1 αλλαγή",
+      "040 προς Σύνταγμα: Πλατεία → Ομόνοια",
+      "M1 προς Κηφισιά: Ομόνοια → Κηφισιά",
+    ].join("\n"));
+  });
+  it("a single ride without changes", () => {
+    expect(planShareText("Α", "Β", { ...sum, transfers: 0, rides: [sum.rides[1]] })).toBe([
+      "Διαδρομή: Α → Β", "Ξεκίνα στις 08:02", "08:02 → 08:26 · 24′ · χωρίς αλλαγή", "M1 προς Κηφισιά: Ομόνοια → Κηφισιά",
+    ].join("\n"));
+  });
+});
+
+describe("tight trips and alternatives", () => {
+  const sum = (it: Itinerary, nowS: number) => planSummary(it, twoRides, nowS);
+  it("flags a trip that leaves now or a change with two minutes or less", () => {
+    const it = twoRides.itineraries[0];
+    expect(planTight(it, sum(it, it.depart_at - 600))).toBe("Οριακά: αλλαγή με 2′ αναμονή");
+    expect(planTight(it, sum(it, it.depart_at))).toMatch(/Οριακά: ξεκίνα τώρα/);
+    expect(planTight(it, sum(it, it.depart_at - 60))).toMatch(/Οριακά: 1′/);
+  });
+  it("picks a non-tight alternative first, then the closest in time", () => {
+    const rows = [
+      { at: "a", mins: 47, tight: "Οριακά: αλλαγή με 1′ αναμονή" },
+      { at: "b", mins: 51, tight: null },
+      { at: "c", mins: 55, tight: null },
+    ];
+    expect(planAlternative(rows, "a")?.at).toBe("b");
+    const allTight = rows.map(r => ({ ...r, tight: "Οριακά" }));
+    expect(planAlternative(allTight, "a")?.at).toBe("b");
+    expect(planAlternative([rows[0]], "a")).toBeNull();
   });
 });
 
