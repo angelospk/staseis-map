@@ -9,7 +9,7 @@
   import { API_BASE } from "../config";
   import { nearestCity } from "../cities";
   import { favBusRows, type FavStop } from "../favs";
-  import type { Place, Pt } from "../geo";
+  import { distM, type Place, type Pt } from "../geo";
   import { elsewhere, titleCase } from "../nearby";
   import { parsePlan, planKey, planSummary, planUrl, type PlanResponse, type PlanSummary } from "../plan";
   import { firstCatchableTime, pickFavStop, pickSmart, walkMinutes, type SmartKind } from "../smartHome";
