@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickFavStop, pickSmart } from '../src/lib/smartHome';
+import { firstCatchableTime, pickFavStop, pickSmart, walkMinutes } from '../src/lib/smartHome';
 import type { FavStop } from '../src/lib/favs';
 import type { Pt } from '../src/lib/geo';
 
@@ -39,6 +39,22 @@ describe('pickSmart (app lib/core/home_sheet.dart)', () => {
     expect(pickSmart({ nowS: athens(9, 14), me: null, home: null, work: null, hasFav: false })).toBe('none');
     expect(pickSmart({ nowS: athens(9, 14), me: null, home: null, work: null, hasFav: true })).toBe('nextFav');
     expect(pickSmart({ nowS: athens(9, 14), me: near, home, work, hasFav: true })).toBe('nextFav');
+  });
+});
+
+describe('smart favourite reachability', () => {
+  const now = 1_000_000;
+  it('keeps only favourites within the app walking radius', () => {
+    const near: FavStop = { id: 'oasa:near', name: 'Κοντά', lat: 38.0, lon: 23.73 };
+    const far: FavStop = { id: 'oasa:far', name: 'Μακριά', lat: 38.02, lon: 23.73 };
+    expect(pickFavStop([far, near], { nowS: now, home: null, work: null, me: [38.0, 23.73] })).toBe(near);
+    expect(pickFavStop([far], { nowS: now, home: null, work: null, me: [38.0, 23.73] })).toBeNull();
+  });
+
+  it('uses the first departure that remains after the walking time', () => {
+    expect(walkMinutes(300)).toBe(6);
+    expect(firstCatchableTime([{ at: now + 300 }, { at: now + 700 }], now, 600)?.at).toBe(now + 700);
+    expect(firstCatchableTime([{ at: now + 300 }], now, 600)).toBeNull();
   });
 });
 
