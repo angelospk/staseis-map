@@ -146,6 +146,85 @@ test("evening leave reminder fires a notification at leave time", async ({ page,
   expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
 });
 
+test("evening reminder stays when another start point returns other trips", async ({ page, context, net }) => {
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  net.answer(/\/v2\/plan\?/, eveningPlan(now, [{ start: 480, run: "first", line: "oasa:040", change: false }]));
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)1(?:\?|$)/, eveningBoard(now + 600));
+  await page.goto("/athens/");
+  const card = page.getByRole("region", { name: "Τελευταία για σπίτι" });
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: /Τελευταία για σπίτι/ }).click();
+  await card.getByRole("button", { name: "Ειδοποίηση αναχώρησης για το τελευταίο" }).click();
+  await expect(card.getByRole("button", { name: "Ακύρωση ειδοποίησης" })).toBeVisible();
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem("eveningReminder.v1.athens") ?? "null"));
+  const armed = await stored();
+  expect(armed.at).toBe(now + 480);   // the ride at +600 s, less 120 s of walking
+
+  // A live delay in the same place still moves the saved time, and the reminder keeps its context.
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)1(?:\?|$)/, eveningBoard(now + 660));
+  await page.clock.fastForward(20_000);
+  await expect.poll(async () => (await stored()).at).toBe(now + 540);
+  expect(await stored()).toEqual({ ...armed, at: now + 540 });
+
+  // Reopening in the same place finds the reminder where it was left.
+  await page.reload();
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: /Τελευταία για σπίτι/ }).click();
+  await expect(card.getByRole("button", { name: "Ακύρωση ειδοποίησης" })).toBeVisible();
+  const kept = await stored();
+
+  // The rider moves to another cell: the plan there succeeds and has none of the old runs.
+  await context.setGeolocation({ latitude: 37.96, longitude: 23.76 });
+  net.answer(/\/v2\/plan\?/, eveningPlan(now, [
+    { start: 600, run: "other-first", line: "oasa:X14", change: false },
+  ]));
+  const movedReq = page.waitForRequest(r => {
+    const u = new URL(r.url());
+    return u.pathname === "/v2/plan" && u.searchParams.get("from") === "37.96125,23.76125";
+  });
+  await page.clock.fastForward(31_000);
+  await movedReq;
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: /Τελευταία για σπίτι/ }).click();
+  // A plan for new ends is no evidence the original run was dropped: the reminder stays, and the card says so.
+  await expect(card).toContainText("Ειδοποίηση για άλλη διαδρομή");
+  await expect(card).toContainText(/φύγε στις \d\d:\d\d/);
+  expect(await stored()).toEqual(kept);
+  // Only the grid cells of the ends were stored, never the precise fix.
+  expect(kept.from).toBe("37.97625,23.73625|37.89375,23.74625");
+  // Nothing in this plan is that trip, so no row here pretends to own the reminder.
+  await expect(card.getByRole("button", { name: "Ακύρωση ειδοποίησης", exact: true })).toHaveCount(0);
+
+  await card.getByRole("button", { name: "Ακύρωση ειδοποίησης για άλλη διαδρομή" }).click();
+  expect(await page.evaluate(() => localStorage.getItem("eveningReminder.v1.athens"))).toBeNull();
+  expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
+});
+
+test("evening reminder is cancelled when its own run is dropped", async ({ page, net }) => {
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  // The last trip of the night is the one that carries the reminder link.
+  net.answer(/\/v2\/plan\?/, eveningPlan(now, [{ start: 480, run: "first", line: "oasa:040", change: false }]));
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)1(?:\?|$)/, eveningBoard(now + 600));
+  await page.goto("/athens/");
+  const card = page.getByRole("region", { name: "Τελευταία για σπίτι" });
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: /Τελευταία για σπίτι/ }).click();
+  await card.getByRole("button", { name: "Ειδοποίηση αναχώρησης για το τελευταίο" }).click();
+  await expect(card.getByRole("button", { name: "Ακύρωση ειδοποίησης" })).toBeVisible();
+
+  // In its own context the run disappears from the board and from the next rides: the reminder goes with it.
+  const freshReq = page.waitForRequest(r => {
+    const u = new URL(r.url());
+    return u.pathname === "/v2/plan" && !u.searchParams.has("last");
+  });
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)1(?:\?|$)/, eveningBoard(now + 600, true));
+  await page.clock.fastForward(20_000);
+  await freshReq;
+  await expect.poll(async () => page.evaluate(() => localStorage.getItem("eveningReminder.v1.athens"))).toBeNull();
+  await expect(card.getByRole("button", { name: "Ακύρωση ειδοποίησης" })).toHaveCount(0);
+  expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
+});
+
 test("evening card shows metro station steps", async ({ page, net }) => {
   const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
   type LoosePlan = {
