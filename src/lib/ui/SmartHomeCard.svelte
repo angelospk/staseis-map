@@ -12,7 +12,7 @@
   import type { Place, Pt } from "../geo";
   import { elsewhere, titleCase } from "../nearby";
   import { parsePlan, planKey, planSummary, planUrl, type PlanResponse, type PlanSummary } from "../plan";
-  import { pickFavStop, pickSmart, type SmartKind } from "../smartHome";
+  import { firstCatchableTime, pickFavStop, pickSmart, walkMinutes, type SmartKind } from "../smartHome";
   import type { AppState } from "../state.svelte";
   import { toward, type StopBoard } from "../stops";
   import { stopRows, type StopRow, type V2Arrival } from "../v2";
@@ -34,8 +34,8 @@
     nowS, me: here, home: home?.pts[0] ?? null, work: work?.pts[0] ?? null, hasFav,
   }));
   const target = $derived(kind === "toWork" ? work : kind === "goHome" ? home : null);
-  const fav = $derived(kind === "nextFav" ? pickFavStop(app.favs.stops, {
-    nowS, home: home?.pts[0] ?? null, work: work?.pts[0] ?? null,
+  const fav = $derived(kind === "nextFav" && here ? pickFavStop(app.favs.stops, {
+    nowS, home: home?.pts[0] ?? null, work: work?.pts[0] ?? null, me: here,
   }) : null);
   // Named so the trip request starts again only when the user moves to another grid cell (the same snap planUrl sends).
   const meKey = $derived(here ? planKey(here) : "");
@@ -110,6 +110,16 @@
   const rows = $derived<StopRow[] | null>(board
     ? "bus" in board ? favBusRows(board.bus, app.serverTick, BUS_NS) : stopRows(board.v2, app.serverTick / 1000)
     : null);
+  const walkS = $derived(fav && here ? (walkMinutes(distM(here, [fav.lat, fav.lon])) + 1) * 60 : 0);
+  const catchable = $derived.by(() => {
+    if (!rows) return null;
+    if (!walkS) return rows[0] ?? null;
+    for (const row of rows) {
+      const time = firstCatchableTime(row.times, app.serverNow / 1000, walkS);
+      if (time) return { ...row, times: [time] };
+    }
+    return null;
+  });
 
   function tripTitle(s: PlanSummary) {
     if (!s.rides.length) return "Με τα πόδια";
@@ -169,8 +179,8 @@
       <span class="sub">Αρκεί μια περιοχή. Μένει μόνο στο κινητό σου.</span>
     </span>
   </button>
-{:else if kind === "nextFav" && fav}
-  {@const r = rows?.[0]}
+{:else if kind === "nextFav" && fav && (rows === null || boardFailed || catchable !== null)}
+  {@const r = catchable}
   <button type="button" class="smart" data-kind="nextFav" onclick={() => openFav(fav)}>
     <span class="body">
       <span class="kick">ΑΠΟ {fav.name.toLocaleUpperCase("el")}</span>
