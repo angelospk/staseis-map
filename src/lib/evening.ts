@@ -2,7 +2,7 @@
 // a backup option and a leave reminder. Pure logic; no fetch, no DOM.
 
 import { distM, type Pt } from "./geo";
-import { athensHour, type Itinerary, type PlanLeg, type PlanResponse } from "./plan";
+import { athensHour, planKey, type Itinerary, type PlanLeg, type PlanResponse } from "./plan";
 
 export interface Boarding {
   run: string | null;
@@ -217,11 +217,21 @@ export function eveningHomeActive({ nowS, me, home }: { nowS: number; me: Pt | n
   return !!me && !!home && eveningHour(nowS) && awayFromHome(me, home);
 }
 
-export interface LeaveReminder { trip: string; at: number }
+// A leave reminder is armed for the grid cells of both ends (the ~250 m snap planUrl sends, never the precise fix):
+// a small move inside the cell still updates it, another origin or destination leaves it alone. Reminders stored
+// before the context existed carry none and keep the old behaviour (web#112).
+export interface LeaveReminder { trip: string; at: number; from?: string }
+
+export const reminderContext = (from: Pt, to: Pt): string => `${planKey(from)}|${planKey(to)}`;
+
+export const reminderInContext = (r: LeaveReminder, context: string): boolean =>
+  r.from == null || r.from === context;
 
 export function loadLeaveReminder(raw: unknown): LeaveReminder | null {
   if (!isRec(raw) || typeof raw.trip !== "string" || !raw.trip.length || typeof raw.at !== "number" || !Number.isFinite(raw.at)) return null;
-  return { trip: raw.trip, at: raw.at };
+  const from = raw.from;
+  if (from !== undefined && (typeof from !== "string" || !from.length)) return null;
+  return from === undefined ? { trip: raw.trip, at: raw.at } : { trip: raw.trip, at: raw.at, from };
 }
 
 export const eveningReminderKey = (city: string) => `eveningReminder.v1.${city}`;
