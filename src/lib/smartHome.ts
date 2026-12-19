@@ -10,6 +10,19 @@ import { athensWall } from "./plan";
 export type SmartKind = "toWork" | "goHome" | "eveningHome" | "askHome" | "nextFav" | "none";
 
 export const HOME_NEAR_M = 500; // closer than this the user is home
+export const FAVOURITE_WALK_RADIUS_M = 1500; // the app skips a favourite stop beyond this walking range
+const WALK_METRES_PER_MIN = 75;
+const STREET_DETOUR = 1.3;
+
+/** Minutes on foot for a straight-line distance, matching the app's walk estimate. */
+export function walkMinutes(straightM: number): number {
+  return Math.min(120, Math.max(1, Math.ceil(straightM * STREET_DETOUR / WALK_METRES_PER_MIN)));
+}
+
+/** The first departure that remains reachable after walking to the stop. */
+export function firstCatchableTime<T extends { at: number }>(times: T[], nowS: number, walkS: number): T | null {
+  return times.find(t => t.at - nowS >= walkS) ?? null;
+}
 
 const athensClock = (nowS: number) => new Date(athensWall(nowS) * 1000); // read the wall clock in UTC fields
 
@@ -28,11 +41,15 @@ export function pickSmart(o: { nowS: number; me: Pt | null; home: Pt | null; wor
 
 // The favourite stop of the time of day: in the morning (Athens before 15:00) the one near Home, after
 // that near Work; without saved places the first stop keeps its place in the list.
-export function pickFavStop(stops: FavStop[], o: { nowS: number; home: Pt | null; work: Pt | null }): FavStop | null {
+export function pickFavStop(stops: FavStop[], o: { nowS: number; home: Pt | null; work: Pt | null; me?: Pt | null }): FavStop | null {
   if (!stops.length) return null;
+  const reachable = o.me
+    ? stops.filter(s => distM(o.me!, [s.lat, s.lon]) <= FAVOURITE_WALK_RADIUS_M)
+    : stops;
+  if (!reachable.length) return null;
   const morning = athensClock(o.nowS).getUTCHours() < 15;
   const at = morning ? o.home ?? o.work : o.work ?? o.home;
-  if (!at) return stops[0];
+  if (!at) return reachable[0];
   const d = (s: FavStop) => distM([s.lat, s.lon], at);
-  return stops.reduce((best, s) => (d(s) < d(best) ? s : best), stops[0]);
+  return reachable.reduce((best, s) => (d(s) < d(best) ? s : best), reachable[0]);
 }
