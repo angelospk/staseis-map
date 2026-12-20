@@ -19,9 +19,9 @@ export function walkMinutes(straightM: number): number {
   return Math.min(120, Math.max(1, Math.ceil(straightM * STREET_DETOUR / WALK_METRES_PER_MIN)));
 }
 
-/** The first departure that remains reachable after walking to the stop. */
-export function firstCatchableTime<T extends { at: number }>(times: T[], nowS: number, walkS: number): T | null {
-  return times.find(t => t.at - nowS >= walkS) ?? null;
+/** The full arrival list filtered to the departures still reachable after walking to the stop (walkS 0 keeps all). */
+export function catchableArrivals<T extends { at: number }>(arrivals: T[], nowS: number, walkS: number): T[] {
+  return walkS > 0 ? arrivals.filter(a => a.at - nowS >= walkS) : arrivals;
 }
 
 const athensClock = (nowS: number) => new Date(athensWall(nowS) * 1000); // read the wall clock in UTC fields
