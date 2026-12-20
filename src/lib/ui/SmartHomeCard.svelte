@@ -112,7 +112,7 @@
   // departure beyond the 3-limit is not lost and rows[0] is the earliest reachable row across all lines.
   const reachable = $derived.by(() => {
     if (!board || !walkS) return board;
-    const now = app.serverTick / 1000;
+    const now = app.serverNow / 1000;
     return "bus" in board
       ? { bus: { ...board.bus, arrivals: catchableArrivals(board.bus.arrivals, now, walkS) } }
       : { v2: catchableArrivals(board.v2, now, walkS) };
