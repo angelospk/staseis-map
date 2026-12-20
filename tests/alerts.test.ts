@@ -139,6 +139,24 @@ describe("AlertWatch", () => {
     expect(w.snapshot().fired.some(([k]) => k === "622|v1|5")).toBe(true);
   });
 
+  it("fires for the first bus only when everyBus is false, then stops until a new alert", () => {
+    const first = { ...spec, everyBus: false };
+    const w = new AlertWatch();
+    expect(w.check(first, live([veh({ id: "v1", next_stop_id: "s5" }), veh({ id: "v2", trip_id: "t2", next_stop_id: "s3" })]), statics, NOW))
+      .toEqual([{ line: "622", vehicle: "v1", left: 1, stop: "s5", delay_s: 0 }]);
+    expect(w.check(first, live([veh({ id: "v2", trip_id: "t2", next_stop_id: "s4" })]), statics, NOW)).toEqual([]);
+    expect(w.check({ ...first, until: first.until + 1 }, live([veh({ id: "v2", trip_id: "t2", next_stop_id: "s4" })]), statics, NOW)).toHaveLength(1);
+  });
+
+  it("fires for every bus when everyBus is true or left out", () => {
+    for (const everyBus of [true, undefined]) {
+      const w = new AlertWatch();
+      const hits = w.check({ ...spec, ...(everyBus === undefined ? {} : { everyBus }) },
+        live([veh({ id: "v1", next_stop_id: "s5" }), veh({ id: "v2", trip_id: "t2", next_stop_id: "s3" })]), statics, NOW);
+      expect(hits.map(h => h.vehicle).sort()).toEqual(["v1", "v2"]);
+    }
+  });
+
   it("adds the live ETA to a hit when the line's shape gives a time", () => {
     const at = (k: number): [number, number] => [38 + k / 100, 23.7];
     const st: LineStatic = {

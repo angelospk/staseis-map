@@ -40,6 +40,8 @@
 
   let n = $state(memo.n);
   $effect(() => { memo.n = n; });
+  // Όπως στην εφαρμογή: από μια ειδοποίηση, για το πρώτο λεωφορείο· η επιλογή δίνει κάθε λεωφορείο.
+  let everyBus = $state(false);
   // The lines left unticked; a new set of lines starts again from `ticked`.
   let off = $state<string[]>([]);
   $effect(() => { const all = lines.map(l => l.line), t = ticked; off = t ? all.filter(l => !t.includes(l)) : []; });
@@ -91,18 +93,18 @@
   }
   // The permission prompt comes first, from the tap itself (browsers ignore it later).
   async function start() {
-    const d = data, t = targets, p = payload;
+    const d = data, t = targets, p = payload, eb = everyBus;
     if (!d || !t.length) return;
     if (canNotify && Notification.permission === "default") await Notification.requestPermission().catch(() => {});
     // Registered before the alert starts: phones show notifications only through it.
     const reg = await navigator.serviceWorker?.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => null);
     if (closed || t !== targets) return;   // the choice changed while the browser asked
     err = null;
-    let push: { id: string; until: number } | null = null;
+    let push: { id: string; until: number | null } | null = null;
     if (reg && p && canPush() && Notification.permission === "granted") {
       const ready = await Promise.race([navigator.serviceWorker.ready, new Promise<null>(r => setTimeout(r, 5000, null))]);
-      push = ready && (await startPush(ready, p, app.cityInfo.id));
-      if (closed || t !== targets || p !== payload) { if (push) void stopPush(push.id); return; }
+      push = ready && (await startPush(ready, p, app.cityInfo.id, eb));
+      if (closed || t !== targets || p !== payload || eb !== everyBus) { if (push) void stopPush(push.id); return; }
       if (!push) err = "Η ειδοποίηση δουλεύει μόνο με τη σελίδα ανοιχτή: ο server ειδοποιήσεων δεν απάντησε.";
     }
     // In the page the alert follows the lines on the map: put them there, as many as fit.
@@ -115,7 +117,7 @@
       }
     }
     const ix = d.ix;
-    app.setAlert({ n, until: push?.until ?? Math.floor(app.serverMs() / 1000) + ALERT_S, label,
+    app.setAlert({ n, until: push?.until ?? Math.floor(app.serverMs() / 1000) + ALERT_S, label, everyBus: eb,
       lines: t.map(l => ({ line: l.line, variants: l.variants.map(v => ({ id: v.id, i: v.i, name: ix.s[v.from][0] })) })),
       ...(push ? { push: push.id } : {}) });
     onstarted?.();
@@ -150,6 +152,10 @@
         {/each}
       </fieldset>
     {/if}
+    <label class="every">
+      <input type="checkbox" bind:checked={everyBus} />
+      <span><b>Για κάθε λεωφορείο</b><small>Αλλιώς μία ειδοποίηση, για το πρώτο που έρχεται.</small></span>
+    </label>
     {#if tg}<button type="button" class="rep" aria-expanded={!!repDays} onclick={() => (repDays = repDays ? 0 : 31)}>
       <span aria-hidden="true">⟳</span> Κάθε εβδομάδα τέτοια ώρα;<span class="chev" aria-hidden="true">{repDays ? "▾" : "›"}</span></button>{/if}
     {#if repDays}
@@ -192,6 +198,10 @@
 <style>
   .form { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; font-size: 13px; }
   .form > label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .form > label.every { align-items: flex-start; color: var(--fg); cursor: pointer; }
+  .every input { margin: 2px 0 0; accent-color: var(--accent); }
+  .every span { display: flex; flex-direction: column; }
+  .every small { color: var(--muted); font-size: 12px; }
   .form > label select { flex: 1; min-width: 0; }
   .form > label select.hm { flex: none; font-variant-numeric: tabular-nums; }
   fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; }

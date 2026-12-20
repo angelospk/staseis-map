@@ -253,6 +253,59 @@ describe("Bot web push", () => {
     expect(t.pushed).toEqual([{ sub: sub(), data: { title: "Λεωφορείο", body: "🚌 Το 622 είναι 3 στάσεις πριν από ΣΤΑΣΗ 4 (καθυστέρηση 3′).", tag: id } }]);
   });
 
+  it("fires for the first bus only by default and ends the alert after its push", async () => {
+    const t = setup();
+    const r = await post(t, { p: payload, sub: sub() });
+    expect(r.status).toBe(201);
+    expect(t.saved()?.alerts[0].everyBus).toBe(false);
+    t.live.vehicles = [bus("s4"), bus("s2", { id: "v2", trip_id: "t2" })];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toHaveLength(1);
+    expect(t.pushed[0].data.body).toMatch(/Το 622 έρχεται/);   // nearest bus (1 stop left)
+    expect(t.saved()?.alerts).toEqual([]);
+    t.advance(35_000);
+    t.live.vehicles = [bus("s2", { id: "v2", trip_id: "t2", position_at: T0 / 1000 + 35 })];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toHaveLength(1);
+  });
+
+  it("keeps old saved push alerts first-bus-only when they have no everyBus choice", async () => {
+    const old = { offset: 0, alerts: [{ id: "x", push: sub(), ver: ix.v, label: "ΣΤΑΣΗ 4",
+      spec: { n: 3, until: T0 / 1000 + 7200, lines: [{ line: "622", variants: [{ id: "A", i: 4, name: "ΣΤΑΣΗ 4" }] }] },
+      watch: { until: 0, fired: [] } }] } satisfies BotState;
+    const t = setup({ saved: old });
+    t.live.vehicles = [bus("s4"), bus("s2", { id: "v2", trip_id: "t2" })];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toHaveLength(1);
+    expect(t.pushed[0].data.body).toMatch(/Το 622 έρχεται/);
+    expect(t.saved()?.alerts).toEqual([]);
+  });
+
+  it("fires for every bus when everyBus is true", async () => {
+    const t = setup();
+    expect((await post(t, { p: payload, sub: sub(), everyBus: true })).status).toBe(201);
+    expect(t.saved()?.alerts[0].everyBus).toBe(true);
+    t.live.vehicles = [bus("s2")];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toHaveLength(1);
+    t.advance(35_000);
+    t.live.vehicles = [bus("s2", { id: "v2", trip_id: "t2", position_at: T0 / 1000 + 35 })];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toHaveLength(2);
+    expect(t.saved()?.alerts).toHaveLength(1);
+  });
+
+  it("refuses a non-boolean everyBus", async () => {
+    const t = setup();
+    for (const everyBus of ["yes", 1, null])
+      expect((await post(t, { p: payload, sub: sub(), everyBus })).status).toBe(400);
+  });
+
   it("refuses other push hosts, bad keys, bad links and links from other stop data", async () => {
     const t = setup();
     const bad = [

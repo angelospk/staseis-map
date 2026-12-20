@@ -11,6 +11,7 @@ const KEEP_S = 2 * 3600;            // a fired trip is not fired again for this 
 const PASSED_M = 30;                // GPS noise: a bus this close past a stop is still at it
 const ALONG_FIX_M = 200;            // along_m farther than this from the fix is another shape
 const ALONG_END_M = 50;             // along_m past the shape's end is another shape
+const FIRST_DONE = "\0first";      // everyBus false: the first bus fired, no more alerts
 
 // The vehicle's place along its variant shape from the server's along_m, or null when it does not fit.
 function alongPosition(variant: Variant, v: Vehicle): number | null {
@@ -73,7 +74,7 @@ export function approaching(stops: string[], i: number, v: Vehicle, nowS: number
 
 // until: Unix s. name: the boarding stop's name in the planner's index; a static file with another
 // name there is from other GTFS data, so its stop positions do not match.
-export interface AlertSpec { n: number; until: number; lines: { line: string; variants: { id: string; i: number; name?: string }[] }[] }
+export interface AlertSpec { n: number; until: number; lines: { line: string; variants: { id: string; i: number; name?: string }[] }[]; everyBus?: boolean }
 export interface AlertHit { line: string; vehicle: string; left: number; stop: string; delay_s: number | null; eta_s?: number | null }
 
 // The key of a vehicle's run to stop i of an alert line (the app keys RuleWatcher per vehicle):
@@ -103,7 +104,7 @@ export class AlertWatch {
     if (spec.until !== this.until) { this.fired.clear(); this.until = spec.until; }
     for (const [k, at] of this.fired) if (nowS - at > KEEP_S) this.fired.delete(k);
     const hits: AlertHit[] = [];
-    if (nowS > spec.until) return hits;
+    if (nowS > spec.until || (spec.everyBus === false && this.fired.has(FIRST_DONE))) return hits;
     for (const { line, variants } of spec.lines) {
       const st = statics[line];
       if (!st) continue;
@@ -126,6 +127,11 @@ export class AlertWatch {
         const eta_s = up ? Math.max(0, up.at - nowS) : null;
         hits.push({ line, vehicle: v.id, left, stop: stops[at.i], delay_s: v.delay_s, ...(eta_s != null && { eta_s }) });
       }
+    }
+    if (spec.everyBus === false && hits.length) {
+      const best = hits.reduce((b, h) => (h.left < b.left ? h : b));
+      this.fired.set(FIRST_DONE, nowS);
+      return [best];
     }
     return hits;
   }

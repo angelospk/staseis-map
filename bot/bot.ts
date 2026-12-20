@@ -4,7 +4,7 @@
 // Recurring (Telegram only, a "2" link): on the chosen weekdays and times (Athens) it watches for the length of
 // the window and sleeps otherwise; it never expires. A new OASA data version carries it over when its stops
 // are still there (same line, variant and stop name), else ends it.
-// Web push: the page sends the same link with its push subscription (POST /alerts, see web()).
+// Web push: the page sends the same link with its push subscription and everyBus (POST /alerts, see web()).
 // APNs (web#82): the iPhone app sends the same link with its device token ({apns}); a hit goes out as an alert
 // push, and with a Live Activity token (apns.la) every poll of the line updates the lock screen card (bot/apns.ts).
 // An iPhone alert is for the first bus unless the app sends everyBus: true. Its first hit sends one push; without
@@ -62,7 +62,7 @@ export interface SavedAlert {
   id: string; chat?: number; push?: PushSub; apns?: ApnsTarget; ver: string; spec: AlertSpec; label: string;
   rep?: Rep;   // recurring: spec.until is the end of the current window (or of the last one)
   watch: ReturnType<AlertWatch["snapshot"]>;
-  everyBus?: boolean;   // iPhone: true fires for every bus; else the first bus ends the alert (hit)
+  everyBus?: boolean;   // push and iPhone: true fires for every bus; else the first bus ends the alert (hit)
   hit?: TrackedBus;      // iPhone, first bus: the bus that fired, followed until it passes (times Unix s)
   doneUntil?: number;   // recurring: done for the window that ends then (its spec.until)
   rule?: ApnsRule;      // iPhone v3: the app's own rule (minutes or stops, leave, delay, window); none: the link's n stops
@@ -605,7 +605,7 @@ export class Bot {
   }
 
   // The page's push API, behind bot/main.ts (which adds CORS, size and rate limits):
-  //   POST /alerts {p: link payload, sub: PushSubscription} → 201 {id, until}; DELETE /alerts/{id} → 204.
+  //   POST /alerts {p: link payload, sub: PushSubscription, everyBus?} → 201 {id, until}; DELETE /alerts/{id} → 204.
   //   POST /alerts {rail: rail spec, sub: PushSubscription} → the same, for a rail alert.
   //   POST /alerts {p, apns: {token, env, la?, lang?}} → the same, for the iPhone app (recurring links too).
   // The id is random and is the only way to stop an alert from outside.
@@ -629,9 +629,10 @@ export class Bot {
       if (b?.tg === true && b.rail !== undefined && b.sub === undefined) return await this.railLink(b.rail);
       const sub = pushSub(b?.sub);
       if (!sub) return { status: 400, body: { error: "bad" } };
+      if (b?.everyBus !== undefined && typeof b.everyBus !== "boolean") return { status: 400, body: { error: "bad" } };
       if (b?.rail !== undefined) return this.startRail(b.rail, sub);
       if (typeof b?.p !== "string") return { status: 400, body: { error: "bad" } };
-      const m = await this.create(b.p, sub.endpoint, { push: sub });
+      const m = await this.create(b.p, sub.endpoint, { push: sub }, { everyBus: b.everyBus === true });
       if (!m.ok) return { status: { data: 503, updating: 503, bad: 400, old: 409, soon: 429, busy: 503, full: 409 }[m.why], body: { error: m.why } };
       return { status: 201, body: { id: m.a.id, until: m.a.spec.until } };
     }
@@ -645,10 +646,12 @@ export class Bot {
         // Not saved: a restart would bring it back, so it stays, and the page tries again.
         if (!this.save()) { this.state.alerts = buses; this.state.rails = rails; return { status: 503, body: { error: "save" } }; }
         this.watches.delete(id);
-        this.queue = this.queue.filter(q => q.body.alert !== id);   // its pushes not sent yet
-        this.retries = this.retries.filter(r => r.m.body.alert !== id);
         if (gone) this.endOwnCard(gone);
       }
+      // A first-bus alert leaves the list when its hit is queued: a stop still takes that push back.
+      this.watches.delete(id);
+      this.queue = this.queue.filter(q => q.body.alert !== id);   // its pushes not sent yet
+      this.retries = this.retries.filter(r => r.m.body.alert !== id);
       return { status: 204 };
     }
     return { status: 404, body: { error: "not found" } };
@@ -778,7 +781,7 @@ export class Bot {
     };
     const id = "chat" in to ? Math.random().toString(36).slice(2, 10) : crypto.randomUUID().replaceAll("-", "");
     const a: SavedAlert = { id, ...to, ver: ix.v, spec, label: spec.lines[0].variants[0].name!, ...(d.rep && { rep: d.rep }), watch: new AlertWatch().snapshot(),
-      ...("apns" in to && { everyBus: opts?.everyBus === true }), ...(opts?.rule && { rule: opts.rule }) };
+      ...(("push" in to || "apns" in to) && { everyBus: opts?.everyBus === true }), ...(opts?.rule && { rule: opts.rule }) };
     this.state.alerts.push(a);
     this.watches.set(a.id, new AlertWatch());
     // Telegram saves it with the update offset (handle()); a push alert is answered now, so saved now.
@@ -883,7 +886,7 @@ export class Bot {
     let seen = false;   // a tracked bus seen coming: saved, so a restart does not count it lost
     for (const a of this.state.alerts) {   // read now: alerts stopped during the request are gone
       if (!a.spec.lines.some(l => l.line === line) || !this.live(a, this.d.now())) continue;
-      const first = !!a.apns && !a.everyBus;
+      const first = (!!a.push || !!a.apns) && !a.everyBus;
       if (first && a.hit) {   // its bus fired already: no more pushes, only that bus on the card
         const was = a.hit.seenAt;
         if (a.hit.line === line && this.follow(a, live, stat, nowS)) { done.push({ a, passed: true }); continue; }
@@ -911,7 +914,7 @@ export class Bot {
         const dropped = new Set(arrivals.filter(x => x !== h).map(x => x.key));
         if (r && dropped.size) a.watch = { ...a.watch, fired: a.watch.fired.filter(([k]) => !dropped.has(k)) };   // those buses may alert later
         hits = hits.filter(x => x.late || x === h);
-        if (a.apns!.la) a.hit = { vehicle: h.vehicle, line: h.line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
+        if (a.apns?.la) a.hit = { vehicle: h.vehicle, line: h.line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
         else done.push({ a, passed: false });
       }
       for (const h of hits) {

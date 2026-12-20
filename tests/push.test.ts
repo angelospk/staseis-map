@@ -41,7 +41,13 @@ describe("startPush", () => {
     const { reg, calls } = fakeReg();
     expect(await startPush(reg, "1xyz", "athens")).toEqual({ id: "abc", until: 99 });
     expect(calls).toEqual(["subscribe true true"]);
-    expect(reqs.at(-1)).toMatchObject({ url: `${PUSH_URL}/alerts`, method: "POST", body: { p: "1xyz", city: "athens", sub: subJson } });
+    expect(reqs.at(-1)).toMatchObject({ url: `${PUSH_URL}/alerts`, method: "POST", body: { p: "1xyz", city: "athens", everyBus: false, sub: subJson } });
+  });
+
+  it("sends everyBus true when chosen, and takes an open-ended recurring answer", async () => {
+    const reqs = fakeFetch({ status: 201, body: { id: "abc", until: null } });
+    expect(await startPush(fakeReg().reg, "2xyz", "athens", true)).toEqual({ id: "abc", until: null });
+    expect(reqs.at(-1)?.body).toMatchObject({ p: "2xyz", city: "athens", everyBus: true });
   });
 
   it("names the city of the alert: the bot watches each city's own data", async () => {
