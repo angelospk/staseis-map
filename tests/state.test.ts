@@ -554,6 +554,18 @@ describe("AppState push alert", () => {
     expect(fresh().alert).toBeNull();
   });
 
+  it("keeps a recurring push alert through a reload and cancels it by id", () => {
+    mem.clear();
+    reqs.length = 0;
+    const app = fresh();
+    const rep = { days: 31, start: 630, len: 60 };
+    app.setAlert({ ...spec("abc"), until: 0, rep, everyBus: false });
+    expect(app.alert).toMatchObject({ push: "abc", rep, everyBus: false });
+    expect(fresh().alert).toMatchObject({ push: "abc", rep });
+    app.setAlert(null);
+    expect(reqs.filter(r => r.startsWith("DELETE"))).toEqual([expect.stringMatching(/\/alerts\/abc$/)]); 
+  });
+
   it("stops the server's alert when cancelled or replaced by a new trip", () => {
     mem.clear();
     reqs.length = 0;

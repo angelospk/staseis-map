@@ -19,6 +19,7 @@
   import StopFixBar from "./StopFixBar.svelte";
   import { stopSource } from "../service";
   import { titleCase } from "../nearby";
+  import { repText } from "../tglink";
   import { firstEta, landedOn } from "../etaPing";
   import { hhmmss, stopPlace } from "../lineStop";
   import LineChip from "./LineChip.svelte";
@@ -226,7 +227,7 @@
     <DisruptionRows alerts={disruptions} lines={lineIds} />
     {#if app.alert}
       {@const a = app.alert}
-      <p class="on"><Bell /> Ειδοποίηση: {a.lines.map(l => l.line).join(", ")}, {a.n === 1 ? "στην προηγούμενη στάση" : `${a.n} στάσεις πριν`} από {a.label}.
+      <p class="on"><Bell /> Ειδοποίηση: {a.lines.map(l => l.line).join(", ")}, {a.n === 1 ? "στην προηγούμενη στάση" : `${a.n} στάσεις πριν`} από {a.label}{a.rep ? ` (${repText(a.rep)})` : ""}.
         <button type="button" class="link" onclick={() => app.setAlert(null)}>Ακύρωση</button></p>
     {/if}
     {#if mine.length && mine.length < lines.length}

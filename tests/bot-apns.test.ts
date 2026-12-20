@@ -215,7 +215,7 @@ describe("Bot APNs alerts: POST /alerts", () => {
     expect(t.saved()?.alerts[0].apns).toEqual({ token: "a1".repeat(128), env: "sandbox", la: "b2".repeat(256), lang: "el" });
   });
 
-  it("takes recurring links, which web push refuses", async () => {
+  it("takes recurring links", async () => {
     const t = setup();
     const r = await t.post({ p: repPayload, apns: apns() });
     expect(r.status).toBe(201);

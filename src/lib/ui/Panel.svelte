@@ -4,6 +4,7 @@
   import { directionGroups, focusGroup, otherDirection } from "../directions";
   import { muniPlaces } from "../finder";
   import { clock, duration, fmtMinutes } from "../format";
+  import { repText } from "../tglink";
     import { STALE_S, type AppState } from "../state.svelte";
   import Bell from "./Bell.svelte";
   import BottomBar from "./BottomBar.svelte";
@@ -219,7 +220,7 @@
     {#if app.alert}
       {@const a = app.alert}
       <div class="focus">
-        <span><Bell /> {a.lines.map(l => l.line).join(", ")} · {a.n === 1 ? "στην προηγούμενη στάση" : `${a.n} στάσεις πριν`} · έως {clock(a.until).slice(0, 5)}</span>
+        <span><Bell /> {a.lines.map(l => l.line).join(", ")} · {a.n === 1 ? "στην προηγούμενη στάση" : `${a.n} στάσεις πριν`} · {a.rep ? repText(a.rep) : `έως ${clock(a.until).slice(0, 5)}`}</span>
         <button type="button" title="Τέλος ειδοποίησης" aria-label="Σταμάτα την ειδοποίηση" onclick={() => app.setAlert(null)}>×</button>
       </div>
     {/if}

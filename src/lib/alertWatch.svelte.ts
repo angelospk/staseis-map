@@ -14,9 +14,9 @@ export function watchAlerts(app: AppState) {
   return $effect.root(() => {
     $effect(() => {
       const a = app.alert, live = app.live, statics = app.statics;
-      if (!a) return;
+      if (!a || (a.rep && a.push)) return;   // a weekly push alert runs on the server
       for (const h of watch.check(a, live, statics, untrack(app.serverMs) / 1000, USE_SPEED))
-        void notify(untrack(() => app.alertHit(h, statics[h.line]?.stops[h.stop]?.name ?? a.label)), !!a.push);
+        void notify(untrack(() => app.alertHit(h, statics[h.line]?.stops[h.stop]?.name.trim() ?? a.label)), !!a.push);
     });
   });
 }

@@ -469,11 +469,86 @@ describe("Bot recurring alerts", () => {
     expect(other.texts()[0]).toMatch(/Δεν έχεις/);
   });
 
-  it("is for Telegram only: web push refuses it", async () => {
+  const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } };
+  const postRep = (t: ReturnType<typeof setup>, p = repPayload, s = sub) =>
+    t.bot.web({ method: "POST", path: "/alerts", body: { p, sub: s } });
+
+  it("takes recurring links for web push too", async () => {
     const t = setup();
-    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } };
-    expect((await t.bot.web({ method: "POST", path: "/alerts", body: { p: repPayload, sub } })).status).toBe(400);
+    const r = await postRep(t);
+    expect(r.status).toBe(201);
+    expect(r.body).toEqual({ id: expect.stringMatching(/^[0-9a-f]{32}$/), until: null });
+    expect(t.saved()?.alerts[0]).toMatchObject({ rep: REP, everyBus: false });
   });
+
+  it("web push: fires only inside its Athens window, rests after the first bus, and fires again next day", async () => {
+    const t = setup();
+    expect((await postRep(t)).status).toBe(201);
+    await t.bot.tick();
+    expect(polls(t)).toBe(0);                                         // Thursday 10:00: before 10:30
+    t.advance(31 * 60_000);                                           // 10:31
+    t.live.vehicles = [bus("s4", { position_at: (T0 + 31 * 60_000) / 1000 })];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toHaveLength(1);
+    expect(t.pushed[0].data.body).toMatch(/^🚌 /);
+    t.advance(20 * 60_000);                                           // 10:51: same window
+    t.live.vehicles = [bus("s4", { id: "v2", trip_id: "t2", position_at: (T0 + 51 * 60_000) / 1000 })];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toHaveLength(1);                                 // first bus only: rests till the next window
+    expect(t.saved()?.alerts).toHaveLength(1);
+    t.advance((23 * 60 + 4) * 60_000);                                // Friday 09:55: before the window
+    const quiet = polls(t);
+    t.live.vehicles = [bus("s4", { id: "v3", trip_id: "t3", position_at: (T0 + 24 * 3600_000 + 31 * 60_000) / 1000 })];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(polls(t)).toBe(quiet);
+    expect(t.pushed).toHaveLength(1);
+    t.advance(36 * 60_000);                                           // Friday 10:31: a new window
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toHaveLength(2);
+  });
+
+  it("web push: a window ending at midnight does not fire on the next day after it", async () => {
+    const late = encodeAlert(ix, 3, [{ line: "622", variants: [{ id: "A", i: 4 }] }], { days: 127, start: 1380, len: 60 })!;
+    const t = setup();
+    expect((await postRep(t, late)).status).toBe(201);
+    t.advance(13 * 3600_000 + 30 * 60_000);                           // 23:30
+    t.live.vehicles = [bus("s4", { position_at: (T0 + 13 * 3600_000 + 30 * 60_000) / 1000 })];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toHaveLength(1);
+    t.advance(31 * 60_000);                                           // Friday 00:01
+    const before = polls(t);
+    t.live.vehicles = [bus("s4", { id: "v2", trip_id: "t2", position_at: (T0 + 14 * 3600_000 + 60_000) / 1000 })];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toHaveLength(1);
+    expect(polls(t)).toBe(before);
+  });
+
+  it("web push: cancels a recurring alert, and a new schedule replaces it", async () => {
+    const t = setup();
+    const { id } = (await postRep(t)).body as { id: string };
+    expect((await t.bot.web({ method: "DELETE", path: `/alerts/${id}`, body: null })).status).toBe(204);
+    expect(t.saved()?.alerts).toEqual([]);
+    t.advance(31 * 60_000);
+    t.live.vehicles = [bus("s4", { position_at: (T0 + 31 * 60_000) / 1000 })];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toEqual([]);
+    const rep2 = encodeAlert(ix, 3, [{ line: "622", variants: [{ id: "A", i: 4 }] }], { days: 31, start: 690, len: 60 })!;   // 11:30-12:30
+    expect((await postRep(t, rep2)).status).toBe(201);
+    expect(t.saved()?.alerts).toHaveLength(1);
+    t.advance(60 * 60_000);                                           // 11:31
+    t.live.vehicles = [bus("s4", { position_at: (T0 + 91 * 60_000) / 1000 })];
+    await t.bot.tick();
+    await t.bot.flush();
+    expect(t.pushed).toHaveLength(1);
+  });
+
 
   it("checks the data again within minutes while the stop index and the backend disagree", async () => {
     const t = setup({ staticVer: "2026-10-20" });
@@ -543,6 +618,12 @@ describe("windowEnd", () => {
   });
   it("ends at midnight for a window up to 24:00", () => {
     expect(windowEnd({ days: 127, start: 1380, len: 60 }, Date.UTC(2026, 9, 8, 20, 30))).toBe(Date.UTC(2026, 9, 8, 21, 0) / 1000);   // 23:30 → 00:00
+  });
+  it("uses Athens local time in summer and in winter", () => {
+    const r = { days: 127, start: 600, len: 60 };                  // 10:00-11:00 Athens
+    expect(windowEnd(r, Date.UTC(2026, 6, 15, 7, 30))).toBe(Date.UTC(2026, 6, 15, 8, 0) / 1000);   // 10:30 EEST → 11:00 local
+    expect(windowEnd(r, Date.UTC(2026, 0, 15, 8, 30))).toBe(Date.UTC(2026, 0, 15, 9, 0) / 1000);   // 10:30 EET → 11:00 local
+    expect(windowEnd(r, Date.UTC(2026, 0, 15, 7, 30))).toBeNull();  // 09:30 winter: before the window
   });
   it("is null outside the window or on another day", () => {
     expect(windowEnd({ days: 31, start: 630, len: 60 }, T0)).toBeNull();   // Thursday 10:00: before 10:30

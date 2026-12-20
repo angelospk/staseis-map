@@ -1,7 +1,7 @@
 // @oasa_bus_bot: stop alerts in Telegram or as web push, no account. The page's 🔔 gives a link with the lines, variants
 // and boarding stops (src/lib/tglink.ts); the bot watches those lines' live data and writes when a bus
 // is within n stops (src/lib/alerts.ts, the page's rule). One-off: an alert ends after 2 hours.
-// Recurring (Telegram only, a "2" link): on the chosen weekdays and times (Athens) it watches for the length of
+// Recurring (a "2" link, Telegram or web push): on the chosen weekdays and times (Athens) it watches for the length of
 // the window and sleeps otherwise; it never expires. A new OASA data version carries it over when its stops
 // are still there (same line, variant and stop name), else ends it.
 // Web push: the page sends the same link with its push subscription and everyBus (POST /alerts, see web()).
@@ -634,7 +634,8 @@ export class Bot {
       if (typeof b?.p !== "string") return { status: 400, body: { error: "bad" } };
       const m = await this.create(b.p, sub.endpoint, { push: sub }, { everyBus: b.everyBus === true });
       if (!m.ok) return { status: { data: 503, updating: 503, bad: 400, old: 409, soon: 429, busy: 503, full: 409 }[m.why], body: { error: m.why } };
-      return { status: 201, body: { id: m.a.id, until: m.a.spec.until } };
+      // A recurring alert does not end: its spec.until is only the current window's end (or the last one's).
+      return { status: 201, body: { id: m.a.id, until: m.a.rep ? null : m.a.spec.until } };
     }
     const id = req.method === "DELETE" && /^\/alerts\/([^/]{1,64})$/.exec(req.path)?.[1];
     if (id) {
@@ -755,7 +756,6 @@ export class Bot {
     if (!d.ok) return { ok: false, why: d.why };
     const w = opts?.rule?.window;
     if (w) d = { ...d, rep: { days: w.days, start: w.startMin, len: w.endMin - w.startMin } };
-    if (d.rep && "push" in to) return { ok: false, why: "bad" };   // recurring is for Telegram only
     const ix = this.ix;
     if (this.staticVer !== ix.v) return { ok: false, why: "updating" };
     const now = this.d.now();
