@@ -118,6 +118,27 @@ describe("AlertWatch", () => {
     expect(w.check(spec, live([veh({ trip_id: null, next_stop_id: "s5" })]), statics, NOW)).toEqual([]);
   });
 
+  it("keys a fired alert by vehicle: a trip_id that appears or changes mid-trip does not fire it again", () => {
+    const w = new AlertWatch();
+    expect(w.check(spec, live([veh({ id: "v1", trip_id: null, next_stop_id: "s4" })]), statics, NOW)).toHaveLength(1);
+    expect(w.check(spec, live([veh({ id: "v1", trip_id: "t9", next_stop_id: "s5" })]), statics, NOW)).toEqual([]);
+    expect(w.check(spec, live([veh({ id: "v1", trip_id: "t10", next_stop_id: "s5" })]), statics, NOW)).toEqual([]);
+    expect(w.check(spec, live([veh({ id: "v2", trip_id: "t10", next_stop_id: "s4" })]), statics, NOW)).toHaveLength(1);
+  });
+
+  it("falls back to trip id when the vehicle id is missing", () => {
+    const w = new AlertWatch();
+    expect(w.check(spec, live([veh({ id: "", trip_id: "t1", next_stop_id: "s4" })]), statics, NOW)).toHaveLength(1);
+    expect(w.check(spec, live([veh({ id: "", trip_id: "t1", next_stop_id: "s5" })]), statics, NOW)).toEqual([]);
+  });
+
+  it("keeps a fired trip from an older saved snapshot (trip key) and moves it to the vehicle key", () => {
+    const saved = { until: spec.until, fired: [["622|t1|5", NOW] as [string, number]] };
+    const w = new AlertWatch(saved);
+    expect(w.check(spec, live([veh({ id: "v1", trip_id: "t1", next_stop_id: "s4" })]), statics, NOW)).toEqual([]);
+    expect(w.snapshot().fired.some(([k]) => k === "622|v1|5")).toBe(true);
+  });
+
   it("adds the live ETA to a hit when the line's shape gives a time", () => {
     const at = (k: number): [number, number] => [38 + k / 100, 23.7];
     const st: LineStatic = {

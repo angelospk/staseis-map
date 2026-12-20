@@ -76,9 +76,17 @@ export function approaching(stops: string[], i: number, v: Vehicle, nowS: number
 export interface AlertSpec { n: number; until: number; lines: { line: string; variants: { id: string; i: number; name?: string }[] }[] }
 export interface AlertHit { line: string; vehicle: string; left: number; stop: string; delay_s: number | null; eta_s?: number | null }
 
-// Fires each trip once per alert; an alert with another end time is a new alert.
+// The key of a vehicle's run to stop i of an alert line (the app keys RuleWatcher per vehicle):
+// the vehicle id, so a trip id that shows up or changes mid-trip changes nothing.
+export function alertKey(line: string, v: Vehicle, i: number): string {
+  return `${line}|${v.id || v.trip_id || v.variant || ""}|${i}`;
+}
+// The key saved by older versions (trip id, else vehicle id and variant): read so a restart keeps them.
+export const legacyAlertKey = (line: string, v: Vehicle, i: number) => `${line}|${v.trip_id ?? `${v.id}|${v.variant}`}|${i}`;
+
+// Fires once per vehicle per alert; an alert with another end time is a new alert.
 export class AlertWatch {
-  private fired: Map<string, number>;   // trip key → when fired (s)
+  private fired: Map<string, number>;   // vehicle key → when fired (s)
   private until: number;
 
   // From snapshot(): a restarted server must not fire the same trips again.
@@ -106,8 +114,11 @@ export class AlertWatch {
         if (!at || !variant || !stops || (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
         const left = approaching(stops, at.i, v, nowS, st);
         if (left == null || left < 1 || left > spec.n) continue;
-        const key = `${line}|${v.trip_id ?? `${v.id}|${v.variant}`}|${at.i}`;
-        if (this.fired.has(key)) continue;
+        const key = alertKey(line, v, at.i), old = legacyAlertKey(line, v, at.i);
+        if (this.fired.has(key) || this.fired.has(old)) {
+          if (!this.fired.has(key)) this.fired.set(key, this.fired.get(old)!);
+          continue;
+        }
         this.fired.set(key, nowS);
         const recovered = stops[at.i - left + 1];
         const vEta = recovered && recovered !== v.next_stop_id ? { ...v, next_stop_id: recovered } : v;
@@ -119,6 +130,9 @@ export class AlertWatch {
     return hits;
   }
 }
+
+// The notification title of a stop hit: "622 → ΑΓΟΡΑ".
+export const alertTitle = (line: string, stop: string) => `${line} → ${stop}`;
 
 // "Το 622 είναι 2 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 3′), σε ~5′." — the page's card and the Telegram message.
 export function hitText(h: AlertHit, stop: string): string {

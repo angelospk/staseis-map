@@ -24,7 +24,7 @@
 // and nothing goes out when the save fails. The update offset is saved only with what the updates
 // changed: a crash in between gets the updates again from Telegram.
 
-import { AlertWatch, approaching, hitText, MAX_FIX_AGE_S, pastStop, type AlertSpec } from "../src/lib/alerts";
+import { alertKey, AlertWatch, approaching, hitText, legacyAlertKey, MAX_FIX_AGE_S, pastStop, type AlertSpec } from "../src/lib/alerts";
 import { upcomingStops } from "../src/lib/eta";
 import type { ApnsEnv, ApnsPush, ApnsSend } from "./apns";
 import { cardState, changedText, endState, hitAlert, passedState, pushTitle, ruleHitAlert, type CardBus, type CardState, type Lang, type RuleHit } from "./apnsCard";
@@ -941,7 +941,11 @@ export class Bot {
       // passed by both next_stop_id and position ends the run, so its next one alerts again.
       if (!(nowS - v.position_at <= MAX_FIX_AGE_S) || !v.variant) continue;
       const at = l.variants.find(x => x.id === v.variant);
-      const drop = () => { for (const x of l.variants) { const k = `${line}|${v.trip_id ?? `${v.id}|${x.id}`}|${x.i}`; fired.delete(k); fired.delete(`late|${k}`); } };
+      const drop = () => { for (const x of l.variants) {
+        for (const k of [alertKey(line, v, x.i), legacyAlertKey(line, v, x.i), `${line}|${v.trip_id ?? `${v.id}|${x.id}`}|${x.i}`]) {
+          fired.delete(k); fired.delete(`late|${k}`);
+        }
+      } };
       if (!at) { drop(); continue; }
       const variant = stat.variants[at.id], stops = variant?.stops;
       if (!variant || !stops || (at.name != null && stat.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
@@ -951,15 +955,15 @@ export class Bot {
       const recovered = stops[at.i - left + 1];
       const vEta = recovered && recovered !== v.next_stop_id ? { ...v, next_stop_id: recovered } : v;
       const eta_s = etaTo(variant, stat, vEta, at.i, nowS, this.citybus);
-      const key = `${line}|${v.trip_id ?? `${v.id}|${v.variant}`}|${at.i}`;
+      const key = alertKey(line, v, at.i), old = legacyAlertKey(line, v, at.i);
       const h = { line, vehicle: v.id, left, stop: stops[at.i], delay_s: v.delay_s, eta_s };
       // Within the hour only: a bus waiting at its start grows a delay long before it matters.
-      if (r.lateMin != null && eta_s != null && eta_s <= 3600 && (v.delay_s ?? 0) >= r.lateMin * 60 && !fired.has(`late|${key}`)) {
+      if (r.lateMin != null && eta_s != null && eta_s <= 3600 && (v.delay_s ?? 0) >= r.lateMin * 60 && !fired.has(`late|${key}`) && !fired.has(`late|${old}`)) {
         fired.set(`late|${key}`, nowS);
         hits.push({ ...h, late: true, key: `late|${key}` });
       }
       const fire = r.mode === "minutes" ? eta_s != null && eta_s <= r.n * 60 : left >= 1 && left <= r.n;
-      if (!fire || fired.has(key)) continue;
+      if (!fire || fired.has(key) || fired.has(old)) continue;
       fired.set(key, nowS);
       hits.push({ ...h, key });
     }
