@@ -82,8 +82,10 @@ export interface AlertHit { line: string; vehicle: string; left: number; stop: s
 export function alertKey(line: string, v: Vehicle, i: number): string {
   return `${line}|${v.id || v.trip_id || v.variant || ""}|${i}`;
 }
-// The key saved by older versions (trip id, else vehicle id and variant): read so a restart keeps them.
-export const legacyAlertKey = (line: string, v: Vehicle, i: number) => `${line}|${v.trip_id ?? `${v.id}|${v.variant}`}|${i}`;
+// The keys saved by older versions (trip id, else vehicle id and variant): read so a restart keeps them.
+// The vehicle-and-variant key is also checked when live data now has a trip id.
+export const legacyAlertKeys = (line: string, v: Vehicle, i: number, variant = v.variant) =>
+  [`${line}|${v.id}|${variant}|${i}`, ...(v.trip_id != null ? [`${line}|${v.trip_id}|${i}`] : [])];
 
 // Fires once per vehicle per alert; an alert with another end time is a new alert.
 export class AlertWatch {
@@ -115,9 +117,9 @@ export class AlertWatch {
         if (!at || !variant || !stops || (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
         const left = approaching(stops, at.i, v, nowS, st);
         if (left == null || left < 1 || left > spec.n) continue;
-        const key = alertKey(line, v, at.i), old = legacyAlertKey(line, v, at.i);
-        if (this.fired.has(key) || this.fired.has(old)) {
-          if (!this.fired.has(key)) this.fired.set(key, this.fired.get(old)!);
+        const key = alertKey(line, v, at.i), old = legacyAlertKeys(line, v, at.i).find(k => this.fired.has(k));
+        if (this.fired.has(key) || old != null) {
+          if (!this.fired.has(key)) this.fired.set(key, this.fired.get(old!)!);
           continue;
         }
         this.fired.set(key, nowS);

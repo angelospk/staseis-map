@@ -833,6 +833,30 @@ describe("Bot APNs alerts: the app's rule", () => {
     expect(u.alerts()).toHaveLength(1);
   });
 
+  it("keeps a rule's fired run from an older snapshot key when live data now has a trip_id", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns(), rule: { mode: "stops", n: 3 } });
+    const st = t.saved()!;
+    st.alerts[0].watch = { until: st.alerts[0].spec.until, fired: [["622|v1|A|4", T0 / 1000]] };
+    const again = setup({ saved: st });
+    again.live.vehicles = [bus("s2", 1.5, again.now() + 35_000)];
+    await again.poll();
+    expect(again.alerts()).toEqual([]);
+    expect(again.saved()?.alerts[0].watch.fired.some(([k]) => k === "622|v1|4")).toBe(true);
+  });
+
+  it("clears old snapshot keys of another variant when a rule's run ends", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns(), rule: { mode: "stops", n: 3 } });
+    const st = t.saved()!;
+    st.alerts[0].spec.lines[0].variants.push({ id: "B", i: 4, name: "ΣΤΑΣΗ 4" });
+    st.alerts[0].watch = { until: st.alerts[0].spec.until, fired: [["622|v1|B|4", T0 / 1000]] };
+    const again = setup({ saved: st });
+    again.live.vehicles = [bus("s5", 4.5, again.now() + 35_000)];
+    await again.poll();
+    expect(again.saved()?.alerts[0].watch.fired.some(([k]) => k === "622|v1|B|4")).toBe(false);
+  });
+
   it("starts a rule's run again after the bus passed, but not on a noisy next stop", async () => {
     const t = setup();
     await t.post({ p: payload, apns: apns(), everyBus: true, rule: { mode: "stops", n: 3 } });

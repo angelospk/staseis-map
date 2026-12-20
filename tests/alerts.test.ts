@@ -145,6 +145,13 @@ describe("AlertWatch", () => {
     expect(w.snapshot().fired.some(([k]) => k === "622|v1|5")).toBe(true);
   });
 
+  it("keeps a fired trip from an older saved snapshot (vehicle and variant key) when live data now has a trip_id", () => {
+    const saved = { until: spec.until, fired: [["622|v1|A|5", NOW] as [string, number]] };
+    const w = new AlertWatch(saved);
+    expect(w.check(spec, live([veh({ id: "v1", trip_id: "t9", variant: "A", next_stop_id: "s4" })]), statics, NOW)).toEqual([]);
+    expect(w.snapshot().fired.some(([k]) => k === "622|v1|5")).toBe(true);
+  });
+
   it("fires for the first bus only when everyBus is false, then stops until a new alert", () => {
     const first = { ...spec, everyBus: false };
     const w = new AlertWatch();

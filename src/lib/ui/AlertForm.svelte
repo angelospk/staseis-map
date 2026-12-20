@@ -15,7 +15,7 @@
 
   // A stop alert, set up in one place for the trip planner, a stop's card and a vehicle's next stops: how
   // early (stops before, with the stop that means now), which lines, then "Ειδοποίησέ με" (web push when the
-  // browser has it, else in the page) or "Στο Telegram"; a weekly repeat goes to Telegram only. lines: the lines that can be watched, each with its variants and the
+  // browser has it, else in the page) or "Στο Telegram"; a weekly repeat goes to web push or Telegram. lines: the lines that can be watched, each with its variants and the
   // boarding stop in each (indexes of public/trips.json); ticked: the lines ticked at first (all when not
   // given). label: the boarding stop's name. extra: fields the caller adds on top (the planner's stop choice).
   let { app, lines, label, ticked, extra, onstarted }: {
