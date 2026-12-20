@@ -250,7 +250,7 @@ describe("Bot web push", () => {
     await t.bot.tick();
     await t.bot.flush();
     expect(t.sent).toEqual([]);
-    expect(t.pushed).toEqual([{ sub: sub(), data: { title: "Λεωφορείο", body: "🚌 Το 622 είναι 3 στάσεις πριν από ΣΤΑΣΗ 4 (καθυστέρηση 3′).", tag: id } }]);
+    expect(t.pushed).toEqual([{ sub: sub(), data: { title: "622 → ΣΤΑΣΗ 4", body: "🚌 Το 622 είναι 3 στάσεις πριν από ΣΤΑΣΗ 4 (καθυστέρηση 3′).", tag: id } }]);
   });
 
   it("fires for the first bus only by default and ends the alert after its push", async () => {

@@ -7,6 +7,7 @@ export type CityId = "athens" | "thessaloniki" | CitybusSlug;
 export interface City {
   id: CityId;
   name: string;
+  nameEn: string;             // the Latin name, for English search (as app lib/core/city.dart)
   center: [number, number];   // [lng, lat]
   zoom: number;
   radiusKm: number;           // a location fix this close to the centre is in the city
@@ -31,18 +32,18 @@ export interface City {
 // The citybus.gr cities: buses only, stop alerts by web push and Telegram (the bot watches all 28, web#55
 // and web#56). The backend plans their trips with MOTIS (staseis-rt#207).
 const citybus = Object.fromEntries(CITYBUS.map(c => [c.slug, {
-  id: c.slug, name: c.name, center: c.center, zoom: c.zoom, radiusKm: c.radiusKm, ready: true, rail: false,
+  id: c.slug, name: c.name, nameEn: c.nameEn, center: c.center, zoom: c.zoom, radiusKm: c.radiusKm, ready: true, rail: false,
   agency: "ΚΤΕΛ", agencyThe: "Το ΚΤΕΛ", agencyOf: "του Αστικού ΚΤΕΛ", gtfsPage: "https://citybus.gr/", gtfsHost: "citybus.gr", ns: c.code, plan: true,
   inName: c.inName, box: { south: c.box[0], west: c.box[1], north: c.box[2], east: c.box[3] },
   stats: c.service !== "timetable", alerts: c.service !== "timetable", telegram: c.service !== "timetable", service: c.service, hint: "Αστικό ΚΤΕΛ",
 } satisfies City])) as Record<CitybusSlug, City>;
 
 export const CITIES: Record<CityId, City> = {
-  athens: { id: "athens", name: "Αθήνα", center: [23.7348, 37.9755], zoom: 11.5, radiusKm: 70, ready: true, rail: true,
+  athens: { id: "athens", name: "Αθήνα", nameEn: "Athens", center: [23.7348, 37.9755], zoom: 11.5, radiusKm: 70, ready: true, rail: true,
     agency: "ΟΑΣΑ", agencyThe: "Ο ΟΑΣΑ", agencyOf: "του ΟΑΣΑ", gtfsPage: GTFS_PAGE, gtfsHost: "data.gov.gr", ns: "oasa", plan: true,
     inName: "στην Αθήνα", box: { south: 37.5, west: 22.9, north: 38.5, east: 24.5 },
     stats: true, alerts: true, telegram: true, service: "live", hint: "ΟΑΣΑ · Μετρό · Τραμ · Προαστιακός" },
-  thessaloniki: { id: "thessaloniki", name: "Θεσσαλονίκη", center: [22.94, 40.63], zoom: 12, radiusKm: 40, ready: true, rail: false,
+  thessaloniki: { id: "thessaloniki", name: "Θεσσαλονίκη", nameEn: "Thessaloniki", center: [22.94, 40.63], zoom: 12, radiusKm: 40, ready: true, rail: false,
     agency: "ΟΣΕΘ", agencyThe: "Ο ΟΣΕΘ", agencyOf: "του ΟΣΕΘ", gtfsPage: "https://data.gov.gr/dataset/42c9a7da-c86c-48b1-914c-f340e8bef00d", gtfsHost: "data.gov.gr",
     ns: "oseth", plan: true, inName: "στη Θεσσαλονίκη", box: { south: 40.3, west: 22.6, north: 41.0, east: 23.4 },
     stats: true, alerts: true, telegram: true, service: "live", hint: "ΟΣΕΘ · λεωφορεία" },
@@ -85,7 +86,7 @@ export function findCities(q: string): CityId[] {
   return (Object.keys(CITIES) as CityId[])
     .filter(id => needle || !MAIN_CITIES.includes(id))
     .sort((a, b) => CITIES[a].name.localeCompare(CITIES[b].name, "el"))
-    .filter(id => !needle || plain(CITIES[id].name).includes(needle) || id.includes(needle));
+    .filter(id => !needle || plain(CITIES[id].name).includes(needle) || id.includes(needle) || plain(CITIES[id].nameEn).includes(needle));
 }
 
 export const isCityId = (v: unknown): v is CityId => typeof v === "string" && Object.hasOwn(CITIES, v);

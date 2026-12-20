@@ -107,6 +107,20 @@ describe("cities", () => {
     expect(findCities("zzz")).toEqual([]);
   });
 
+  it("findCities: also matches the English city names, without case or accents", () => {
+    expect(findCities("veria")).toEqual(["veroia"]);
+    expect(findCities("mytilene")).toEqual(["mitilini"]);
+    expect(findCities("messolonghi")).toEqual(["mesologgi"]);
+    expect(findCities("  MYTILÉNE ")).toEqual(["mitilini"]);
+    expect(findCities("MESSOLONGHI")).toEqual(["mesologgi"]);
+    expect(CITIES.veroia.nameEn).toBe("Veria");
+    expect(CITIES.agrinio.nameEn).toBe("Agrinio");
+    expect(CITIES.mitilini.nameEn).toBe("Mytilene");
+    expect(CITIES.athens.nameEn).toBe("Athens");
+    expect(CITIES.thessaloniki.nameEn).toBe("Thessaloniki");
+    for (const c of Object.values(CITIES)) expect(c.nameEn.length).toBeGreaterThan(0);
+  });
+
   it("initialCity: ?city= wins, then the stored city, then the default", () => {
     expect(initialCity("?city=thessaloniki", "athens")).toBe("thessaloniki");
     expect(initialCity("?l=040&city=athens", "thessaloniki")).toBe("athens");

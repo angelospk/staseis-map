@@ -24,7 +24,7 @@
 // and nothing goes out when the save fails. The update offset is saved only with what the updates
 // changed: a crash in between gets the updates again from Telegram.
 
-import { alertKey, AlertWatch, approaching, hitText, legacyAlertKey, MAX_FIX_AGE_S, pastStop, type AlertSpec } from "../src/lib/alerts";
+import { alertKey, AlertWatch, alertTitle, approaching, hitText, legacyAlertKey, MAX_FIX_AGE_S, pastStop, type AlertSpec } from "../src/lib/alerts";
 import { upcomingStops } from "../src/lib/eta";
 import type { ApnsEnv, ApnsPush, ApnsSend } from "./apns";
 import { cardState, changedText, endState, hitAlert, passedState, pushTitle, ruleHitAlert, type CardBus, type CardState, type Lang, type RuleHit } from "./apnsCard";
@@ -926,7 +926,7 @@ export class Bot {
     const ends = this.close(done);
     if ((out.length || done.length || seen) && this.save()) for (const m of out) {
       if (m.a.apns) this.apnsHit(m.a, m.h, m.name, live, stat);
-      else this.tell(m.a, m.text, m.url);
+      else this.tell(m.a, m.text, m.url, alertTitle(m.h.line, m.name));
     }
     ends();
     for (const a of cards) this.updateCard(a, nowS);
@@ -1127,9 +1127,9 @@ export class Bot {
       }
   }
 
-  // To the alert's chat (with its stop buttons) or push subscription.
-  private tell(a: SavedAlert, text: string, url?: string) {
-    if (a.push) this.queue.push({ method: "push", body: { alert: a.id, sub: a.push, data: JSON.stringify({ title: "Λεωφορείο", body: text, tag: a.id }) } });
+  // To the alert's chat (with its stop buttons) or push subscription. The push title names the line and stop.
+  private tell(a: SavedAlert, text: string, url?: string, title = alertTitle(a.spec.lines[0].line, a.label)) {
+    if (a.push) this.queue.push({ method: "push", body: { alert: a.id, sub: a.push, data: JSON.stringify({ title, body: text, tag: a.id }) } });
     else if (a.chat != null) this.send(a.chat, text, a.id, url);
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AlertWatch, approaching, hitText } from "../src/lib/alerts";
+import { alertTitle, AlertWatch, approaching, hitText } from "../src/lib/alerts";
 import type { LineStatic, Vehicle } from "../src/lib/types";
 
 const NOW = 1_000_000;
@@ -47,6 +47,12 @@ describe("approaching", () => {
     expect(approaching(stops, 4, past, NOW, st)).toBeNull();
     // No shape geometry: old answer.
     expect(approaching(stops, 4, noisy, NOW, { ...st, variants: { A: { ...st.variants.A, shape: [] } } })).toBeNull();
+  });
+});
+
+describe("alertTitle", () => {
+  it("names the line and the stop like the app", () => {
+    expect(alertTitle("622", "ΑΓΟΡΑ")).toBe("622 → ΑΓΟΡΑ");
   });
 });
 
