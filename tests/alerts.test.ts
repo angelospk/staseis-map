@@ -170,6 +170,22 @@ describe("AlertWatch", () => {
     }
   });
 
+  it("alerts again when the same vehicle finishes its run and comes back", () => {
+    const pt = (k: number): [number, number] => [38 + k / 100, 23.7];
+    const st: LineStatic = {
+      id: "622",
+      variants: { A: { headsign: "", direction: 0, shape: stops.map((_, k) => pt(k)), stops } },
+      stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: pt(k)[0], lon: pt(k)[1] }])),
+    };
+    const all = { ...spec, everyBus: true }, w = new AlertWatch();
+    const bus = (next: string, k: number, trip_id: string) =>
+      veh({ id: "v1", trip_id, variant: "A", next_stop_id: next, lat: pt(k)[0], lon: pt(k)[1] });
+    expect(w.check(all, live([bus("s4", 3.5, "t1")]), { "622": st }, NOW)).toHaveLength(1);
+    expect(w.check(all, live([bus("s5", 4.5, "t2")]), { "622": st }, NOW)).toEqual([]);   // same run, new trip id
+    expect(w.check(all, live([bus("s6", 5.5, "t2")]), { "622": st }, NOW)).toEqual([]);   // past the boarding stop
+    expect(w.check(all, live([bus("s4", 3.5, "t3")]), { "622": st }, NOW)).toHaveLength(1);   // next run
+  });
+
   it("adds the live ETA to a hit when the line's shape gives a time", () => {
     const at = (k: number): [number, number] => [38 + k / 100, 23.7];
     const st: LineStatic = {

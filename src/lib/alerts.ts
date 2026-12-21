@@ -114,6 +114,14 @@ export class AlertWatch {
         const at = variants.find(x => x.id === v.variant);
         const variant = at && st.variants[at.id];
         const stops = variant?.stops;
+        // A finished run frees the vehicle for its next run: past the boarding stop, or off the watched variant.
+        if (v.variant && nowS - v.position_at <= MAX_FIX_AGE_S &&
+            (!at || (variant && stops && pastStop(st, stops, at.i, v)))) {
+          for (const x of variants) {
+            this.fired.delete(alertKey(line, v, x.i));
+            for (const old of legacyAlertKeys(line, v, x.i, x.id)) this.fired.delete(old);
+          }
+        }
         if (!at || !variant || !stops || (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
         const left = approaching(stops, at.i, v, nowS, st);
         if (left == null || left < 1 || left > spec.n) continue;

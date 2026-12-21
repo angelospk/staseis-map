@@ -65,15 +65,17 @@ export async function railTelegram(rail: Omit<RailSpec, "until">): Promise<strin
 
 // keepalive: the request goes out even when the page is closing. Each stop is written down first and
 // crossed out when the server confirms it; one left over is sent again on the next load (retryStops),
-// until its alert would have ended anyway.
+// until its alert would have ended anyway. A recurring alert's stop has no such end: keep it until confirmed.
 const STOPS = "pushStops", KEEP_MS = 2 * 3600_000;
-const pending = (): [string, number][] => {
+type PendingStop = [string, number, boolean?];
+const pending = (): PendingStop[] => {
   try {
     const v = JSON.parse(localStorage.getItem(STOPS) ?? "[]");
-    return Array.isArray(v) ? v.filter(x => Array.isArray(x) && typeof x[0] === "string" && Date.now() - x[1] < KEEP_MS) : [];
+    return Array.isArray(v) ? v.filter(x => Array.isArray(x) && typeof x[0] === "string" &&
+      (x[2] === true || Date.now() - x[1] < KEEP_MS)) as PendingStop[] : [];
   } catch { return []; }
 };
-const keep = (list: [string, number][]) => { try { localStorage.setItem(STOPS, JSON.stringify(list)); } catch { /* private mode */ } };
+const keep = (list: PendingStop[]) => { try { localStorage.setItem(STOPS, JSON.stringify(list)); } catch { /* private mode */ } };
 
 // Read again after each answer: another stop may have been written down meanwhile.
 async function send(id: string) {
@@ -83,8 +85,8 @@ async function send(id: string) {
   } catch { /* offline: kept for the next load */ }
 }
 
-export async function stopPush(id: string) {
-  keep([...pending().filter(x => x[0] !== id), [id, Date.now()]]);
+export async function stopPush(id: string, persistent = false) {
+  keep([...pending().filter(x => x[0] !== id), [id, Date.now(), persistent]]);
   await send(id);
 }
 

@@ -890,7 +890,7 @@ export class AppState {
   // The watcher loads with the first alert and then follows app.alert.
   setAlert(a: StopAlert | null) {
     const old = this.alertSpec;
-    if (old?.push && old.push !== a?.push) void stopPush(old.push);
+    if (old?.push && old.push !== a?.push) void stopPush(old.push, !!old.rep);
     this.alertSpec = a;
     store("pushAlert", a?.push ? a : null);
     if (!a || this.alertsStarted) return;

@@ -106,7 +106,7 @@
     if (reg && p && canPush() && Notification.permission === "granted") {
       const ready = await Promise.race([navigator.serviceWorker.ready, new Promise<null>(r => setTimeout(r, 5000, null))]);
       push = ready && (await startPush(ready, p, app.cityInfo.id, eb));
-      if (closed || t !== targets || p !== payload || eb !== everyBus) { if (push) void stopPush(push.id); return; }
+      if (closed || t !== targets || p !== payload || eb !== everyBus) { if (push) void stopPush(push.id, push.until === null); return; }
       if (!push) err = isRep ? "Ο server ειδοποιήσεων δεν απάντησε. Δοκίμασε ξανά σε λίγο."
         : "Η ειδοποίηση δουλεύει μόνο με τη σελίδα ανοιχτή: ο server ειδοποιήσεων δεν απάντησε.";
     }
@@ -163,7 +163,7 @@
     {/if}
     <label class="every">
       <input type="checkbox" bind:checked={everyBus} />
-      <span><b>Για κάθε λεωφορείο</b><small>Αλλιώς μία ειδοποίηση, για το πρώτο που έρχεται.</small></span>
+      <span><b>Για κάθε λεωφορείο</b><small>Σε σελίδα και push. Στο Telegram έρχονται όλα· αλλιώς μία ειδοποίηση, για το πρώτο.</small></span>
     </label>
     {#if tg || pushable}<button type="button" class="rep" aria-expanded={!!repDays} onclick={() => (repDays = repDays ? 0 : 31)}>
       <span aria-hidden="true">⟳</span> Κάθε εβδομάδα τέτοια ώρα;<span class="chev" aria-hidden="true">{repDays ? "▾" : "›"}</span></button>{/if}
