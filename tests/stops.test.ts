@@ -103,7 +103,7 @@ describe("arrivalGroups", () => {
       a("040", "ΣΥΝΤΑΓΜΑ", 900, "4")], now + 30_000);
     expect(g).toEqual([
       { line: "10", headsign: "ΧΑΛΑΝΔΡΙ", variant: "10ΧΑΛΑΝΔΡΙ", times: [{ min: 0, vehicle: "2", late: 7 }] },
-      { line: "040", headsign: "ΠΕΙΡΑΙΑΣ", variant: "040ΠΕΙΡΑΙΑΣ", times: [{ min: 1, vehicle: "1", late: 0 }, { min: 10, vehicle: "3", late: 0 }] },
+      { line: "040", headsign: "ΠΕΙΡΑΙΑΣ", variant: "040ΠΕΙΡΑΙΑΣ", times: [{ min: 0, vehicle: "1", late: 0 }, { min: 10, vehicle: "3", late: 0 }] },
       { line: "040", headsign: "ΣΥΝΤΑΓΜΑ", variant: "040ΣΥΝΤΑΓΜΑ", times: [{ min: 15, vehicle: "4", late: 0 }] },
     ]);
   });
@@ -136,6 +136,11 @@ describe("arrivalGroups", () => {
   it("an old server without the rev 8 fields: no hint, no estimate mark", () => {
     expect(arrivalGroups([a("040", "Π", 0, "1"), a("040", "Π", 300, "2", 180)], now)[0].times)
       .toStrictEqual([{ min: 0, vehicle: "1", late: 0 }, { min: 5, vehicle: "2", late: 3 }]);
+  });
+  it("under 45 s is now (min 0), 45 s and more is in minutes", () => {
+    const min = (inS: number) => arrivalGroups([a("040", "Π", inS, "1")], now)[0].times[0].min;
+    expect([min(30), min(44)]).toEqual([0, 0]);
+    expect(min(45)).toBe(1);
   });
   it("at most 3 times a group", () => {
     const many = [1, 2, 3, 4].map(k => a("040", "Π", k * 120, String(k)));

@@ -28,7 +28,7 @@ export const shortStop = (name: string) => {
   return t.length > STOP_MAX ? `${t.slice(0, STOP_MAX - 1).trimEnd()}…` : t;
 };
 
-const late = (d: number | null, lang: Lang) => (d ?? 0) >= 90 ? `+${Math.round(d! / 60)}′` : T[lang].onTime;
+const late = (d: number | null, lang: Lang) => (d ?? 0) >= 60 ? `+${Math.round(d! / 60)}′` : T[lang].onTime;
 
 // The alert of a hit: the web push's title and body ("🚌 Το 622 είναι 3 στάσεις πριν από …"), in the app's language.
 export function hitAlert(h: AlertHit, stop: string, lang: Lang): { title: string; body: string } {

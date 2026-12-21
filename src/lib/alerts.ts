@@ -153,7 +153,7 @@ export const alertTitle = (line: string, stop: string) => `${line} → ${stop}`;
 // "Το 622 είναι 2 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 3′), σε ~5′." — the page's card and the Telegram message.
 export function hitText(h: AlertHit, stop: string): string {
   const late = h.delay_s != null && h.delay_s >= 60 ? ` (καθυστέρηση ${Math.round(h.delay_s / 60)}′)` : "";
-  if (h.left === 1) return `Το ${h.line} έρχεται: επόμενη στάση του η ${stop}${late}.`;
+  if (h.left === 1) return `Το ${h.line} έρχεται: επόμενη στάση ${stop}${late}.`;
   const m = h.eta_s != null ? Math.round(h.eta_s / 60) : 0;
   const eta = m > 0 ? `, σε ~${m}′` : "";
   return `Το ${h.line} είναι ${h.left} στάσεις πριν από ${stop}${late}${eta}.`;

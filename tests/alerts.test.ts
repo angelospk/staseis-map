@@ -63,7 +63,7 @@ describe("hitText", () => {
     expect(hitText({ ...h, delay_s: 180, eta_s: 780 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 3′), σε ~13′.");
   });
   it("has no redundant ETA on the next stop, and keeps the wording when the ETA is missing or rounds to 0", () => {
-    expect(hitText({ ...h, left: 1, eta_s: 600 }, "ΑΓΟΡΑ")).toBe("Το 622 έρχεται: επόμενη στάση του η ΑΓΟΡΑ.");
+    expect(hitText({ ...h, left: 1, eta_s: 600 }, "ΑΓΟΡΑ")).toBe("Το 622 έρχεται: επόμενη στάση ΑΓΟΡΑ.");
     expect(hitText({ ...h, eta_s: null }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ.");
     expect(hitText({ ...h, eta_s: 29 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ.");
     expect(hitText({ ...h, delay_s: 180 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 3′).");

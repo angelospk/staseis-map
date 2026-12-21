@@ -743,6 +743,14 @@ describe("Live Activity card text", () => {
     expect(shortStop("ΠΛΑΤΕΙΑ ΣΥΝΤΑΓΜΑΤΟΣ ΚΑΙ ΑΚΟΜΗ ΠΙΟ ΜΑΚΡΥ").endsWith("…")).toBe(true);
   });
 
+  it("says late from one minute on (60-89 s too), as the alert and the app do", () => {
+    const text = (delay_s: number) => cardState({ line: "040", stop: "ΣΥΝΤΑΓΜΑ", eta_s: 300, left: 2, delay_s }, { line: "040", stop: "x" }, 1_800_000_000, 50, "el").text;
+    expect(text(59)).toMatch(/ · στην ώρα του$/);
+    expect(text(60)).toMatch(/ · \+1′$/);
+    expect(text(89)).toMatch(/ · \+1′$/);
+    expect(text(120)).toMatch(/ · \+2′$/);
+  });
+
   it("says now under 45 s, the next stop for 1, and the minutes late", () => {
     const s = cardState({ line: "040", stop: "ΣΥΝΤΑΓΜΑ", eta_s: 30, left: 1, delay_s: 240 }, { line: "040", stop: "x" }, 1_800_000_000, 80, "el");
     expect(s).toEqual({ title: "040 · Σύνταγμα τώρα", text: "επόμενη στάση · +4′", sub: "live", progress: 80, chip: "τώρα", stale: "Δεν ενημερώνεται · άνοιξε την εφαρμογή" });

@@ -42,9 +42,9 @@ describe("vehiclePhrase", () => {
   it("schedule basis: early", () => {
     expect(vehiclePhrase(sq({ level: "worse", early: true }), -130)).toEqual({ text: "νωρίτερα 2′", level: "worse" });
   });
-  it("schedule basis under half a minute either way: στην ώρα", () => {
-    expect(vehiclePhrase(sq({}), 25)?.text).toBe("στην ώρα");
-    expect(vehiclePhrase(sq({}), -50)?.text).toBe("στην ώρα");
+  it("schedule basis under a minute either way: στην ώρα του", () => {
+    expect(vehiclePhrase(sq({}), 25)?.text).toBe("στην ώρα του");
+    expect(vehiclePhrase(sq({}), -50)?.text).toBe("στην ώρα του");
   });
   it("unknown, or no measure behind the level: a dash", () => {
     expect(vehiclePhrase(hq({ level: "unknown", gap_s: null }), 200)).toEqual({ text: "—", level: "unknown" });
