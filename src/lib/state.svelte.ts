@@ -20,6 +20,7 @@ import { CityTiles, loadTiles, viewTiles, type Tile, type View } from "./tiles";
 import { isTheme, type Theme } from "./theme";
 import { MAX_LINES, selectionIds, splitKnown, toggle } from "./selection";
 import { hitText, type AlertHit, type AlertSpec } from "./alerts";
+import type { Rep } from "./tglink";
 import { assignSlots, colorOf, type LineColor } from "./lineColors";
 import { retryStops, stopPush } from "./push";
 import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, Status, Vehicle } from "./types";
@@ -74,11 +75,12 @@ function pageCity(): CityId {
 }
 
 // A stop alert from the trip planner; label: the boarding stop's name; push: the bot's id for the same
-// alert as web push (src/lib/push.ts).
-export type StopAlert = AlertSpec & { label: string; push?: string };
+// alert as web push (src/lib/push.ts); rep: its weekly repeat (the bot runs it; until is 0).
+export type StopAlert = AlertSpec & { label: string; push?: string; rep?: Rep };
 const isPushAlert = (v: unknown) => {
   const a = v as StopAlert | null;
-  return !!a && typeof a.push === "string" && typeof a.until === "number" && a.until > Date.now() / 1000 && Array.isArray(a.lines) && typeof a.n === "number";
+  return !!a && typeof a.push === "string" && typeof a.until === "number" && (!!a.rep || a.until > Date.now() / 1000) &&
+    Array.isArray(a.lines) && typeof a.n === "number";
 };
 // A metro, tram or suburban alert (bot/bot.ts, rail): web push only, so the page keeps what it shows and the id to stop it.
 export interface RailAlert { id: string; until: number; stop: string; line: string; label: string; toward: string; name: string; min: number }
@@ -256,7 +258,7 @@ export class AppState {
   alert = $derived.by((): StopAlert | null => {
     const a = this.alertSpec;
     const lines = a?.push ? a.lines : a?.lines.filter(l => this.selected.includes(l.line)) ?? [];
-    if (!a || !lines.length || this.serverNow / 1000 > a.until) return null;
+    if (!a || !lines.length || (!a.rep && this.serverNow / 1000 > a.until)) return null;
     return lines.length === a.lines.length ? a : { ...a, lines };
   });
   hits = $state.raw<ShownHit[]>([]);
@@ -888,7 +890,7 @@ export class AppState {
   // The watcher loads with the first alert and then follows app.alert.
   setAlert(a: StopAlert | null) {
     const old = this.alertSpec;
-    if (old?.push && old.push !== a?.push) void stopPush(old.push);
+    if (old?.push && old.push !== a?.push) void stopPush(old.push, !!old.rep);
     this.alertSpec = a;
     store("pushAlert", a?.push ? a : null);
     if (!a || this.alertsStarted) return;

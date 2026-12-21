@@ -17,7 +17,7 @@ const same = (a: ArrayBuffer | null | undefined, b: Uint8Array) => !!a && a.byte
 
 // The alert's id and end (Unix s), or null: no permission, no push service, or the server refused.
 // A stop alert sends the link payload (p), a rail alert its spec (rail); the subscription goes with both.
-async function startAlert(reg: ServiceWorkerRegistration, body: Record<string, unknown>): Promise<{ id: string; until: number } | null> {
+async function startAlert(reg: ServiceWorkerRegistration, body: Record<string, unknown>): Promise<{ id: string; until: number | null } | null> {
   try {
     const signal = AbortSignal.timeout(15_000);
     const k = await fetch(`${PUSH_URL}/key`, { signal });
@@ -32,17 +32,22 @@ async function startAlert(reg: ServiceWorkerRegistration, body: Record<string, u
     });
     if (r.status !== 201) return null;
     const b = (await r.json()) as { id?: unknown; until?: unknown };
-    return typeof b.id === "string" && typeof b.until === "number" ? { id: b.id, until: b.until } : null;
+    return typeof b.id === "string" && (b.until === null || typeof b.until === "number") ? { id: b.id, until: b.until } : null;
   } catch {
     return null;
   }
 }
 
 // The bot watches each city on its own data: the payload's indexes are of that city's stop index.
-export const startPush = (reg: ServiceWorkerRegistration, payload: string, city: CityId) => startAlert(reg, { p: payload, city });
+// everyBus: true alerts for every bus; false (default, as the app) for the first bus only.
+export const startPush = (reg: ServiceWorkerRegistration, payload: string, city: CityId, everyBus = false) =>
+  startAlert(reg, { p: payload, city, everyBus });
 
 // A metro, tram or suburban arrival alert (railAlerts.ts); until is the server's.
-export const startRailPush = (reg: ServiceWorkerRegistration, rail: Omit<RailSpec, "until">) => startAlert(reg, { rail });
+export async function startRailPush(reg: ServiceWorkerRegistration, rail: Omit<RailSpec, "until">) {
+  const r = await startAlert(reg, { rail });
+  return r && typeof r.until === "number" ? { id: r.id, until: r.until } : null;
+}
 
 // A metro, tram or suburban alert in Telegram: the bot keeps the spec for 15 minutes and gives the start
 // payload for its link (t.me/<bot>?start=<payload>); null when the server refused or did not answer.
@@ -60,15 +65,17 @@ export async function railTelegram(rail: Omit<RailSpec, "until">): Promise<strin
 
 // keepalive: the request goes out even when the page is closing. Each stop is written down first and
 // crossed out when the server confirms it; one left over is sent again on the next load (retryStops),
-// until its alert would have ended anyway.
+// until its alert would have ended anyway. A recurring alert's stop has no such end: keep it until confirmed.
 const STOPS = "pushStops", KEEP_MS = 2 * 3600_000;
-const pending = (): [string, number][] => {
+type PendingStop = [string, number, boolean?];
+const pending = (): PendingStop[] => {
   try {
     const v = JSON.parse(localStorage.getItem(STOPS) ?? "[]");
-    return Array.isArray(v) ? v.filter(x => Array.isArray(x) && typeof x[0] === "string" && Date.now() - x[1] < KEEP_MS) : [];
+    return Array.isArray(v) ? v.filter(x => Array.isArray(x) && typeof x[0] === "string" &&
+      (x[2] === true || Date.now() - x[1] < KEEP_MS)) as PendingStop[] : [];
   } catch { return []; }
 };
-const keep = (list: [string, number][]) => { try { localStorage.setItem(STOPS, JSON.stringify(list)); } catch { /* private mode */ } };
+const keep = (list: PendingStop[]) => { try { localStorage.setItem(STOPS, JSON.stringify(list)); } catch { /* private mode */ } };
 
 // Read again after each answer: another stop may have been written down meanwhile.
 async function send(id: string) {
@@ -78,8 +85,8 @@ async function send(id: string) {
   } catch { /* offline: kept for the next load */ }
 }
 
-export async function stopPush(id: string) {
-  keep([...pending().filter(x => x[0] !== id), [id, Date.now()]]);
+export async function stopPush(id: string, persistent = false) {
+  keep([...pending().filter(x => x[0] !== id), [id, Date.now(), persistent]]);
   await send(id);
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AlertWatch, approaching, hitText } from "../src/lib/alerts";
+import { alertTitle, AlertWatch, approaching, hitText } from "../src/lib/alerts";
 import type { LineStatic, Vehicle } from "../src/lib/types";
 
 const NOW = 1_000_000;
@@ -47,6 +47,12 @@ describe("approaching", () => {
     expect(approaching(stops, 4, past, NOW, st)).toBeNull();
     // No shape geometry: old answer.
     expect(approaching(stops, 4, noisy, NOW, { ...st, variants: { A: { ...st.variants.A, shape: [] } } })).toBeNull();
+  });
+});
+
+describe("alertTitle", () => {
+  it("names the line and the stop like the app", () => {
+    expect(alertTitle("622", "ΑΓΟΡΑ")).toBe("622 → ΑΓΟΡΑ");
   });
 });
 
@@ -116,6 +122,68 @@ describe("AlertWatch", () => {
     const w = new AlertWatch();
     expect(w.check(spec, live([veh({ trip_id: null, next_stop_id: "s4" })]), statics, NOW)).toHaveLength(1);
     expect(w.check(spec, live([veh({ trip_id: null, next_stop_id: "s5" })]), statics, NOW)).toEqual([]);
+  });
+
+  it("keys a fired alert by vehicle: a trip_id that appears or changes mid-trip does not fire it again", () => {
+    const w = new AlertWatch();
+    expect(w.check(spec, live([veh({ id: "v1", trip_id: null, next_stop_id: "s4" })]), statics, NOW)).toHaveLength(1);
+    expect(w.check(spec, live([veh({ id: "v1", trip_id: "t9", next_stop_id: "s5" })]), statics, NOW)).toEqual([]);
+    expect(w.check(spec, live([veh({ id: "v1", trip_id: "t10", next_stop_id: "s5" })]), statics, NOW)).toEqual([]);
+    expect(w.check(spec, live([veh({ id: "v2", trip_id: "t10", next_stop_id: "s4" })]), statics, NOW)).toHaveLength(1);
+  });
+
+  it("falls back to trip id when the vehicle id is missing", () => {
+    const w = new AlertWatch();
+    expect(w.check(spec, live([veh({ id: "", trip_id: "t1", next_stop_id: "s4" })]), statics, NOW)).toHaveLength(1);
+    expect(w.check(spec, live([veh({ id: "", trip_id: "t1", next_stop_id: "s5" })]), statics, NOW)).toEqual([]);
+  });
+
+  it("keeps a fired trip from an older saved snapshot (trip key) and moves it to the vehicle key", () => {
+    const saved = { until: spec.until, fired: [["622|t1|5", NOW] as [string, number]] };
+    const w = new AlertWatch(saved);
+    expect(w.check(spec, live([veh({ id: "v1", trip_id: "t1", next_stop_id: "s4" })]), statics, NOW)).toEqual([]);
+    expect(w.snapshot().fired.some(([k]) => k === "622|v1|5")).toBe(true);
+  });
+
+  it("keeps a fired trip from an older saved snapshot (vehicle and variant key) when live data now has a trip_id", () => {
+    const saved = { until: spec.until, fired: [["622|v1|A|5", NOW] as [string, number]] };
+    const w = new AlertWatch(saved);
+    expect(w.check(spec, live([veh({ id: "v1", trip_id: "t9", variant: "A", next_stop_id: "s4" })]), statics, NOW)).toEqual([]);
+    expect(w.snapshot().fired.some(([k]) => k === "622|v1|5")).toBe(true);
+  });
+
+  it("fires for the first bus only when everyBus is false, then stops until a new alert", () => {
+    const first = { ...spec, everyBus: false };
+    const w = new AlertWatch();
+    expect(w.check(first, live([veh({ id: "v1", next_stop_id: "s5" }), veh({ id: "v2", trip_id: "t2", next_stop_id: "s3" })]), statics, NOW))
+      .toEqual([{ line: "622", vehicle: "v1", left: 1, stop: "s5", delay_s: 0 }]);
+    expect(w.check(first, live([veh({ id: "v2", trip_id: "t2", next_stop_id: "s4" })]), statics, NOW)).toEqual([]);
+    expect(w.check({ ...first, until: first.until + 1 }, live([veh({ id: "v2", trip_id: "t2", next_stop_id: "s4" })]), statics, NOW)).toHaveLength(1);
+  });
+
+  it("fires for every bus when everyBus is true or left out", () => {
+    for (const everyBus of [true, undefined]) {
+      const w = new AlertWatch();
+      const hits = w.check({ ...spec, ...(everyBus === undefined ? {} : { everyBus }) },
+        live([veh({ id: "v1", next_stop_id: "s5" }), veh({ id: "v2", trip_id: "t2", next_stop_id: "s3" })]), statics, NOW);
+      expect(hits.map(h => h.vehicle).sort()).toEqual(["v1", "v2"]);
+    }
+  });
+
+  it("alerts again when the same vehicle finishes its run and comes back", () => {
+    const pt = (k: number): [number, number] => [38 + k / 100, 23.7];
+    const st: LineStatic = {
+      id: "622",
+      variants: { A: { headsign: "", direction: 0, shape: stops.map((_, k) => pt(k)), stops } },
+      stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: pt(k)[0], lon: pt(k)[1] }])),
+    };
+    const all = { ...spec, everyBus: true }, w = new AlertWatch();
+    const bus = (next: string, k: number, trip_id: string) =>
+      veh({ id: "v1", trip_id, variant: "A", next_stop_id: next, lat: pt(k)[0], lon: pt(k)[1] });
+    expect(w.check(all, live([bus("s4", 3.5, "t1")]), { "622": st }, NOW)).toHaveLength(1);
+    expect(w.check(all, live([bus("s5", 4.5, "t2")]), { "622": st }, NOW)).toEqual([]);   // same run, new trip id
+    expect(w.check(all, live([bus("s6", 5.5, "t2")]), { "622": st }, NOW)).toEqual([]);   // past the boarding stop
+    expect(w.check(all, live([bus("s4", 3.5, "t3")]), { "622": st }, NOW)).toHaveLength(1);   // next run
   });
 
   it("adds the live ETA to a hit when the line's shape gives a time", () => {

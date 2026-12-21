@@ -15,7 +15,7 @@
 
   // A stop alert, set up in one place for the trip planner, a stop's card and a vehicle's next stops: how
   // early (stops before, with the stop that means now), which lines, then "Ειδοποίησέ με" (web push when the
-  // browser has it, else in the page) or "Στο Telegram"; a weekly repeat goes to Telegram only. lines: the lines that can be watched, each with its variants and the
+  // browser has it, else in the page) or "Στο Telegram"; a weekly repeat goes to web push or Telegram. lines: the lines that can be watched, each with its variants and the
   // boarding stop in each (indexes of public/trips.json); ticked: the lines ticked at first (all when not
   // given). label: the boarding stop's name. extra: fields the caller adds on top (the planner's stop choice).
   let { app, lines, label, ticked, extra, onstarted }: {
@@ -40,6 +40,8 @@
 
   let n = $state(memo.n);
   $effect(() => { memo.n = n; });
+  // Όπως στην εφαρμογή: από μια ειδοποίηση, για το πρώτο λεωφορείο· η επιλογή δίνει κάθε λεωφορείο.
+  let everyBus = $state(false);
   // The lines left unticked; a new set of lines starts again from `ticked`.
   let off = $state<string[]>([]);
   $effect(() => { const all = lines.map(l => l.line), t = ticked; off = t ? all.filter(l => !t.includes(l)) : []; });
@@ -55,7 +57,6 @@
   });
   const stopsText = (k: number) => (k === 1 ? "1 στάση πριν" : `${k} στάσεις πριν`);
 
-  const payload = $derived(data && !data.stale ? encodeAlert(data.ix, n, targets) : null);
   // Athens time, as the bot reads it.
   const nextFive = () => {
     const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
@@ -68,6 +69,8 @@
   let repH = $state(h0), repM = $state(m0);
   let repLen = $state(60);
   const rep = $derived.by((): Rep | undefined => (repDays ? { days: repDays, start: repH * 60 + repM, len: repLen } : undefined));
+  // The stop alert payload: one-off or, with a weekly repeat, the "2" link (tglink.ts).
+  const payload = $derived(data && !data.stale && (!repDays || rep) ? encodeAlert(data.ix, n, targets, repDays ? rep : undefined) : null);
   // The start parameter: the city's prefix (none in Athens) and the payload (tglink.ts).
   const tgPayload = $derived(data && !data.stale && (!repDays || rep) ? tgStart(app.cityId, data.ix, n, targets, rep) : null);
   // Telegram only where the bot reads the city's links (cities.ts).
@@ -75,6 +78,7 @@
   const tgLink = $derived(tg && tgPayload ? `https://t.me/${BOT}?start=${tgPayload}` : null);
 
   const canNotify = typeof Notification !== "undefined";
+  const pushable = canPush();
   // iPhones give web push only to a web app opened from the Home Screen.
   const iosTab = typeof navigator !== "undefined" && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) &&
     !matchMedia("(display-mode: standalone)").matches && !(navigator as { standalone?: boolean }).standalone;
@@ -91,19 +95,25 @@
   }
   // The permission prompt comes first, from the tap itself (browsers ignore it later).
   async function start() {
-    const d = data, t = targets, p = payload;
-    if (!d || !t.length) return;
+    const d = data, t = targets, p = payload, eb = everyBus, isRep = !!repDays, r = rep;
+    if (!d || !t.length || (isRep && (!p || !r))) return;
     if (canNotify && Notification.permission === "default") await Notification.requestPermission().catch(() => {});
     // Registered before the alert starts: phones show notifications only through it.
     const reg = await navigator.serviceWorker?.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => null);
     if (closed || t !== targets) return;   // the choice changed while the browser asked
     err = null;
-    let push: { id: string; until: number } | null = null;
+    let push: { id: string; until: number | null } | null = null;
     if (reg && p && canPush() && Notification.permission === "granted") {
       const ready = await Promise.race([navigator.serviceWorker.ready, new Promise<null>(r => setTimeout(r, 5000, null))]);
-      push = ready && (await startPush(ready, p, app.cityInfo.id));
-      if (closed || t !== targets || p !== payload) { if (push) void stopPush(push.id); return; }
-      if (!push) err = "Η ειδοποίηση δουλεύει μόνο με τη σελίδα ανοιχτή: ο server ειδοποιήσεων δεν απάντησε.";
+      push = ready && (await startPush(ready, p, app.cityInfo.id, eb));
+      if (closed || t !== targets || p !== payload || eb !== everyBus) { if (push) void stopPush(push.id, push.until === null); return; }
+      if (!push) err = isRep ? "Ο server ειδοποιήσεων δεν απάντησε. Δοκίμασε ξανά σε λίγο."
+        : "Η ειδοποίηση δουλεύει μόνο με τη σελίδα ανοιχτή: ο server ειδοποιήσεων δεν απάντησε.";
+    }
+    // A weekly alert runs on the server: without push it cannot run in the page.
+    if (isRep && !push) {
+      if (!err) err = "Ο server ειδοποιήσεων δεν απάντησε. Δοκίμασε ξανά σε λίγο.";
+      return;
     }
     // In the page the alert follows the lines on the map: put them there, as many as fit.
     if (!push) {
@@ -115,7 +125,8 @@
       }
     }
     const ix = d.ix;
-    app.setAlert({ n, until: push?.until ?? Math.floor(app.serverMs() / 1000) + ALERT_S, label,
+    const until = push ? push.until ?? 0 : Math.floor(app.serverMs() / 1000) + ALERT_S;
+    app.setAlert({ n, until, label, everyBus: eb, ...(isRep && r ? { rep: r } : {}),
       lines: t.map(l => ({ line: l.line, variants: l.variants.map(v => ({ id: v.id, i: v.i, name: ix.s[v.from][0] })) })),
       ...(push ? { push: push.id } : {}) });
     onstarted?.();
@@ -150,7 +161,11 @@
         {/each}
       </fieldset>
     {/if}
-    {#if tg}<button type="button" class="rep" aria-expanded={!!repDays} onclick={() => (repDays = repDays ? 0 : 31)}>
+    <label class="every">
+      <input type="checkbox" bind:checked={everyBus} />
+      <span><b>Για κάθε λεωφορείο</b><small>Σε σελίδα και push. Στο Telegram έρχονται όλα· αλλιώς μία ειδοποίηση, για το πρώτο.</small></span>
+    </label>
+    {#if tg || pushable}<button type="button" class="rep" aria-expanded={!!repDays} onclick={() => (repDays = repDays ? 0 : 31)}>
       <span aria-hidden="true">⟳</span> Κάθε εβδομάδα τέτοια ώρα;<span class="chev" aria-hidden="true">{repDays ? "▾" : "›"}</span></button>{/if}
     {#if repDays}
       <label>Μέρες
@@ -170,14 +185,22 @@
       {#if !repDays}
         <button type="button" class="main" disabled={!targets.length || pushing} onclick={alertMe}>{pushing ? "…" : `Ειδοποίησέ με ${stopsText(n)}`}</button>
         {#if tgLink}<a class="tg" href={tgLink} target="_blank" rel="noopener">ή στο Telegram</a>{/if}
-      {:else if tgLink}
-        <a class="main" href={tgLink} target="_blank" rel="noopener">Στο Telegram, κάθε εβδομάδα</a>
-      {:else if targets.length}<small class="warn">Διάλεξε ώρα έναρξης, ώστε να τελειώνει ως τα μεσάνυχτα.</small>{/if}
+      {:else}
+        {#if pushable}
+          <button type="button" class="main" disabled={!targets.length || !payload || pushing} onclick={alertMe}>{pushing ? "…" : "Ειδοποίησέ με κάθε εβδομάδα"}</button>
+        {/if}
+        {#if tgLink}
+          <a class={pushable ? "tg" : "main"} href={tgLink} target="_blank" rel="noopener">Στο Telegram, κάθε εβδομάδα</a>
+        {/if}
+        {#if !payload && targets.length}<small class="warn">Διάλεξε ώρα έναρξης, ώστε να τελειώνει ως τα μεσάνυχτα.</small>
+        {:else if !pushable && !tgLink && targets.length}<small class="warn">Η επανάληψη θέλει ειδοποιήσεις ή Telegram.</small>{/if}
+      {/if}
     </div>
     {#if err}<p class="warn" role="status">{err}</p>{/if}
     {#if repDays}
-      <p class="note">Η επανάληψη γίνεται στο Telegram (@{BOT}): σου γράφει κάθε φορά που ένα λεωφορείο πλησιάζει, μόνο σε αυτές τις ώρες.
-        Εκεί, /list δείχνει τις ειδοποιήσεις σου και τις σταματάει.</p>
+      <p class="note">Η επανάληψη ισχύει κάθε εβδομάδα στις ώρες που διάλεξες.
+        {#if pushable}Με ειδοποίηση: και με κλειστή σελίδα.{/if}
+        {#if tg}Στο Telegram (@{BOT}): σου γράφει μόνο σε αυτές τις ώρες· /list δείχνει τις ειδοποιήσεις σου και τις σταματάει.{/if}</p>
     {:else}
       <p class="note">Ισχύει για 2 ώρες,
         {#if canPush()}και με κλειστή σελίδα ή κλειδωμένη οθόνη.
@@ -192,6 +215,10 @@
 <style>
   .form { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; font-size: 13px; }
   .form > label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .form > label.every { align-items: flex-start; color: var(--fg); cursor: pointer; }
+  .every input { margin: 2px 0 0; accent-color: var(--accent); }
+  .every span { display: flex; flex-direction: column; }
+  .every small { color: var(--muted); font-size: 12px; }
   .form > label select { flex: 1; min-width: 0; }
   .form > label select.hm { flex: none; font-variant-numeric: tabular-nums; }
   fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; }

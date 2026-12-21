@@ -11,6 +11,7 @@ const KEEP_S = 2 * 3600;            // a fired trip is not fired again for this 
 const PASSED_M = 30;                // GPS noise: a bus this close past a stop is still at it
 const ALONG_FIX_M = 200;            // along_m farther than this from the fix is another shape
 const ALONG_END_M = 50;             // along_m past the shape's end is another shape
+const FIRST_DONE = "\0first";      // everyBus false: the first bus fired, no more alerts
 
 // The vehicle's place along its variant shape from the server's along_m, or null when it does not fit.
 function alongPosition(variant: Variant, v: Vehicle): number | null {
@@ -73,12 +74,22 @@ export function approaching(stops: string[], i: number, v: Vehicle, nowS: number
 
 // until: Unix s. name: the boarding stop's name in the planner's index; a static file with another
 // name there is from other GTFS data, so its stop positions do not match.
-export interface AlertSpec { n: number; until: number; lines: { line: string; variants: { id: string; i: number; name?: string }[] }[] }
+export interface AlertSpec { n: number; until: number; lines: { line: string; variants: { id: string; i: number; name?: string }[] }[]; everyBus?: boolean }
 export interface AlertHit { line: string; vehicle: string; left: number; stop: string; delay_s: number | null; eta_s?: number | null }
 
-// Fires each trip once per alert; an alert with another end time is a new alert.
+// The key of a vehicle's run to stop i of an alert line (the app keys RuleWatcher per vehicle):
+// the vehicle id, so a trip id that shows up or changes mid-trip changes nothing.
+export function alertKey(line: string, v: Vehicle, i: number): string {
+  return `${line}|${v.id || v.trip_id || v.variant || ""}|${i}`;
+}
+// The keys saved by older versions (trip id, else vehicle id and variant): read so a restart keeps them.
+// The vehicle-and-variant key is also checked when live data now has a trip id.
+export const legacyAlertKeys = (line: string, v: Vehicle, i: number, variant = v.variant) =>
+  [`${line}|${v.id}|${variant}|${i}`, ...(v.trip_id != null ? [`${line}|${v.trip_id}|${i}`] : [])];
+
+// Fires once per vehicle per alert; an alert with another end time is a new alert.
 export class AlertWatch {
-  private fired: Map<string, number>;   // trip key → when fired (s)
+  private fired: Map<string, number>;   // vehicle key → when fired (s)
   private until: number;
 
   // From snapshot(): a restarted server must not fire the same trips again.
@@ -95,7 +106,7 @@ export class AlertWatch {
     if (spec.until !== this.until) { this.fired.clear(); this.until = spec.until; }
     for (const [k, at] of this.fired) if (nowS - at > KEEP_S) this.fired.delete(k);
     const hits: AlertHit[] = [];
-    if (nowS > spec.until) return hits;
+    if (nowS > spec.until || (spec.everyBus === false && this.fired.has(FIRST_DONE))) return hits;
     for (const { line, variants } of spec.lines) {
       const st = statics[line];
       if (!st) continue;
@@ -103,11 +114,22 @@ export class AlertWatch {
         const at = variants.find(x => x.id === v.variant);
         const variant = at && st.variants[at.id];
         const stops = variant?.stops;
+        // A finished run frees the vehicle for its next run: past the boarding stop, or off the watched variant.
+        if (v.variant && nowS - v.position_at <= MAX_FIX_AGE_S &&
+            (!at || (variant && stops && pastStop(st, stops, at.i, v)))) {
+          for (const x of variants) {
+            this.fired.delete(alertKey(line, v, x.i));
+            for (const old of legacyAlertKeys(line, v, x.i, x.id)) this.fired.delete(old);
+          }
+        }
         if (!at || !variant || !stops || (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
         const left = approaching(stops, at.i, v, nowS, st);
         if (left == null || left < 1 || left > spec.n) continue;
-        const key = `${line}|${v.trip_id ?? `${v.id}|${v.variant}`}|${at.i}`;
-        if (this.fired.has(key)) continue;
+        const key = alertKey(line, v, at.i), old = legacyAlertKeys(line, v, at.i).find(k => this.fired.has(k));
+        if (this.fired.has(key) || old != null) {
+          if (!this.fired.has(key)) this.fired.set(key, this.fired.get(old!)!);
+          continue;
+        }
         this.fired.set(key, nowS);
         const recovered = stops[at.i - left + 1];
         const vEta = recovered && recovered !== v.next_stop_id ? { ...v, next_stop_id: recovered } : v;
@@ -116,9 +138,17 @@ export class AlertWatch {
         hits.push({ line, vehicle: v.id, left, stop: stops[at.i], delay_s: v.delay_s, ...(eta_s != null && { eta_s }) });
       }
     }
+    if (spec.everyBus === false && hits.length) {
+      const best = hits.reduce((b, h) => (h.left < b.left ? h : b));
+      this.fired.set(FIRST_DONE, nowS);
+      return [best];
+    }
     return hits;
   }
 }
+
+// The notification title of a stop hit: "622 → ΑΓΟΡΑ".
+export const alertTitle = (line: string, stop: string) => `${line} → ${stop}`;
 
 // "Το 622 είναι 2 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 3′), σε ~5′." — the page's card and the Telegram message.
 export function hitText(h: AlertHit, stop: string): string {

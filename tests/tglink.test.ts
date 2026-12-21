@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeAlert, encodeAlert, MAX_PAYLOAD, tgStart } from "../src/lib/tglink";
+import { decodeAlert, encodeAlert, MAX_PAYLOAD, repText, tgStart } from "../src/lib/tglink";
 import type { TripIndex } from "../src/lib/trip";
 
 const ix: TripIndex = {
@@ -67,6 +67,15 @@ describe("encodeAlert / decodeAlert", () => {
     const p = encodeAlert(ix, 1, [pick("040", "1", 0), pick("622", "5432", 1)])!;
     const d = decodeAlert(ix, p);
     expect(d.ok && d.lines.map(l => l.line)).toEqual(["040", "622"]);
+  });
+});
+
+describe("repText", () => {
+  it("names the days and Athens hours in Greek", () => {
+    expect(repText({ days: 31, start: 630, len: 60 })).toBe("Τις καθημερινές 10:30–11:30");
+    expect(repText({ days: 127, start: 0, len: 30 })).toBe("Κάθε μέρα 00:00–00:30");
+    expect(repText({ days: 96, start: 1380, len: 60 })).toBe("Τα Σαββατοκύριακα 23:00–24:00");
+    expect(repText({ days: 1 | 4, start: 450, len: 90 })).toBe("Κάθε Δευ, Τετ 07:30–09:00");
   });
 });
 

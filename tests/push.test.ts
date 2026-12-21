@@ -41,7 +41,13 @@ describe("startPush", () => {
     const { reg, calls } = fakeReg();
     expect(await startPush(reg, "1xyz", "athens")).toEqual({ id: "abc", until: 99 });
     expect(calls).toEqual(["subscribe true true"]);
-    expect(reqs.at(-1)).toMatchObject({ url: `${PUSH_URL}/alerts`, method: "POST", body: { p: "1xyz", city: "athens", sub: subJson } });
+    expect(reqs.at(-1)).toMatchObject({ url: `${PUSH_URL}/alerts`, method: "POST", body: { p: "1xyz", city: "athens", everyBus: false, sub: subJson } });
+  });
+
+  it("sends everyBus true when chosen, and takes an open-ended recurring answer", async () => {
+    const reqs = fakeFetch({ status: 201, body: { id: "abc", until: null } });
+    expect(await startPush(fakeReg().reg, "2xyz", "athens", true)).toEqual({ id: "abc", until: null });
+    expect(reqs.at(-1)?.body).toMatchObject({ p: "2xyz", city: "athens", everyBus: true });
   });
 
   it("names the city of the alert: the bot watches each city's own data", async () => {
@@ -100,12 +106,21 @@ describe("stopPush when the server is away", () => {
     expect(JSON.parse(mem.get("pushStops")!)).toEqual([]);
   });
 
-  it("forgets a stop after its alert would have ended anyway", async () => {
+  it("forgets a one-off stop after its alert would have ended anyway", async () => {
     const mem = new Map([["pushStops", JSON.stringify([["old", Date.now() - 3 * 3600_000]])]]);
     vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: () => {} });
     const reqs = fakeFetch({ status: 201 });
     await retryStops();
     expect(reqs).toEqual([]);
+    expect(JSON.parse(mem.get("pushStops")!)).toEqual([]);
+  });
+
+  it("keeps a recurring alert's stop past two hours until the server confirms it", async () => {
+    const mem = new Map([["pushStops", JSON.stringify([["rec", Date.now() - 3 * 3600_000, true]])]]);
+    vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: () => {} });
+    const reqs = fakeFetch({ status: 201 });
+    await retryStops();
+    expect(reqs.map(r => `${r.method} ${r.url}`)).toEqual([`DELETE ${PUSH_URL}/alerts/rec`]);
     expect(JSON.parse(mem.get("pushStops")!)).toEqual([]);
   });
 });
@@ -116,6 +131,14 @@ describe("stopPush keeps the stop until the server confirms it", () => {
     vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
     return () => JSON.parse(mem.get("pushStops") ?? "[]").map((x: [string, number]) => x[0]);
   };
+
+  it("marks a recurring alert's stop to outlast the two-hour one-off window", async () => {
+    const ids = storage();
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
+    await stopPush("rec", true);
+    expect(JSON.parse(localStorage.getItem("pushStops")!)).toEqual([["rec", expect.any(Number), true]]);
+    expect(ids()).toEqual(["rec"]);
+  });
 
   it("writes it down before asking, so a page closed meanwhile still has it", async () => {
     const ids = storage();

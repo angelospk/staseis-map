@@ -1,10 +1,10 @@
 // @oasa_bus_bot: stop alerts in Telegram or as web push, no account. The page's 🔔 gives a link with the lines, variants
 // and boarding stops (src/lib/tglink.ts); the bot watches those lines' live data and writes when a bus
 // is within n stops (src/lib/alerts.ts, the page's rule). One-off: an alert ends after 2 hours.
-// Recurring (Telegram only, a "2" link): on the chosen weekdays and times (Athens) it watches for the length of
+// Recurring (a "2" link, Telegram or web push): on the chosen weekdays and times (Athens) it watches for the length of
 // the window and sleeps otherwise; it never expires. A new OASA data version carries it over when its stops
 // are still there (same line, variant and stop name), else ends it.
-// Web push: the page sends the same link with its push subscription (POST /alerts, see web()).
+// Web push: the page sends the same link with its push subscription and everyBus (POST /alerts, see web()).
 // APNs (web#82): the iPhone app sends the same link with its device token ({apns}); a hit goes out as an alert
 // push, and with a Live Activity token (apns.la) every poll of the line updates the lock screen card (bot/apns.ts).
 // An iPhone alert is for the first bus unless the app sends everyBus: true. Its first hit sends one push; without
@@ -24,7 +24,7 @@
 // and nothing goes out when the save fails. The update offset is saved only with what the updates
 // changed: a crash in between gets the updates again from Telegram.
 
-import { AlertWatch, approaching, hitText, MAX_FIX_AGE_S, pastStop, type AlertSpec } from "../src/lib/alerts";
+import { alertKey, AlertWatch, alertTitle, approaching, hitText, legacyAlertKeys, MAX_FIX_AGE_S, pastStop, type AlertSpec } from "../src/lib/alerts";
 import { upcomingStops } from "../src/lib/eta";
 import type { ApnsEnv, ApnsPush, ApnsSend } from "./apns";
 import { cardState, changedText, endState, hitAlert, passedState, pushTitle, ruleHitAlert, type CardBus, type CardState, type Lang, type RuleHit } from "./apnsCard";
@@ -62,7 +62,7 @@ export interface SavedAlert {
   id: string; chat?: number; push?: PushSub; apns?: ApnsTarget; ver: string; spec: AlertSpec; label: string;
   rep?: Rep;   // recurring: spec.until is the end of the current window (or of the last one)
   watch: ReturnType<AlertWatch["snapshot"]>;
-  everyBus?: boolean;   // iPhone: true fires for every bus; else the first bus ends the alert (hit)
+  everyBus?: boolean;   // push and iPhone: true fires for every bus; else the first bus ends the alert (hit)
   hit?: TrackedBus;      // iPhone, first bus: the bus that fired, followed until it passes (times Unix s)
   doneUntil?: number;   // recurring: done for the window that ends then (its spec.until)
   rule?: ApnsRule;      // iPhone v3: the app's own rule (minutes or stops, leave, delay, window); none: the link's n stops
@@ -605,7 +605,7 @@ export class Bot {
   }
 
   // The page's push API, behind bot/main.ts (which adds CORS, size and rate limits):
-  //   POST /alerts {p: link payload, sub: PushSubscription} → 201 {id, until}; DELETE /alerts/{id} → 204.
+  //   POST /alerts {p: link payload, sub: PushSubscription, everyBus?} → 201 {id, until}; DELETE /alerts/{id} → 204.
   //   POST /alerts {rail: rail spec, sub: PushSubscription} → the same, for a rail alert.
   //   POST /alerts {p, apns: {token, env, la?, lang?}} → the same, for the iPhone app (recurring links too).
   // The id is random and is the only way to stop an alert from outside.
@@ -629,11 +629,13 @@ export class Bot {
       if (b?.tg === true && b.rail !== undefined && b.sub === undefined) return await this.railLink(b.rail);
       const sub = pushSub(b?.sub);
       if (!sub) return { status: 400, body: { error: "bad" } };
+      if (b?.everyBus !== undefined && typeof b.everyBus !== "boolean") return { status: 400, body: { error: "bad" } };
       if (b?.rail !== undefined) return this.startRail(b.rail, sub);
       if (typeof b?.p !== "string") return { status: 400, body: { error: "bad" } };
-      const m = await this.create(b.p, sub.endpoint, { push: sub });
+      const m = await this.create(b.p, sub.endpoint, { push: sub }, { everyBus: b.everyBus === true });
       if (!m.ok) return { status: { data: 503, updating: 503, bad: 400, old: 409, soon: 429, busy: 503, full: 409 }[m.why], body: { error: m.why } };
-      return { status: 201, body: { id: m.a.id, until: m.a.spec.until } };
+      // A recurring alert does not end: its spec.until is only the current window's end (or the last one's).
+      return { status: 201, body: { id: m.a.id, until: m.a.rep ? null : m.a.spec.until } };
     }
     const id = req.method === "DELETE" && /^\/alerts\/([^/]{1,64})$/.exec(req.path)?.[1];
     if (id) {
@@ -644,11 +646,12 @@ export class Bot {
         if (rail) this.state.rails = rails!.filter(a => a.id !== id);
         // Not saved: a restart would bring it back, so it stays, and the page tries again.
         if (!this.save()) { this.state.alerts = buses; this.state.rails = rails; return { status: 503, body: { error: "save" } }; }
-        this.watches.delete(id);
-        this.queue = this.queue.filter(q => q.body.alert !== id);   // its pushes not sent yet
-        this.retries = this.retries.filter(r => r.m.body.alert !== id);
         if (gone) this.endOwnCard(gone);
       }
+      // A first-bus alert leaves the list when its hit is queued: a stop still takes that push back.
+      this.watches.delete(id);
+      this.queue = this.queue.filter(q => q.body.alert !== id);   // its pushes not sent yet
+      this.retries = this.retries.filter(r => r.m.body.alert !== id);
       return { status: 204 };
     }
     return { status: 404, body: { error: "not found" } };
@@ -752,7 +755,6 @@ export class Bot {
     if (!d.ok) return { ok: false, why: d.why };
     const w = opts?.rule?.window;
     if (w) d = { ...d, rep: { days: w.days, start: w.startMin, len: w.endMin - w.startMin } };
-    if (d.rep && "push" in to) return { ok: false, why: "bad" };   // recurring is for Telegram only
     const ix = this.ix;
     if (this.staticVer !== ix.v) return { ok: false, why: "updating" };
     const now = this.d.now();
@@ -778,7 +780,7 @@ export class Bot {
     };
     const id = "chat" in to ? Math.random().toString(36).slice(2, 10) : crypto.randomUUID().replaceAll("-", "");
     const a: SavedAlert = { id, ...to, ver: ix.v, spec, label: spec.lines[0].variants[0].name!, ...(d.rep && { rep: d.rep }), watch: new AlertWatch().snapshot(),
-      ...("apns" in to && { everyBus: opts?.everyBus === true }), ...(opts?.rule && { rule: opts.rule }) };
+      ...(("push" in to || "apns" in to) && { everyBus: opts?.everyBus === true }), ...(opts?.rule && { rule: opts.rule }) };
     this.state.alerts.push(a);
     this.watches.set(a.id, new AlertWatch());
     // Telegram saves it with the update offset (handle()); a push alert is answered now, so saved now.
@@ -883,7 +885,7 @@ export class Bot {
     let seen = false;   // a tracked bus seen coming: saved, so a restart does not count it lost
     for (const a of this.state.alerts) {   // read now: alerts stopped during the request are gone
       if (!a.spec.lines.some(l => l.line === line) || !this.live(a, this.d.now())) continue;
-      const first = !!a.apns && !a.everyBus;
+      const first = (!!a.push || !!a.apns) && !a.everyBus;
       if (first && a.hit) {   // its bus fired already: no more pushes, only that bus on the card
         const was = a.hit.seenAt;
         if (a.hit.line === line && this.follow(a, live, stat, nowS)) { done.push({ a, passed: true }); continue; }
@@ -911,7 +913,7 @@ export class Bot {
         const dropped = new Set(arrivals.filter(x => x !== h).map(x => x.key));
         if (r && dropped.size) a.watch = { ...a.watch, fired: a.watch.fired.filter(([k]) => !dropped.has(k)) };   // those buses may alert later
         hits = hits.filter(x => x.late || x === h);
-        if (a.apns!.la) a.hit = { vehicle: h.vehicle, line: h.line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
+        if (a.apns?.la) a.hit = { vehicle: h.vehicle, line: h.line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
         else done.push({ a, passed: false });
       }
       for (const h of hits) {
@@ -923,7 +925,7 @@ export class Bot {
     const ends = this.close(done);
     if ((out.length || done.length || seen) && this.save()) for (const m of out) {
       if (m.a.apns) this.apnsHit(m.a, m.h, m.name, live, stat);
-      else this.tell(m.a, m.text, m.url);
+      else this.tell(m.a, m.text, m.url, alertTitle(m.h.line, m.name));
     }
     ends();
     for (const a of cards) this.updateCard(a, nowS);
@@ -941,7 +943,11 @@ export class Bot {
       // passed by both next_stop_id and position ends the run, so its next one alerts again.
       if (!(nowS - v.position_at <= MAX_FIX_AGE_S) || !v.variant) continue;
       const at = l.variants.find(x => x.id === v.variant);
-      const drop = () => { for (const x of l.variants) { const k = `${line}|${v.trip_id ?? `${v.id}|${x.id}`}|${x.i}`; fired.delete(k); fired.delete(`late|${k}`); } };
+      const drop = () => { for (const x of l.variants) {
+        for (const k of [alertKey(line, v, x.i), ...legacyAlertKeys(line, v, x.i, x.id)]) {
+          fired.delete(k); fired.delete(`late|${k}`);
+        }
+      } };
       if (!at) { drop(); continue; }
       const variant = stat.variants[at.id], stops = variant?.stops;
       if (!variant || !stops || (at.name != null && stat.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
@@ -951,7 +957,10 @@ export class Bot {
       const recovered = stops[at.i - left + 1];
       const vEta = recovered && recovered !== v.next_stop_id ? { ...v, next_stop_id: recovered } : v;
       const eta_s = etaTo(variant, stat, vEta, at.i, nowS, this.citybus);
-      const key = `${line}|${v.trip_id ?? `${v.id}|${v.variant}`}|${at.i}`;
+      const key = alertKey(line, v, at.i), olds = legacyAlertKeys(line, v, at.i);
+      const old = olds.find(k => fired.has(k)), oldLate = olds.map(k => `late|${k}`).find(k => fired.has(k));
+      if (old != null && !fired.has(key)) fired.set(key, fired.get(old)!);
+      if (oldLate != null && !fired.has(`late|${key}`)) fired.set(`late|${key}`, fired.get(oldLate)!);
       const h = { line, vehicle: v.id, left, stop: stops[at.i], delay_s: v.delay_s, eta_s };
       // Within the hour only: a bus waiting at its start grows a delay long before it matters.
       if (r.lateMin != null && eta_s != null && eta_s <= 3600 && (v.delay_s ?? 0) >= r.lateMin * 60 && !fired.has(`late|${key}`)) {
@@ -1120,9 +1129,9 @@ export class Bot {
       }
   }
 
-  // To the alert's chat (with its stop buttons) or push subscription.
-  private tell(a: SavedAlert, text: string, url?: string) {
-    if (a.push) this.queue.push({ method: "push", body: { alert: a.id, sub: a.push, data: JSON.stringify({ title: "Λεωφορείο", body: text, tag: a.id }) } });
+  // To the alert's chat (with its stop buttons) or push subscription. The push title names the line and stop.
+  private tell(a: SavedAlert, text: string, url?: string, title = alertTitle(a.spec.lines[0].line, a.label)) {
+    if (a.push) this.queue.push({ method: "push", body: { alert: a.id, sub: a.push, data: JSON.stringify({ title, body: text, tag: a.id }) } });
     else if (a.chat != null) this.send(a.chat, text, a.id, url);
   }
 

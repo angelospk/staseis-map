@@ -215,7 +215,7 @@ describe("Bot APNs alerts: POST /alerts", () => {
     expect(t.saved()?.alerts[0].apns).toEqual({ token: "a1".repeat(128), env: "sandbox", la: "b2".repeat(256), lang: "el" });
   });
 
-  it("takes recurring links, which web push refuses", async () => {
+  it("takes recurring links", async () => {
     const t = setup();
     const r = await t.post({ p: repPayload, apns: apns() });
     expect(r.status).toBe(201);
@@ -831,6 +831,30 @@ describe("Bot APNs alerts: the app's rule", () => {
     u.live.vehicles = [bus("s4", 3.5, u.now() + 35_000)];
     await u.poll();
     expect(u.alerts()).toHaveLength(1);
+  });
+
+  it("keeps a rule's fired run from an older snapshot key when live data now has a trip_id", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns(), rule: { mode: "stops", n: 3 } });
+    const st = t.saved()!;
+    st.alerts[0].watch = { until: st.alerts[0].spec.until, fired: [["622|v1|A|4", T0 / 1000]] };
+    const again = setup({ saved: st });
+    again.live.vehicles = [bus("s2", 1.5, again.now() + 35_000)];
+    await again.poll();
+    expect(again.alerts()).toEqual([]);
+    expect(again.saved()?.alerts[0].watch.fired.some(([k]) => k === "622|v1|4")).toBe(true);
+  });
+
+  it("clears old snapshot keys of another variant when a rule's run ends", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns(), rule: { mode: "stops", n: 3 } });
+    const st = t.saved()!;
+    st.alerts[0].spec.lines[0].variants.push({ id: "B", i: 4, name: "ΣΤΑΣΗ 4" });
+    st.alerts[0].watch = { until: st.alerts[0].spec.until, fired: [["622|v1|B|4", T0 / 1000]] };
+    const again = setup({ saved: st });
+    again.live.vehicles = [bus("s5", 4.5, again.now() + 35_000)];
+    await again.poll();
+    expect(again.saved()?.alerts[0].watch.fired.some(([k]) => k === "622|v1|B|4")).toBe(false);
   });
 
   it("starts a rule's run again after the bus passed, but not on a noisy next stop", async () => {

@@ -41,6 +41,15 @@ export interface Rep { days: number; start: number; len: number }
 const validRep = (r: Rep) => Number.isInteger(r.days) && r.days >= 1 && r.days <= 127 && Number.isInteger(r.start) && r.start >= 0 && r.start % 5 === 0 &&
   Number.isInteger(r.len) && r.len >= 15 && r.len <= 240 && r.len % 15 === 0 && r.start + r.len <= 1440;
 
+const REP_WEEKDAYS = ["Δευ", "Τρί", "Τετ", "Πέμ", "Παρ", "Σάβ", "Κυρ"];
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+// «Τις καθημερινές 10:30–11:30» (bot/bot.ts says the same in /list).
+export function repText(r: Rep): string {
+  const days = r.days === 31 ? "Τις καθημερινές" : r.days === 127 ? "Κάθε μέρα" : r.days === 96 ? "Τα Σαββατοκύριακα" :
+    "Κάθε " + REP_WEEKDAYS.filter((_, k) => r.days & (1 << k)).join(", ");
+  return `${days} ${hhmm(r.start)}–${hhmm(r.start + r.len)}`;
+}
+
 // max: the room the payload has (a city prefix takes some of the 64).
 export function encodeAlert(ix: TripIndex, n: number, lines: AlertLines[], rep?: Rep, max = MAX_PAYLOAD): string | null {
   const v = ver(ix.v);
