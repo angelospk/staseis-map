@@ -200,6 +200,40 @@ test("evening reminder stays when another start point returns other trips", asyn
   expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
 });
 
+test("evening reminder stays visible and cancellable when the new origin is walk-only", async ({ page, context, net }) => {
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  net.answer(/\/v2\/plan\?/, eveningPlan(now, [{ start: 480, run: "first", line: "oasa:040", change: false }]));
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)1(?:\?|$)/, eveningBoard(now + 600));
+  await page.goto("/athens/");
+  const card = page.getByRole("region", { name: "Τελευταία για σπίτι" });
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: /Τελευταία για σπίτι/ }).click();
+  await card.getByRole("button", { name: "Ειδοποίηση αναχώρησης για το τελευταίο" }).click();
+  await expect(card.getByRole("button", { name: "Ακύρωση ειδοποίησης" })).toBeVisible();
+
+  // The rider moves to another cell: there the plan has no catchable rides, only a walk option.
+  await context.setGeolocation({ latitude: 37.96, longitude: 23.76 });
+  net.answer(/\/v2\/plan\?/, { ...eveningPlan(now, []), walk_only: { distance_m: 900, duration_s: 600 } });
+  const movedReq = page.waitForRequest(r => {
+    const u = new URL(r.url());
+    return u.pathname === "/v2/plan" && u.searchParams.get("from") === "37.96125,23.76125";
+  });
+  await page.clock.fastForward(31_000);
+  await movedReq;
+  await expect(card).toBeVisible();
+  // The origin change collapses the card and the walk-only branch shows only its Google Maps link.
+  await expect(card.getByRole("link", { name: /Περπάτημα/ })).toBeVisible();
+  await expect(card.getByRole("button", { name: /Τελευταία για σπίτι/ })).toHaveCount(0);
+  // The saved reminder from the old origin stays visible and cancellable from the collapsed card.
+  await expect(card).toContainText("Ειδοποίηση για άλλη διαδρομή");
+  await expect(card).toContainText(/φύγε στις \d\d:\d\d/);
+  await expect(card.getByRole("button", { name: "Ακύρωση ειδοποίησης για άλλη διαδρομή" })).toHaveCount(1);
+  await card.getByRole("button", { name: "Ακύρωση ειδοποίησης για άλλη διαδρομή" }).click();
+  expect(await page.evaluate(() => localStorage.getItem("eveningReminder.v1.athens"))).toBeNull();
+  await expect(card).not.toContainText("Ειδοποίηση για άλλη διαδρομή");
+  expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
+});
+
 test("evening reminder is cancelled when its own run is dropped", async ({ page, net }) => {
   const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
   // The last trip of the night is the one that carries the reminder link.

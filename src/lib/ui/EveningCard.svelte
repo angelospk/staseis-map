@@ -422,22 +422,22 @@
         </div>
       {/each}
 
-      {#if otherReminder}
-        <p class="eve-other">
-          <span><Bell /> Ειδοποίηση για άλλη διαδρομή · φύγε στις <b class="tnum">{clockHM(otherReminder.at)}</b></span>
-          <button type="button" class="eve-icon cancel" aria-label={CANCEL_OTHER_LABEL} title={CANCEL_OTHER_LABEL}
-            onclick={cancelOtherReminder}>
-            <Icon name="close" size={14} />
-          </button>
-        </p>
-      {/if}
-
       {#if failed && (catchable.length || walk != null)}
         <p class="eve-status">{UNAVAILABLE}</p>
       {/if}
       {#if alertFailed}
         <p class="eve-status err" role="status">{ALERT_FAILED}</p>
       {/if}
+    {/if}
+
+    {#if otherReminder}
+      <p class="eve-other">
+        <span><Bell /> Ειδοποίηση για άλλη διαδρομή · φύγε στις <b class="tnum">{clockHM(otherReminder.at)}</b></span>
+        <button type="button" class="eve-icon cancel" aria-label={CANCEL_OTHER_LABEL} title={CANCEL_OTHER_LABEL}
+          onclick={cancelOtherReminder}>
+          <Icon name="close" size={14} />
+        </button>
+      </p>
     {/if}
   </section>
 {/if}
