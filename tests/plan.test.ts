@@ -114,6 +114,16 @@ describe("planFC", () => {
     ]);
     expect(fc.features[0].geometry).toEqual({ type: "LineString", coordinates: [[23.73552, 37.97527], [23.729, 37.9681], [23.7471, 37.8926]] });
   });
+  it("marks the active step (and its leg) when following, without changing the geometry", () => {
+    const it = twoRides.itineraries[0], steps = planSteps(it, twoRides);
+    const fc = planFC(it, twoRides, { steps, active: 3 });
+    expect(fc.features.map(f => [f.properties!.kind, f.properties!.active])).toEqual([
+      ["ride", false], ["walk", false], ["ride", true], ["walk", false],
+    ]);
+    expect(fc.features[2].properties!.step).toBe(3);
+    // Without active every feature stays plain (existing callers).
+    expect(planFC(it, twoRides).features.every(f => f.properties!.active === undefined)).toBe(true);
+  });
 });
 
 describe("planStops", () => {

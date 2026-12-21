@@ -248,10 +248,6 @@
         {/each}
       </div>
       {/if}
-      <button type="button" class="citybar" onclick={() => { close(false); app.openCityPicker(); }}>
-        <Icon name="pin" size={15} /> Πόλη: <b>{app.cityInfo.name}</b><span>· Αλλαγή πόλης</span>
-      </button>
-
       <div class="results" aria-live="polite">
         {#if failed}
           <p class="muted">Δεν φόρτωσε η λίστα. <button type="button" class="link" onclick={load}>Δοκίμασε ξανά</button></p>
@@ -362,11 +358,6 @@
   .seg button { flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .citybar { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; min-height: 34px; margin-top: 8px;
-    padding: 0 10px; border: 1px solid var(--border); border-radius: 17px; background: none; color: var(--muted); font: inherit;
-    font-size: 12.5px; cursor: pointer; }
-  .citybar b { color: var(--fg); font-weight: 700; }
-  .citybar:hover { background: var(--control); }
   .citysug { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
   .cityhit { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 58px; padding: 8px 12px;
     border: 1.5px solid var(--accent); border-radius: 14px; background: var(--accent-soft); color: var(--fg); font: inherit;

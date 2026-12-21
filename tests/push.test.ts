@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PUSH_URL, retryStops, startPush, startRailPush, stopPush } from "../src/lib/push";
+import { PUSH_URL, retryStops, startPush, startRailPush, stopPush, tripTelegram, TG_BOT } from "../src/lib/push";
 
 const KEY = "BOc7e28ESavPwoaIB0AHwtBHAZHIe3hNm1yWUm-FagBKGhmKSBnrkSZ0Hs1OWr7iqGWO0a8nkSsUhh7WJ1SgdQ8";
 const bytes = (b64url: string) => Uint8Array.from(atob(b64url.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
@@ -80,6 +80,31 @@ describe("startRailPush", () => {
     const rail = { stop: "stasy:x", name: "X", line: "stasy:M1", label: "Μ1", toward: "Κηφισιά", heads: ["ΚΗΦΙΣΙΑ"], min: 3 };
     expect(await startRailPush(fakeReg().reg, rail)).toEqual({ id: "r1", until: 99 });
     expect(reqs.at(-1)).toMatchObject({ url: `${PUSH_URL}/alerts`, method: "POST", body: { rail, sub: subJson } });
+  });
+});
+
+describe("tripTelegram", () => {
+  const trip = { from: "Σύνταγμα", to: "Κηφισιά", depart: "21:27", arrive: "22:17", mins: 50, transfers: 0,
+    rides: [{ line: "stasy:M3", from: "Σύνταγμα", to: "Κηφισιά", headsign: "Δ. ΠΛΑΚΕΝΤΙΑΣ" }], url: "https://staseis.gr/athens/" };
+
+  it("posts the trip spec without a subscription and returns the t payload", async () => {
+    const reqs = fakeFetch({ status: 201, body: { p: "t" + "a".repeat(20) } });
+    expect(await tripTelegram(trip)).toBe("t" + "a".repeat(20));
+    expect(reqs.at(-1)).toMatchObject({ url: `${PUSH_URL}/alerts`, method: "POST", body: { trip, tg: true } });
+    expect(reqs.at(-1)?.body).not.toHaveProperty("sub");
+  });
+
+  it("gives null on a refusal, a bad payload or no network, so the page falls back to the share link", async () => {
+    fakeFetch({ status: 503, body: { error: "busy" } });
+    expect(await tripTelegram(trip)).toBeNull();
+    fakeFetch({ status: 201, body: { p: "r" + "a".repeat(20) } });
+    expect(await tripTelegram(trip)).toBeNull();
+    vi.stubGlobal("fetch", async () => { throw new TypeError("offline"); });
+    expect(await tripTelegram(trip)).toBeNull();
+  });
+
+  it("names the bot for the start link", () => {
+    expect(TG_BOT).toBe("oasa_bus_bot");
   });
 });
 

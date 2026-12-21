@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { nearbyGroups, nearbyPlatforms, focusLines, onOpen, elsewhere, distText, loadAccents, titleCase, walkMin, foldRows, rowNote } from "../src/lib/nearby";
+import { nearbyGroups, nearbyPlatforms, focusLines, onOpen, elsewhere, distText, loadAccents, titleCase, walkMin, foldRows, rowNote, mergeMetroStations, nearbyRail, orderNearby } from "../src/lib/nearby";
+import type { MetroData } from "../src/lib/metro";
 import type { TripIndex } from "../src/lib/trip";
 
 // 0 and 1: one stop on both sides of a street (~44 m apart), 2: the same name 1.1 km away,
@@ -68,6 +69,64 @@ it("keeps the geographic group budget but orders and labels each boarding point 
     { id: "103", name: "Πλατεία", m: 14, lines: ["10", "040"] },
     { id: "101", name: "ΑΓΙΟΣ ΝΙΚΟΛΑΟΣ", m: 44, lines: ["040"] },
   ]);
+});
+
+describe("nearby rail stations", () => {
+  const metro = {
+    source: "t", lines: [],
+    stations: [
+      { name: "ΣΥΝΤΑΓΜΑ", lat: 37.975, lon: 23.735, lines: ["M2", "M3"] },
+      { name: "Σύνταγμα (Κέντρο)", lat: 37.9751, lon: 23.7352, lines: ["M2", "M3"] },
+      { name: "ΑΜΠΕΛΟΚΗΠΟΙ", lat: 37.988, lon: 23.747, lines: ["M3"] },
+      { name: "ΚΗΦΙΣΙΑ", lat: 38.074, lon: 23.81, lines: ["M1"] },
+      { name: "ΔΙΠΛΟ", lat: 37.988, lon: 23.747, lines: ["M3"] },
+      { name: "ΠΛΑΤΕΙΑ ΚΑΤΩ", lat: 37.986, lon: 23.7475, lines: ["T6"] },
+    ],
+  } as unknown as MetroData;
+  const suburban = {
+    corridors: {},
+    stations: [
+      { id: "s1", name: "ΑΘΗΝΑ", en: "", lat: 37.9849, lon: 23.7475, corridors: ["P1"] },
+      { id: "s2", name: "ΤΕΛΟΣ", en: "", lat: 37.9836, lon: 23.7475, corridors: ["P1", "P2"] },
+    ],
+  };
+  const at: [number, number] = [37.98832, 23.74753];
+
+  it("merges interchange entries of one station by name or same lines, sorted lines", () => {
+    const merged = mergeMetroStations(metro);
+    expect(merged.filter(s => s.name === "ΣΥΝΤΑΓΜΑ" || s.name === "Σύνταγμα (Κέντρο)")).toHaveLength(1);
+    expect(merged.find(s => s.name === "ΣΥΝΤΑΓΜΑ")?.lines).toEqual(["M2", "M3"]);
+  });
+
+  it("lists metro, tram and suburban stations within the station radius, deduped, with the right card id", () => {
+    const rail = nearbyRail(at, metro, suburban, 900);
+    expect(rail.map(r => [r.kind, r.name])).toEqual([
+      ["metro", "ΑΜΠΕΛΟΚΗΠΟΙ"],
+      ["tram", "ΠΛΑΤΕΙΑ ΚΑΤΩ"],
+      ["suburban", "ΑΘΗΝΑ"],
+      ["suburban", "ΤΕΛΟΣ"],
+    ]);
+    expect(rail[0].card).toMatchObject({ kind: "stop", id: expect.stringMatching(/^stasy:.*-metro$/) });
+    expect(rail[1].card.id).toMatch(/-tram$/);
+    expect(rail[2].card.id).toBe("proastiakos:s1");
+    expect(nearbyRail([38.2, 23.9], metro, suburban, 900)).toEqual([]);
+  });
+
+  it("orders near places like the app: nearest bus first, then the nearest rail station, then the rest; keeps the nearest of each rail kind when full", () => {
+    const buses = [
+      { id: "100", name: "Στάση Α", m: 10, lines: ["040"] },
+      { id: "101", name: "Στάση Β", m: 90, lines: ["10"] },
+    ];
+    const rail = nearbyRail(at, metro, suburban, 900);
+    const out = orderNearby(buses, rail, { max: 3, keepM: 1000 });
+    expect(out.map(x => `${x.kind}:${x.name}`)).toEqual(["bus:Στάση Α", "metro:ΑΜΠΕΛΟΚΗΠΟΙ", "tram:ΠΛΑΤΕΙΑ ΚΑΤΩ"]);
+    // With room for all three rail kinds, the nearest suburban stays and the second bus gives way.
+    const more = orderNearby(buses, rail, { max: 4, keepM: 1000 });
+    expect(more.map(x => `${x.kind}:${x.name}`)).toEqual(["bus:Στάση Α", "metro:ΑΜΠΕΛΟΚΗΠΟΙ", "tram:ΠΛΑΤΕΙΑ ΚΑΤΩ", "suburban:ΑΘΗΝΑ"]);
+    // Without the rail-kind keeps, the rest follow by distance.
+    const plain = orderNearby(buses, rail, { max: 4, keepM: 0 });
+    expect(plain.map(x => `${x.kind}:${x.name}`)).toEqual(["bus:Στάση Α", "metro:ΑΜΠΕΛΟΚΗΠΟΙ", "bus:Στάση Β", "tram:ΠΛΑΤΕΙΑ ΚΑΤΩ"]);
+  });
 });
 
 describe("focusLines", () => {

@@ -6,6 +6,8 @@ import type { CityId } from "./cities";
 import type { RailSpec } from "./railAlerts";
 
 export const PUSH_URL = (import.meta.env.VITE_PUSH_URL || "https://push.staseis.gr").replace(/\/+$/, "");
+// The bot's Telegram name (start links: t.me/<bot>?start=<payload>).
+export const TG_BOT = "oasa_bus_bot";
 
 // iPhones have PushManager only in a web app opened from the Home Screen.
 export const canPush = () =>
@@ -61,6 +63,47 @@ export async function railTelegram(rail: Omit<RailSpec, "until">): Promise<strin
   } catch {
     return null;
   }
+}
+
+// A planned trip to share in Telegram: the bot checks the names against the line data, keeps the trip for 15
+// minutes and gives a start payload ("t" + a random code).
+export interface TripShareSpec {
+  from: string;
+  to: string;
+  depart: string;
+  arrive: string;
+  mins: number;
+  transfers: number;
+  rides: { line: string; from: string; to: string; headsign: string }[];
+  url?: string;
+}
+
+// A trip in Telegram: the bot validates and keeps the trip for 15 minutes, then gives a start payload (t…) for
+// its link (t.me/<bot>?start=<payload>); null when the server refused, did not answer or sent another payload.
+export async function tripTelegram(trip: TripShareSpec): Promise<string | null> {
+  try {
+    const r = await fetch(`${PUSH_URL}/alerts`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ trip, tg: true }), signal: AbortSignal.timeout(15_000),
+    });
+    const p = r.status === 201 ? ((await r.json()) as { p?: unknown }).p : null;
+    return typeof p === "string" && /^t[0-9a-f]{20}$/.test(p) ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+// Opens Telegram: the bot's start link when the trip reached it, else Telegram's share link (also before the
+// bot has the trip protocol). `pre` is a window opened synchronously in the click, so popup blockers allow it.
+export async function shareTripTelegram(trip: TripShareSpec, text: string, href: string, pre?: Window | null): Promise<boolean> {
+  const p = await tripTelegram(trip);
+  const url = p
+    ? `https://t.me/${TG_BOT}?start=${p}`
+    : `https://t.me/share/url?url=${encodeURIComponent(href)}&text=${encodeURIComponent(text)}`;
+  if (pre) {
+    try { pre.opener = null; pre.location.href = url; return !!p; } catch { /* closed: open another */ }
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+  return !!p;
 }
 
 // keepalive: the request goes out even when the page is closing. Each stop is written down first and

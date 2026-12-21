@@ -17,6 +17,7 @@
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
   import { needsAddressPin } from "../geo";
+  import { shareTripTelegram, type TripShareSpec } from "../push";
   import type { AppState } from "../state.svelte";
   import AlertForm from "./AlertForm.svelte";
   import Bell from "./Bell.svelte";
@@ -47,11 +48,12 @@
   const narrow = new MediaQuery("(max-width: 719px)");
   // An inline stop dropdown in the steps (key = step index + which stop), not the map card.
   let openInline = $state<string | null>(null);
-  // Follow the trip step by step («Ακολούθησέ τη», Next).
-  let follow = $state(false);
-  let followK = $state(0);
-  // The Telegram switch beside the start reminder.
-  let tgOn = $state(false);
+  // Telegram sharing: sending, opened, and whether Telegram's plain share link was used (the bot was not ready).
+  let tgBusy = $state(false);
+  let tgSent = $state(false);
+  let tgFallback = $state(false);
+  // Notification permission when the reminder was armed (null: no Notification API).
+  let notifyPerm = $state<NotificationPermission | null>(typeof Notification !== "undefined" ? Notification.permission : null);
   // Geocoder answers for the open field's text, and the request in flight (one per field).
   let geo = $state.raw<{ text: string; places: Place[] } | null>(null);
   let geoBusy = $state(false);
@@ -365,22 +367,30 @@
     alertOpen = false;
     planAlert = null;
     openInline = null;
-    follow = false;
-    followK = 0;
-    tgOn = false;
+    tgBusy = false;
+    tgSent = false;
+    tgFallback = false;
   }
   function backToList() {
     detail = null;
     alertOpen = false;
     planAlert = null;
     openInline = null;
-    follow = false;
   }
   // New timed trips with none of them on the map: the first one shows there, as a preview.
   $effect(() => {
     if (planState !== "ok" || !plan) return;
     const key = plan.key, first = planRows[0]?.at;
     untrack(() => { if (first && planSel?.key !== key && !app.tripPlan) showPlanOnMap(first); });
+  });
+  // «Όλα τα βήματα» from the follow overlay: open this trip's steps once its plan is loaded.
+  $effect(() => {
+    const want = app.tripPlannerDetail;
+    if (!want || planState !== "ok" || !planRows.some(row => row.at === want)) return;
+    untrack(() => {
+      app.tripPlannerDetail = null;
+      openDetail(want);
+    });
   });
 
   // «Αργότερα»: the next page of trips, after the last one shown.
@@ -412,24 +422,41 @@
   const remindKey = $derived(detail && detailIt ? `${detail}:${detailIt.depart_at}` : "");
   const remindOn = $derived(!!app.tripRemind && app.tripRemind.key === remindKey);
   const reminded = $derived(!!app.tripReminded && app.tripReminded.key === remindKey);
+  const remindCopy = $derived.by(() => {
+    if (!detailSum) return "";
+    if (!remindOn) return "Υπενθύμιση όταν έρθει η ώρα.";
+    const at = `Θα σου πω στις ${detailSum.depart}${detailSum.leaveIn > 0 ? ` (σε ${detailSum.leaveIn}′)` : ""}.`;
+    if (typeof Notification === "undefined") return `${at} Μόνο μέσα στη σελίδα: ο browser δεν στέλνει ειδοποιήσεις.`;
+    if (notifyPerm === "granted") return `${at} Με ειδοποίηση και μέσα στη σελίδα.`;
+    if (notifyPerm === "denied") return `${at} Μόνο μέσα στη σελίδα: οι ειδοποιήσεις είναι κλειστές στον browser.`;
+    return `${at} Μόνο μέσα στη σελίδα: δεν δόθηκε άδεια ειδοποιήσεων.`;
+  });
   function toggleRemind(on: boolean) {
     if (!detailIt || !detailSum) return;
     if (!on) { if (remindOn) app.setTripRemind(null); return; }
+    // The permission prompt must open right in the click, before any await.
+    if (typeof Notification === "undefined") notifyPerm = null;
+    else {
+      notifyPerm = Notification.permission;
+      if (Notification.permission === "default") {
+        try {
+          const asked = Notification.requestPermission(p => { notifyPerm = p; });
+          if (asked && typeof asked.then === "function") void asked.then(p => { notifyPerm = p; });
+        } catch { /* no prompt in this browser */ }
+      }
+    }
     app.setTripRemind({ key: remindKey, at: detailIt.depart_at, text: `${from?.label ?? ""} → ${to?.label ?? ""} · ξεκίνα στις ${detailSum.depart}` });
   }
-  function followTitle(k: number): string {
-    if (k >= steps.length) return `Έφτασες: ${to?.label ?? "προορισμός"}`;
-    const st = steps[k];
-    if (st.kind === "walk") return `Περπάτημα ${st.min}′${st.toName ? ` ως ${st.toName}` : ""}`;
-    if (st.kind === "station") return stationTitle(st);
-    return `Ανέβα στη ${st.ride.label} προς ${st.ride.headsign || st.ride.to}`;
-  }
-  function followDetail(k: number): string {
-    if (k >= steps.length) return "Τέλος διαδρομής.";
-    const st = steps[k];
-    if (st.kind === "walk") return `${Math.round(st.m / 10) * 10} μ.${st.first && from ? ` από ${from.label}` : ""}`;
-    if (st.kind === "station") return `${st.min}′ · ${st.entry ? "προς αποβάθρα" : st.exit ? "προς έξοδο" : "αλλαγή γραμμής"}`;
-    return `${st.ride.from} → ${st.ride.to} · ${st.hops ? `${st.hops} στάσεις · ` : ""}${st.min}′${st.change ? ` · αναμονή ${st.wait}′` : ""}`;
+  // The trip as the bot checks it (push.ts) and the message Telegram shows when the bot has no link yet.
+  const detailShare = $derived(from && to && detailSum ? planShareText(from.label, to.label, detailSum) : "");
+  function tripSpec(): TripShareSpec | null {
+    if (!from || !to || !detailSum) return null;
+    return {
+      from: from.label, to: to.label, depart: detailSum.depart, arrive: detailSum.arrive, mins: detailSum.mins,
+      transfers: detailSum.transfers,
+      rides: detailSum.rides.map(r => ({ line: r.line, from: r.from, to: r.to, headsign: r.headsign })),
+      url: location.href,
+    };
   }
   function changeKind(k: number): string {
     const prev = steps[k - 1];
@@ -445,10 +472,6 @@
   function toggleStepStop(key: string, stopId: string | null, name: string, at?: [number, number]) {
     if (!stopId) { openStopCard(null, name, at); return; }
     openInline = openInline === key ? null : key;
-  }
-  function stepFollow(d: number) {
-    followK = Math.max(0, Math.min(steps.length, followK + d));
-    void tick().then(() => document.querySelector(".steps .st.following")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   }
   const stepIcon = (r: PlanRide): IconName => r.kind;
   // The station exits (OSM, offline): loaded once, named on the entry/exit steps.
@@ -516,11 +539,34 @@
     return null;
   }
 
-  function shareTelegram() {
-    if (!from || !to || !detailSum) return;
-    const text = planShareText(from.label, to.label, detailSum);
-    const url = `https://t.me/share/url?url=${encodeURIComponent(location.href)}&text=${encodeURIComponent(text)}`;
-    window.open(url, "_blank", "noopener,noreferrer");
+  // «Στείλε το στο Telegram»: the bot's start link with the trip when the server takes it, else the plain share
+  // link. The window is opened synchronously in the click so popup blockers let it through.
+  async function sendTelegram() {
+    const trip = tripSpec();
+    if (!trip || !detailShare || tgBusy) return;
+    tgBusy = true;
+    tgSent = false;
+    const pre = window.open("about:blank", "_blank");
+    try {
+      tgFallback = !(await shareTripTelegram(trip, detailShare, location.href, pre));
+    } catch {
+      tgFallback = true;
+    } finally {
+      tgBusy = false;
+      tgSent = true;
+    }
+  }
+  // «Ακολούθησέ τη»: the map follows this trip; the planner closes but its map path and stops stay.
+  function startFollow() {
+    if (!detailIt || !detailSum || !plan || !detail || !from || !to) return;
+    const share = tripSpec();
+    if (!share || !detailShare) return;
+    app.startTripFollow({
+      steps, it: detailIt, r: plan.r, itKey: detail, from: from.label, to: to.label,
+      share, shareText: detailShare,
+      remindKey, remindAt: detailIt.depart_at, remindText: `${from.label} → ${to.label} · ξεκίνα στις ${detailSum.depart}`,
+    });
+    onclose();
   }
 
   // The result shown alone (a line, or "l1>l2" for a change), with its stops on the map.
@@ -766,40 +812,25 @@
         <button type="button" class="link" onclick={() => app.clearTripReminded()}>Εντάξει</button>
       </div>
     {/if}
-    {#if follow}
-      <div class="followbox" role="status" aria-live="polite">
-        <span class="fprog">{followK >= steps.length ? "Τέλος" : `Βήμα ${followK + 1} από ${steps.length}`}</span>
-        <b>{followTitle(followK)}</b>
-        <small>{followDetail(followK)}</small>
-        <div class="fbtns">
-          <button type="button" class="fback" disabled={followK === 0} onclick={() => stepFollow(-1)}>‹ Πίσω</button>
-          {#if followK < steps.length}
-            <button type="button" class="fnext" onclick={() => stepFollow(1)}>Επόμενο βήμα ›</button>
-          {:else}
-            <button type="button" class="fnext" onclick={() => { follow = false; followK = 0; }}>Τέλος</button>
-          {/if}
-        </div>
-      </div>
-    {/if}
     <div class="acts">
-      <button type="button" class="share followstart" class:on={follow} aria-pressed={follow} onclick={() => { follow = !follow; followK = 0; if (follow) void tick().then(() => document.querySelector(".steps .st.following")?.scrollIntoView({ block: "nearest" })); }}>{follow ? "Ακολουθείς τη διαδρομή" : "Ακολούθησέ τη"}</button>
+      <button type="button" class="share followstart" onclick={startFollow}>Ακολούθησέ τη</button>
     </div>
     <div class="remind">
       <label class="rrow">
-        <span class="txt"><b>Πες μου πότε να ξεκινήσω</b><small>{remindOn ? `Θα σου πω στις ${s.depart}${s.leaveIn > 0 ? ` (σε ${s.leaveIn}′)` : ""}.` : "Υπενθύμιση όταν έρθει η ώρα."}</small></span>
-        <input type="checkbox" class="tog" checked={remindOn} onchange={e => toggleRemind(e.currentTarget.checked)} />
+        <span class="txt"><b>Πες μου πότε να ξεκινήσω</b><small>{remindCopy}</small></span>
+        <input type="checkbox" class="tog" checked={remindOn} aria-label="Πες μου πότε να ξεκινήσω" onchange={e => toggleRemind(e.currentTarget.checked)} />
       </label>
-      <label class="rrow">
-        <span class="txt"><b>Στείλε το στο Telegram</b><small>{tgOn ? `Άνοιξε το Telegram · Ξεκίνα στις ${s.depart}` : "Η διαδρομή και η ώρα έναρξης."}</small></span>
-        <input type="checkbox" class="tog" checked={tgOn} onchange={e => { tgOn = e.currentTarget.checked; if (tgOn) shareTelegram(); }} />
-      </label>
+      <div class="rrow tg">
+        <span class="txt"><b>Στείλε το στο Telegram</b><small>{tgBusy ? "Άνοιγμα Telegram…" : tgSent ? `Άνοιξε το Telegram · Ξεκίνα στις ${s.depart}` : "Η διαδρομή και η ώρα έναρξης."}</small></span>
+        <button type="button" class="share tgbtn" disabled={tgBusy} data-via={tgSent ? (tgFallback ? "share" : "bot") : undefined} onclick={sendTelegram}>Στείλε το στο Telegram</button>
+      </div>
     </div>
     <ol class="steps" aria-label="Βήματα">
       <li class="st end start"><span class="t tnum">{s.depart}</span><i class="node" aria-hidden="true"></i><b>{from?.label}</b></li>
       {#each steps as st, k (k)}
         {#if st.kind === "station"}
           {@const ex = st.entry || st.exit ? exitFor(k) : null}
-          <li class="st station" class:following={follow && followK === k} style:--c={stationColor(k)}>
+          <li class="st station" style:--c={stationColor(k)}>
             <span class="body">
               <button type="button" class="stile" title="Γραμμές που περνούν από τον σταθμό" aria-expanded={openInline === `${k}:station`} onclick={() => toggleStepStop(`${k}:station`, stationStopId(k), st.station, st.at)}>
                 <Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span><span class="caret" class:open={openInline === `${k}:station`} aria-hidden="true"></span>
@@ -807,11 +838,11 @@
               {#if ex}{@render via(ex, st.entry ? "Είσοδος" : "Έξοδος")}{/if}
             </span>
             {#if openInline === `${k}:station` && stationStopId(k)}
-              <div class="inline"><StopBoardMini {app} stopId={stationStopId(k)!} name={st.station} oncard={() => openStopCard(stationStopId(k), st.station, st.at)} /></div>
+              <div class="inline-board"><StopBoardMini {app} stopId={stationStopId(k)!} name={st.station} oncard={() => openStopCard(stationStopId(k), st.station, st.at)} /></div>
             {/if}
           </li>
         {:else if st.kind === "walk"}
-          <li class="st walk" class:following={follow && followK === k}>
+          <li class="st walk">
             <span class="body">
               <span class="wline"><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</span>
               {#if st.toName && walkStopId(k)}
@@ -823,13 +854,13 @@
                 aria-label="Οδηγίες με τα πόδια {st.toName ? `ως ${st.toName}` : "ως τον προορισμό"}, στο Google Maps">Οδηγίες</a>
             </span>
             {#if openInline === `${k}:walk` && walkStopId(k) && st.toName}
-              <div class="inline"><StopBoardMini {app} stopId={walkStopId(k)!} name={st.toName} line={nextRideLine(k)} oncard={() => openStopCard(walkStopId(k), st.toName!, st.to)} /></div>
+              <div class="inline-board"><StopBoardMini {app} stopId={walkStopId(k)!} name={st.toName} line={nextRideLine(k)} oncard={() => openStopCard(walkStopId(k), st.toName!, st.to)} /></div>
             {/if}
           </li>
         {:else}
           {@const ex = exitFor(k)}
-          {#if st.change}<li class="st xfer" class:following={follow && followK === k}><span class="body"><Icon name="swap" size={14} /> {changeKind(k)} · αναμονή {st.wait}′</span></li>{/if}
-          <li class="st ride" class:following={follow && followK === k} style:--c={st.ride.color}>
+          {#if st.change}<li class="st xfer"><span class="body"><Icon name="swap" size={14} /> {changeKind(k)} · αναμονή {st.wait}′</span></li>{/if}
+          <li class="st ride" style:--c={st.ride.color}>
             <span class="sl"><span class="t tnum">{st.depart}</span><i class="node" aria-hidden="true"></i>
               <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from} <span class="caret" class:open={openInline === `${k}:from`} aria-hidden="true"></span></button></span>
             <span class="body">
@@ -840,10 +871,10 @@
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
               <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:to`} onclick={() => toggleStepStop(`${k}:to`, st.toStop, st.ride.to, st.toAt)}>Αποβίβαση: {st.ride.to} <span class="caret" class:open={openInline === `${k}:to`} aria-hidden="true"></span></button></span>
             {#if openInline === `${k}:from` && st.fromStop}
-              <div class="inline"><StopBoardMini {app} stopId={st.fromStop} name={st.ride.from} line={st.ride.line} oncard={() => openStopCard(st.fromStop, st.ride.from, st.fromAt)} /></div>
+              <div class="inline-board"><StopBoardMini {app} stopId={st.fromStop} name={st.ride.from} line={st.ride.line} oncard={() => openStopCard(st.fromStop, st.ride.from, st.fromAt)} /></div>
             {/if}
             {#if openInline === `${k}:to` && st.toStop}
-              <div class="inline"><StopBoardMini {app} stopId={st.toStop} name={st.ride.to} line={st.ride.line} oncard={() => openStopCard(st.toStop, st.ride.to, st.toAt)} /></div>
+              <div class="inline-board"><StopBoardMini {app} stopId={st.toStop} name={st.ride.to} line={st.ride.line} oncard={() => openStopCard(st.toStop, st.ride.to, st.toAt)} /></div>
             {/if}
           </li>
         {/if}
@@ -1074,7 +1105,6 @@
     font-weight: 600; cursor: pointer; }
   .share:hover { background: var(--control-hover); }
   .acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
-  .followstart.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
   @media (max-width: 719px) { .acts { flex-direction: column; } .share { width: 100%; box-sizing: border-box; min-height: 40px; } }
   .tripback { flex: none; width: 36px; height: 36px; margin-left: -8px; border: 0; border-radius: 10px; background: none; color: var(--fg);
     font-size: 28px; line-height: 1; cursor: pointer; }
@@ -1093,20 +1123,13 @@
     background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 600; }
   .reminded span { flex: 1; display: inline-flex; align-items: center; gap: 5px; }
   .reminded .link { color: inherit; }
-  .followbox { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; padding: 10px 12px; border-radius: 14px;
-    background: var(--accent-soft); border: 1px solid var(--accent); }
-  .followbox .fprog { color: var(--accent); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
-  .followbox b { font-size: 15px; }
-  .followbox small { color: var(--muted); font-size: 12px; }
-  .fbtns { display: flex; gap: 8px; margin-top: 4px; }
-  .fback, .fnext { min-height: 36px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
-  .fback { border: 1px solid var(--border); background: var(--surface); color: var(--fg); }
-  .fback:disabled { opacity: .4; cursor: default; }
-  .fnext { flex: 1; border: 0; background: var(--accent); color: var(--on-accent); }
   .remind { display: flex; flex-direction: column; margin: 6px 0 2px; border: 1px solid var(--border); border-radius: 12px;
     background: var(--surface); overflow: hidden; }
   .rrow { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; box-sizing: border-box; cursor: pointer; }
   .rrow + .rrow { border-top: 1px solid var(--border); }
+  .rrow.tg { cursor: default; }
+  .tgbtn { flex: none; width: auto; min-height: 34px; margin: 0; padding: 0 10px; white-space: nowrap; }
+  .tgbtn:disabled { opacity: .5; cursor: default; }
   .rrow .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .rrow b { font-size: 13px; }
   .rrow small { color: var(--muted); font-size: 11.5px; }
@@ -1118,13 +1141,12 @@
   .tog:checked::after { transform: translateX(18px); }
   .tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { .tog, .tog::after { transition: none; } }
-  .inline { padding: 0 0 8px calc(var(--tw) + 36px); }
-  @media (max-width: 719px) { .followbox { position: sticky; top: 0; z-index: 2; } }
+  .inline-board { padding: 0 0 8px; }
   .caret { display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent;
     border-top: 5px solid var(--accent); vertical-align: middle; transition: transform .15s; }
   .caret.open { transform: rotate(180deg); }
   @media (prefers-reduced-motion: reduce) { .caret { transition: none; } }
-  .st.following { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; background: var(--accent-soft); }
+  .st.following { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 10px; background: var(--accent-soft); }
   .st.end.following { background: none; }
   .back { flex: 1; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 8px; margin-left: -6px; border: 0;
     border-radius: 8px; background: none; color: var(--accent); font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
@@ -1208,7 +1230,7 @@
   .leave.now { background: var(--accent); color: var(--on-accent); }
   .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .sep { color: var(--muted); font-size: 14px; }
-  .walk { display: inline-flex; align-items: center; gap: 1px; color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .chain .walk { display: inline-flex; align-items: center; gap: 1px; color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .mode { display: inline-flex; align-items: center; gap: 3px; min-height: 22px; padding: 0 7px; border-radius: 6px;
     background: var(--c); color: var(--t); font-size: 12px; font-weight: 700; white-space: nowrap; }
   .meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; color: var(--muted); font-size: 12px; }
@@ -1261,7 +1283,7 @@
   .rline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .hs { font-size: 13px; overflow-wrap: anywhere; }
   .wline { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); font-size: 13px; }
-  .walk .body { padding-top: 10px; padding-bottom: 10px; }
+  .st.walk .body { padding-top: 10px; padding-bottom: 10px; }
   .dir { align-self: flex-start; color: var(--accent); font-size: 12.5px; font-weight: 600; }
   .xfer .body { flex-direction: row; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
 

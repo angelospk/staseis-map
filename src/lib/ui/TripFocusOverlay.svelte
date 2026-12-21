@@ -1,0 +1,220 @@
+<script lang="ts">
+  // «Ακολούθησέ τη»: the trip on the map, followed step by step (as the app's TripFocusOverlay). Shows the
+  // active or previewed step, lets the rider advance, look at the other steps, share it or arm the start
+  // reminder, and opens the planner's steps or stops following. Camera control lives in MapView (app.tripFollow).
+  import { untrack } from "svelte";
+  import { clock } from "../format";
+  import { shareTripTelegram } from "../push";
+  import type { AppState, TripFollow } from "../state.svelte";
+  import Bell from "./Bell.svelte";
+
+  let { app }: { app: AppState } = $props();
+
+  let tgBusy = $state(false);
+  let tgSent = $state(false);
+  let tgFallback = $state(false);
+  let notifyPerm = $state<NotificationPermission | null>(typeof Notification !== "undefined" ? Notification.permission : null);
+
+  const f = $derived(app.tripFollow);
+  const n = $derived(f?.steps.length ?? 0);
+  const arrived = $derived(!!f && f.preview == null && f.active >= n);
+  const shown = $derived(f ? (f.preview ?? Math.min(f.active, Math.max(0, n - 1))) : 0);
+  const viewPos = $derived(f ? (f.preview ?? (arrived ? n : Math.min(f.active, Math.max(0, n - 1)))) : 0);
+  const showBack = $derived(!!f && (f.preview != null || (!f.camera && !arrived)));
+  const remindOn = $derived(!!f && app.tripRemind?.key === f.remindKey);
+  const reminded = $derived(!!f && app.tripReminded?.key === f.remindKey);
+
+  function stepTitle(d: TripFollow, k: number): string {
+    const st = d.steps[k];
+    if (!st) return "";
+    if (st.kind === "walk") return `Περπάτημα ${st.min}′${st.toName ? ` ως ${st.toName}` : ""}`;
+    if (st.kind === "station") {
+      if (st.entry) return `Στην αποβάθρα · σταθμός ${st.station}`;
+      if (st.exit) return `Έξοδος από τον σταθμό ${st.station}`;
+      return st.line ? `Αλλαγή στη ${st.line} · ${st.station}` : `Αλλαγή · ${st.station}`;
+    }
+    return `Ανέβα στη ${st.ride.label} προς ${st.ride.headsign || st.ride.to}`;
+  }
+  const title = $derived.by(() => (!f ? "" : arrived ? `Έφτασες: ${f.to}` : stepTitle(f, shown)));
+  const detail = $derived.by(() => {
+    if (!f) return "";
+    if (arrived) return "Τέλος διαδρομής.";
+    const st = f.steps[shown];
+    if (!st) return "";
+    if (st.kind === "walk") return `${Math.round(st.m / 10) * 10} μ.${st.first ? ` από ${f.from}` : ""}`;
+    if (st.kind === "station") return `${st.min}′ · ${st.entry ? "προς αποβάθρα" : st.exit ? "προς έξοδο" : "αλλαγή γραμμής"}`;
+    return `${st.ride.from} → ${st.ride.to} · ${st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}${st.min}′${st.change ? ` · αναμονή ${st.wait}′` : ""}`;
+  });
+  const nextTitle = $derived.by(() => {
+    if (!f || arrived || shown + 1 >= n) return "";
+    return stepTitle(f, shown + 1);
+  });
+  const remindCopy = $derived.by(() => {
+    const d = f;
+    if (!d) return "";
+    if (!remindOn) return "Υπενθύμιση όταν έρθει η ώρα.";
+    const time = clock(d.remindAt).slice(0, 5);
+    const mins = Math.max(0, Math.round((d.remindAt * 1000 - app.serverNow) / 60_000));
+    const at = `Θα σου πω στις ${time}${mins > 0 ? ` (σε ${mins}′)` : ""}.`;
+    if (typeof Notification === "undefined") return `${at} Μόνο μέσα στη σελίδα: ο browser δεν στέλνει ειδοποιήσεις.`;
+    if (notifyPerm === "granted") return `${at} Με ειδοποίηση και μέσα στη σελίδα.`;
+    if (notifyPerm === "denied") return `${at} Μόνο μέσα στη σελίδα: οι ειδοποιήσεις είναι κλειστές στον browser.`;
+    return `${at} Μόνο μέσα στη σελίδα: δεν δόθηκε άδεια ειδοποιήσεων.`;
+  });
+
+  // Look at another step while the trip runs on; the step now returns to following the camera.
+  function browse(k: number) {
+    const d = app.tripFollow;
+    if (!d || k < 0 || k >= d.steps.length) return;
+    if (d.active < d.steps.length && k === d.active) {
+      app.setTripFollowPreview(null);
+      app.setTripFollowCamera(true);
+    } else {
+      app.setTripFollowPreview(k);
+      app.setTripFollowCamera(false);
+    }
+  }
+  function backToNow() {
+    app.setTripFollowPreview(null);
+    app.setTripFollowCamera(true);
+  }
+  function advance() {
+    const d = app.tripFollow;
+    if (!d) return;
+    app.setTripFollowActive(d.active + 1);
+  }
+  function toggleRemind(on: boolean) {
+    const d = app.tripFollow;
+    if (!d) return;
+    if (!on) { if (remindOn) app.setTripRemind(null); return; }
+    // The permission prompt must open right in the click, before any await.
+    if (typeof Notification === "undefined") notifyPerm = null;
+    else {
+      notifyPerm = Notification.permission;
+      if (Notification.permission === "default") {
+        try {
+          const asked = Notification.requestPermission(p => { notifyPerm = p; });
+          if (asked && typeof asked.then === "function") void asked.then(p => { notifyPerm = p; });
+        } catch { /* no prompt in this browser */ }
+      }
+    }
+    app.setTripRemind({ key: d.remindKey, at: d.remindAt, text: d.remindText });
+  }
+  async function sendTelegram() {
+    const d = app.tripFollow;
+    if (!d || tgBusy) return;
+    tgBusy = true;
+    tgSent = false;
+    const pre = window.open("about:blank", "_blank");
+    try {
+      tgFallback = !(await shareTripTelegram(d.share, d.shareText, d.share.url ?? location.href, pre));
+    } catch {
+      tgFallback = true;
+    } finally {
+      tgBusy = false;
+      tgSent = true;
+    }
+  }
+</script>
+
+{#if f}
+  <section class="follow-card" aria-label="Ακολουθείς τη διαδρομή" data-camera={f.camera ? "on" : "off"}
+    data-step={arrived ? "arrived" : String(shown + 1)} data-preview={f.preview == null ? "0" : "1"}>
+    {#if reminded && app.tripReminded}
+      <div class="reminded" role="alert">
+        <span><Bell /> Ώρα να ξεκινήσεις! {app.tripReminded.text}</span>
+        <button type="button" class="link" onclick={() => app.clearTripReminded()}>Εντάξει</button>
+      </div>
+    {/if}
+    <div class="fhead">
+      <span class="fprog">{n ? `Βήμα ${arrived ? n : shown + 1} από ${n}` : "Τέλος διαδρομής"}</span>
+      {#if f.preview != null}<span class="fbadge">Προεπισκόπηση</span>{/if}
+    </div>
+    <b class="ftitle">{title}</b>
+    <small class="fdetail">{detail}</small>
+    {#if showBack}
+      <button type="button" class="fpill" onclick={backToNow}>Προεπισκόπηση · Επιστροφή στο τρέχον</button>
+    {/if}
+    {#if nextTitle}
+      <div class="fnext">Μετά: {nextTitle}</div>
+    {/if}
+    {#if n}
+      <div class="fprev">
+        <button type="button" class="fbtn" disabled={viewPos <= 0} onclick={() => browse(viewPos - 1)}>Δες το προηγούμενο</button>
+        <button type="button" class="fbtn" disabled={viewPos + 1 >= n} onclick={() => browse(viewPos + 1)}>Δες το επόμενο</button>
+      </div>
+    {/if}
+    {#if !arrived && f.preview == null}
+      <button type="button" class="fgo" onclick={advance}>Επόμενο βήμα</button>
+    {/if}
+    <div class="factions">
+      <label class="fremind">
+        <span class="ftxt"><b>Πες μου πότε να ξεκινήσω</b><small>{remindCopy}</small></span>
+        <input type="checkbox" class="tog" checked={remindOn} aria-label="Πες μου πότε να ξεκινήσω"
+          onchange={e => toggleRemind(e.currentTarget.checked)} />
+      </label>
+      <div class="ftg">
+        <span class="ftxt"><b>Στείλε το στο Telegram</b><small>{tgBusy ? "Άνοιγμα Telegram…" : tgSent ? `Άνοιξε το Telegram · Ξεκίνα στις ${f.share.depart}` : "Η διαδρομή και η ώρα έναρξης."}</small></span>
+        <button type="button" class="fbtn" disabled={tgBusy} data-via={tgSent ? (tgFallback ? "share" : "bot") : undefined}
+          onclick={sendTelegram}>Στείλε το στο Telegram</button>
+      </div>
+    </div>
+    <div class="fbar">
+      <button type="button" class="fbtn all" onclick={() => app.openTripSteps()}>Όλα τα βήματα</button>
+      <button type="button" class="fgo stop" onclick={() => app.stopTripFollow()}>Σταμάτα</button>
+    </div>
+  </section>
+{/if}
+
+<style>
+  .follow-card { position: fixed; z-index: 8; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); translate: -50% 0;
+    display: flex; flex-direction: column; gap: 5px; width: min(440px, calc(100% - 24px)); max-height: calc(100dvh - 84px);
+    overflow-y: auto; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--border); border-radius: 16px;
+    background: var(--panel); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: var(--shadow);
+    color: var(--fg); font-size: 13px; }
+  @media (min-width: 720px) { .follow-card { bottom: 24px; } }
+  @media (max-width: 719px) { .follow-card { width: calc(100% - 16px); bottom: calc(10px + env(safe-area-inset-bottom)); padding: 10px 12px; } }
+  .fhead { display: flex; align-items: center; gap: 8px; }
+  .fprog { color: var(--accent); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+  .fbadge { padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; }
+  .ftitle { font-size: 16px; line-height: 1.25; }
+  .fdetail { color: var(--muted); font-size: 12px; }
+  .fpill { align-self: flex-start; min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--accent);
+    color: var(--on-accent); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .fnext { padding-top: 5px; border-top: 1px solid var(--border); font-size: 12.5px; overflow-wrap: anywhere; }
+  .fprev, .fbar { display: flex; gap: 6px; }
+  .fprev .fbtn { flex: 1; }
+  .fbtn { display: inline-flex; align-items: center; justify-content: center; flex: none; min-height: 34px; padding: 0 10px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--control); color: var(--fg); font: inherit; font-size: 12.5px;
+    font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .fbtn:hover:not(:disabled) { background: var(--control-hover); }
+  .fbtn:disabled { opacity: .4; cursor: default; }
+  .fbtn.all { flex: 5; }
+  .fgo.stop { flex: 3; width: auto; }
+  .fbar .fgo.stop { min-height: 34px; font-size: 12.5px; }
+  .fgo { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 38px; padding: 0 12px;
+    border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 13px; font-weight: 700;
+    cursor: pointer; }
+  .factions { display: flex; flex-direction: column; margin-top: 2px; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--surface); overflow: hidden; }
+  .fremind, .ftg { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 5px 10px; box-sizing: border-box; }
+  .fremind { cursor: pointer; }
+  .ftg { border-top: 1px solid var(--border); cursor: default; }
+  .ftxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .ftxt b { font-size: 12.5px; }
+  .ftxt small { color: var(--muted); font-size: 11.5px; }
+  .tog { appearance: none; flex: none; position: relative; width: 44px; height: 26px; margin: 0; border-radius: 13px;
+    background: var(--border); cursor: pointer; transition: background .15s; }
+  .tog::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
+  .tog:checked { background: var(--accent); }
+  .tog:checked::after { transform: translateX(18px); }
+  .tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .tog, .tog::after { transition: none; } }
+  .ftg .fbtn { width: auto; padding: 0 10px; white-space: nowrap; }
+  @media (max-width: 719px) { .ftg { flex-wrap: wrap; } .ftg .fbtn { width: 100%; min-height: 36px; } }
+  .reminded { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--accent);
+    color: var(--on-accent); font-size: 12.5px; font-weight: 600; }
+  .reminded span { flex: 1; display: inline-flex; align-items: center; gap: 5px; }
+  .link { border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+</style>

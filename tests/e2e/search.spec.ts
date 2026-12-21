@@ -362,8 +362,6 @@ test("searching a city suggests switching to it and brings search back in the ne
   await page.goto("/athens/");
   await openSearch(page);
   const input = page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους");
-  // The city change is visible in search too, not only in Settings.
-  await expect(page.getByRole("button", { name: /Πόλη: Αθήνα/ })).toBeVisible();
   await input.fill("Πάτρα");
   const hit = page.getByRole("button", { name: "Αλλαγή πόλης: Πάτρα" });
   await expect(hit).toBeVisible();
@@ -377,6 +375,5 @@ test("searching a city suggests switching to it and brings search back in the ne
   await expect(reopened).toBeVisible();
   await expect(reopened).toBeFocused();
   await expect(reopened).toHaveValue("");
-  await expect(page.getByRole("button", { name: /Πόλη: Πάτρα/ })).toBeVisible();
   expect(net.missing.filter(u => !/fonts|sprites|vehicles\/tiles/.test(u))).toEqual([]);
 });

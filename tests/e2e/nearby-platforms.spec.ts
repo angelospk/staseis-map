@@ -37,7 +37,7 @@ test("Κοντά σου keeps opposite 025 arrivals separate and opens the farth
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ latitude: sides[0].lat, longitude: lon });
   await page.goto("/athens/");
-  const boards = page.locator("section.stop");
+  const boards = page.locator("section.stop:not(.rail)");
   await expect(boards.locator(".row")).toHaveCount(2);
   await expect(boards).toHaveCount(2);
   for (const [i, s] of sides.entries()) {
@@ -61,7 +61,7 @@ test("an empty board and missing directions never borrow from the opposite stop"
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ latitude: sides[0].lat, longitude: lon });
   await page.goto("/athens/");
-  const boards = page.locator("section.stop");
+  const boards = page.locator("section.stop:not(.rail)");
   await expect(boards.first().locator(".row")).toContainText("Μουσείο");
   await expect(boards.nth(1)).toContainText("Καμία άφιξη τώρα.");
   await expect(boards.nth(1).locator(".row")).toHaveCount(0);
@@ -98,7 +98,7 @@ test("area search pins the result and opens nearby arrivals without GPS", async 
   await page.getByLabel("Αναζήτηση περιοχής").fill("Ιπποκράτους");
   await page.getByRole("button", { name: /Ιπποκράτους/ }).first().click();
   await expect(page.locator(".stop-pin")).toBeVisible();
-  await expect(page.locator("section.stop .row")).toHaveCount(2);
+  await expect(page.locator("section.stop:not(.rail) .row")).toHaveCount(2);
   await expect(page.locator(".me")).toHaveCount(0);
   await page.clock.runFor(1500);
   const marker = (await page.locator(".stop-pin").boundingBox())!;

@@ -30,6 +30,7 @@
   let PlaceCard = $state.raw<AppComp | null>(null);
   let SearchModal = $state.raw<AppComp | null>(null);
   let MuniReport = $state.raw<AppComp | null>(null);
+  let TripFocusOverlay = $state.raw<AppComp | null>(null);
 
   const top = $derived(app.stack.at(-1));
   const wantStop = $derived(app.busStop != null || (top?.kind === "stop" && isBusId(top.id)));
@@ -50,6 +51,7 @@
   $effect(() => { if (app.selectedPlace && !PlaceCard) void import("./lib/ui/PlaceCard.svelte").then(m => (PlaceCard = m.default)); });
   $effect(() => { if (app.finder && !SearchModal) void import("./lib/ui/SearchModal.svelte").then(m => (SearchModal = m.default)); });
   $effect(() => { if (app.muniReport && !MuniReport) void import("./lib/ui/MuniReport.svelte").then(m => (MuniReport = m.default)); });
+  $effect(() => { if (app.tripFollow && !TripFocusOverlay) void import("./lib/ui/TripFocusOverlay.svelte").then(m => (TripFocusOverlay = m.default)); });
 </script>
 
 <MapView {app} />
@@ -65,4 +67,5 @@
 {#if PlaceCard}<PlaceCard {app} />{/if}
 {#if SearchModal}<SearchModal {app} />{/if}
 {#if MuniReport}<MuniReport {app} />{/if}
+{#if TripFocusOverlay && app.tripFollow}<TripFocusOverlay {app} />{/if}
 <AppPromo {app} />

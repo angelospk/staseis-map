@@ -48,7 +48,9 @@
   };
 
   // «Οδηγίες εδώ» in the search modal: the trip planner opens and takes the place as its end.
-  $effect(() => { if (app.tripTo || app.tripFrom) pop = "trip"; });
+  $effect(() => { if (app.tripTo || app.tripFrom || app.tripPlannerDetail) pop = "trip"; });
+  // While a trip is followed on the map, its own overlay replaces the planner.
+  $effect(() => { if (app.tripFollow && pop === "trip") pop = null; });
 
   // The chevron: opens and closes the dropdown.
   function fold() {
@@ -402,15 +404,12 @@
 {/if}
 
 <!-- The bar at the map's foot, over the bare map and the home sheets only. -->
-{#if !pop && !app.stack.length && !app.selectedPlace && !app.finder}<BottomBar {app} />{/if}
+{#if !pop && !app.stack.length && !app.selectedPlace && !app.finder && !app.tripFollow}<BottomBar {app} />{/if}
 
 <div class="rail" role="toolbar" aria-label="Εργαλεία χάρτη" inert={pop === "layers" && narrow.current}>
   <button type="button" class="tool" class:on={pop === "layers"} class:filtering={app.only.fresh || app.only.onTime} aria-expanded={pop === "layers"} aria-controls="pop-layers"
     bind:this={layersButton} aria-label="Ρυθμίσεις" data-tip="Ρυθμίσεις: τι δείχνει ο χάρτης, θέμα, φίλτρα, ταχύτητα" onclick={() => toggle("layers")}>
-    <svg class="gear" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M8.6 2.5h2.8l.4 1.7a5.5 5.5 0 0 1 1.4.8l1.6-.6 1.4 2.4-1.3 1.2a5.7 5.7 0 0 1 0 1.8l1.3 1.2-1.4 2.4-1.6-.6a5.5 5.5 0 0 1-1.4.8l-.4 1.7H8.6l-.4-1.7a5.5 5.5 0 0 1-1.4-.8l-1.6.6-1.4-2.4 1.3-1.2a5.7 5.7 0 0 1 0-1.8L3.8 6.8l1.4-2.4 1.6.6a5.5 5.5 0 0 1 1.4-.8z" />
-      <circle cx="10" cy="10" r="2.4" />
-    </svg>
+    <Icon name="sliders" size={18} />
   </button>
   <button type="button" class="tool" class:on={pop === "trip"} class:pinned={!!app.tripEnds && pop !== "trip"} aria-expanded={pop === "trip"} bind:this={tripButton}
     aria-label="Διαδρομή: ποιες γραμμές με πάνε" data-tip="Διαδρομή: διάλεξε Α και Β και δες ποιες γραμμές σε πάνε" onclick={() => toggle("trip")}>

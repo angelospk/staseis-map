@@ -1,17 +1,19 @@
 <script lang="ts">
   // A stop's next lines and minutes, inline under a trip step (the dropdown the rider asked for): the lines
-  // that pass and the next arrival each, asked again every 30 s while open. A button opens the full stop card.
+  // that pass and the next arrival each, asked again every 15 s while open. A button opens the full stop card.
   import { untrack } from "svelte";
-  import { fetchV2Stop } from "../api";
+  import { getJSON } from "../api";
+  import { API_BASE } from "../config";
   import { busId, isBusId } from "../busNs";
   import { clock } from "../format";
+  import { isWarmingBody } from "../held";
   import { titleCase } from "../nearby";
   import type { AppState } from "../state.svelte";
   import { stopRows, type StopRow, type V2Arrival, type V2Stop } from "../v2";
 
   let { app, stopId, name, line, oncard }: { app: AppState; stopId: string; name: string; line?: string; oncard: () => void } = $props();
 
-  const POLL_MS = 30_000;
+  const POLL_MS = 15_000;
   const v2Id = $derived(stopId.includes(":") ? stopId : busId(stopId));
   const labelOf = (line: string) => (line.includes(":") ? line.slice(line.indexOf(":") + 1) : line);
   const colorOf = (line: string) => (isBusId(line) ? app.lineColor(labelOf(line)) : { bg: "#3b5bdb", fg: "#ffffff" });
@@ -20,17 +22,34 @@
   let lineNames = $state.raw<string[]>([]);
   let status = $state<"loading" | "ok" | "error">("loading");
   let gen = 0;
+  let busy = false;   // one request at a time
+  let busyGen = 0;
+  let activeAbort: AbortController | null = null;
 
   async function load(id: string, g: number) {
-    const r = await fetchV2Stop(id);
-    if (g !== gen) return;
-    if (r.status !== 200) { status = "error"; return; }
-    const b = r.body as { stop?: V2Stop; lines?: { id: string; label?: string | null }[]; arrivals?: V2Arrival[] };
-    const arrivals = Array.isArray(b.arrivals) ? b.arrivals : [];
-    const now = untrack(() => app.serverNow / 1000);
-    rows = stopRows(arrivals, now);
-    lineNames = (Array.isArray(b.lines) ? b.lines : []).map(l => l.label || l.id).filter((x): x is string => !!x);
-    status = "ok";
+    if (busy && busyGen === g) return;
+    busy = true;
+    busyGen = g;
+    const ac = new AbortController();
+    activeAbort?.abort();
+    activeAbort = ac;
+    try {
+      const r = await getJSON(`${API_BASE}/v2/stops/${encodeURIComponent(id)}`,
+        AbortSignal.any([ac.signal, AbortSignal.timeout(10_000)]));
+      if (g !== gen) return;
+      const b = r.body && typeof r.body === "object" ? r.body as { stop?: V2Stop; lines?: { id: string; label?: string | null }[]; arrivals?: V2Arrival[] } : null;
+      if (r.status !== 200 || isWarmingBody(r.body) || !b || !b.stop || (b.lines != null && !Array.isArray(b.lines))) { status = "error"; return; }
+      const arrivals = Array.isArray(b.arrivals) ? b.arrivals : [];
+      const now = untrack(() => app.serverNow / 1000);
+      rows = stopRows(arrivals, now);
+      lineNames = (Array.isArray(b.lines) ? b.lines : []).map(l => l.label || l.id).filter((x): x is string => !!x);
+      status = "ok";
+    } finally {
+      if (busyGen === g) {
+        busy = false;
+        activeAbort = null;
+      }
+    }
   }
 
   function reload() {
@@ -42,11 +61,25 @@
     const id = v2Id;
     const g = ++gen;
     untrack(() => {
+      busy = false;
+      rows = [];
+      lineNames = [];
       status = "loading";
       void load(id, g);
     });
     const timer = setInterval(() => { if (!document.hidden) void load(id, g); }, POLL_MS);
-    return () => { gen++; clearInterval(timer); };
+    const wake = () => { if (!document.hidden) void load(id, g); };
+    document.addEventListener("visibilitychange", wake);
+    addEventListener("online", wake);
+    return () => {
+      gen++;
+      activeAbort?.abort();
+      activeAbort = null;
+      busy = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", wake);
+      removeEventListener("online", wake);
+    };
   });
 
   const when = (at: number) => {
@@ -104,16 +137,16 @@
   {:else}
     <p class="muted">Καμία άφιξη τώρα.</p>
   {/if}
-  <small class="poll">Ενημέρωση κάθε 30″</small>
+  <small class="poll">Ενημέρωση κάθε 15″</small>
 </div>
 
 <style>
   .mini { margin: 6px 0 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
     box-sizing: border-box; max-width: 100%; }
-  .minihead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+  .minihead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-bottom: 4px; }
   .minihead b { font-size: 12.5px; }
-  .cardlink { min-height: 28px; padding: 0 4px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px;
-    font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cardlink { flex: none; min-height: 28px; padding: 0 4px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px;
+    font-weight: 600; cursor: pointer; white-space: nowrap; }
   .cardlink:hover { text-decoration: underline; }
   .muted { margin: 4px 0; color: var(--muted); font-size: 12px; }
   .retry { padding: 2px 6px; border: 0; border-radius: 6px; background: var(--control); color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
@@ -121,9 +154,8 @@
   .minirows li { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .pill { flex: none; min-width: 42px; padding: 2px 7px; border-radius: 9px; background: var(--c); color: var(--t); font-size: 12px;
     font-weight: 700; text-align: center; }
-  .dest { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis;
-    white-space: nowrap; }
-  .dest small { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  .dest { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px; overflow-wrap: anywhere; }
+  .dest small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
   .when { flex: none; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .when.live { color: var(--accent); }
   .also { margin: 6px 0 0; padding-top: 6px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; line-height: 1.4; }

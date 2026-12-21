@@ -30,6 +30,7 @@ import type { ApnsEnv, ApnsPush, ApnsSend } from "./apns";
 import { cardState, changedText, endState, hitAlert, passedState, pushTitle, ruleHitAlert, type CardBus, type CardState, type Lang, type RuleHit } from "./apnsCard";
 import { clock } from "../src/lib/format";
 import { walkUrl } from "../src/lib/maps";
+import { changesText } from "../src/lib/plan";
 import { railCheck, railHitText, railNoneText, type RailSpec } from "../src/lib/railAlerts";
 import { alertLinesAt, arrivalGroups, headTo, linesAt, stopIndex, timeText, twins, type StopBoard } from "../src/lib/stops";
 import { decodeAlert, encodeAlert, type Rep } from "../src/lib/tglink";
@@ -95,6 +96,12 @@ const PER_CHAT = 5;
 const RAIL_PER_SUB = 5;        // rail alerts per push subscription or chat
 const RAIL_LINK_MS = 15 * 60_000;   // a rail start payload is good this long
 const MAX_RAIL_LINKS = 500;
+const TRIP_LINK_MS = 15 * 60_000;   // a shared trip link is good this long
+const MAX_TRIP_LINKS = 500;
+const TRIP_URL = "https://staseis.gr/";
+
+interface TripRide { label: string; headsign: string; from: string; to: string }
+interface TripLink { from: string; to: string; depart: string; arrive: string; mins: number; transfers: number; rides: TripRide[]; url: string }
 const REP_PER_CHAT = 5;        // recurring alerts per chat
 const MAX_ALERTS = 200;
 const MAX_LINES = 20;          // lines polled at once, for all chats
@@ -203,6 +210,7 @@ export class Bot {
   private mark: ReturnType<Bot["snap"]> | null = null;
   private draining: Promise<void> | null = null;
   private railLinks = new Map<string, { spec: Omit<RailSpec, "until">; at: number }>();
+  private tripLinks = new Map<string, { trip: TripLink; at: number }>();
   private boards = new Map<string, { at: number; b: Promise<StopBoard | null> }>();
   private lastBoard = new Map<number, number>();   // chat → its last 🔄
   private tasks = new Set<Promise<void>>();        // board work that runs apart from handle()
@@ -414,6 +422,7 @@ export class Bot {
       return this.send(chat, had ? "Σταμάτησαν όλες οι ειδοποιήσεις." : "Δεν είχες ειδοποιήσεις.");
     }
     if (cmd === "/list") return this.list(chat);
+    if (cmd === "/start" && arg?.startsWith("t")) return this.startTripChat(chat, arg);
     if (cmd === "/start" && arg?.startsWith("r")) return this.startRailChat(chat, arg);
     if (cmd === "/start" && arg) return this.start(chat, arg);
     if (m.location) return this.near(chat, m.location.latitude, m.location.longitude);
@@ -611,7 +620,7 @@ export class Bot {
   // The id is random and is the only way to stop an alert from outside.
   async web(req: { method: string; path: string; body: unknown }): Promise<{ status: number; body?: unknown }> {
     if (req.method === "POST" && req.path === "/alerts") {
-      const b = req.body as { p?: unknown; rail?: unknown; sub?: unknown; tg?: unknown; apns?: unknown; everyBus?: unknown; until?: unknown; rule?: unknown } | null;
+      const b = req.body as { p?: unknown; rail?: unknown; trip?: unknown; sub?: unknown; tg?: unknown; apns?: unknown; everyBus?: unknown; until?: unknown; rule?: unknown } | null;
       if (b?.rule !== undefined && b.apns === undefined) return { status: 400, body: { error: "bad" } };   // the app's rule is for the iPhone only
       if (b?.apns !== undefined) {
         if (!this.d.apns) return { status: 503, body: { error: "apns_disabled" } };
@@ -626,6 +635,7 @@ export class Bot {
         // A recurring alert does not end: its spec.until is only the current window's end (or the last one's).
         return { status: 201, body: { id: m.a.id, until: m.a.rep ? null : m.a.spec.until } };
       }
+      if (b?.tg === true && b.trip !== undefined && b.rail === undefined && b.sub === undefined) return await this.tripLink(b.trip);
       if (b?.tg === true && b.rail !== undefined && b.sub === undefined) return await this.railLink(b.rail);
       const sub = pushSub(b?.sub);
       if (!sub) return { status: 400, body: { error: "bad" } };
@@ -707,6 +717,64 @@ export class Bot {
     const p = "r" + crypto.randomUUID().replaceAll("-", "").slice(0, 20);
     this.railLinks.set(p, { spec, at: now });
     return { status: 201, body: { p } };
+  }
+
+  // A shared trip: the page posts {trip, tg: true}. The names and directions come from the server's line data,
+  // never from the page's text (anyone may share the link); the trip waits here for 15 minutes for /start t….
+  private async tripLink(raw: unknown): Promise<{ status: number; body?: unknown }> {
+    const page = tripSpec(raw);
+    if (!page) return { status: 400, body: { error: "bad" } };
+    type LineDetail = { status: number; body: { line?: { label?: unknown; name?: unknown }; patterns?: { headsign?: unknown }[]; stops?: Record<string, V2Stop> } | null };
+    const details = new Map<string, LineDetail>();
+    const lines = [...new Set(page.rides.map(r => r.line))];
+    const fetched = await Promise.all(lines.map(async line => [line, await this.d.get(`${this.d.urls.api}/v2/lines/${encodeURIComponent(line)}`)] as const));
+    for (const [line, d] of fetched) details.set(line, d as LineDetail);
+    const rides: TripRide[] = [];
+    for (const r of page.rides) {
+      const d = details.get(r.line)!;
+      if (d.status === 404) return { status: 400, body: { error: "bad" } };
+      const det = d.body as { line?: { label?: unknown; name?: unknown }; patterns?: { headsign?: unknown }[]; stops?: Record<string, V2Stop> } | null;
+      if (d.status !== 200 || !Array.isArray(det?.patterns) || !det.stops) return { status: 503, body: { error: "busy" } };
+      const label = det.line && (typeof det.line.label === "string" && det.line.label ? det.line.label : det.line.name);
+      if (typeof label !== "string" || !label) return { status: 400, body: { error: "bad" } };
+      // Stops and head signs the server shows for this line: the page's must be one of them.
+      const names = new Map<string, string>();
+      for (const s of Object.values(det.stops)) if (typeof s?.name === "string") names.set(key(s.name), s.name.trim());
+      const from = names.get(key(r.from)), to = names.get(key(r.to));
+      if (!from || !to) return { status: 400, body: { error: "bad" } };
+      const hs = det.patterns.map(p => p.headsign).filter((h): h is string => typeof h === "string" && !!h.trim());
+      const want = key(r.headsign);
+      const picked = hs.find(h => key(headsignName(h, det.stops)) === want || key(h) === want) ?? hs[0] ?? "";
+      const headsign = picked ? headsignName(picked, det.stops) : "";
+      rides.push({ label, headsign, from, to });
+    }
+    const now = this.d.now();
+    for (const [k, v] of this.tripLinks) if (now - v.at > TRIP_LINK_MS) this.tripLinks.delete(k);
+    if (this.tripLinks.size >= MAX_TRIP_LINKS) return { status: 503, body: { error: "busy" } };
+    const p = "t" + crypto.randomUUID().replaceAll("-", "").slice(0, 20);
+    const trip: TripLink = {
+      from: rides[0].from, to: rides[rides.length - 1].to,
+      depart: page.depart, arrive: page.arrive, mins: page.mins, transfers: page.transfers, rides,
+      url: safeTripUrl(page.url),
+    };
+    this.tripLinks.set(p, { trip, at: now });
+    return { status: 201, body: { p } };
+  }
+
+  // /start t…: the shared trip under that payload. It is not an alert: nothing is saved or watched.
+  private startTripChat(chat: number, p: string) {
+    const link = this.tripLinks.get(p);
+    const now = this.d.now();
+    if (!link || now - link.at > TRIP_LINK_MS)
+      return this.send(chat, "Ο σύνδεσμος έληξε. Πάτα πάλι «Στείλε το στο Telegram» στη διαδρομή.");
+    const t = link.trip;
+    const text = [
+      `🚇 Διαδρομή: ${t.from} → ${t.to}`,
+      `Ξεκίνα στις ${t.depart}`,
+      `${t.depart} → ${t.arrive} · ${t.mins}′ · ${changesText(t.transfers)}`,
+      ...t.rides.map(r => `${r.label}${r.headsign ? ` προς ${r.headsign}` : ""}: ${r.from} → ${r.to}`),
+    ].join("\n");
+    this.say(chat, text, { reply_markup: { inline_keyboard: [[{ text: "Άνοιξε τη διαδρομή", url: t.url }]] } });
   }
 
   // /start r…: the rail alert the page left under that payload, for this chat. Its id is the payload, so the
@@ -1276,6 +1344,42 @@ function pushSub(x: unknown): PushSub | null {
   return { endpoint: s.endpoint, keys: { p256dh, auth } };
 }
 
+// A shared trip from the page, or null: a start and end label, clock times, duration, changes and 1..8 rides.
+function tripSpec(x: unknown): { from: string; to: string; depart: string; arrive: string; mins: number; transfers: number;
+  rides: { line: string; from: string; to: string; headsign: string }[]; url?: string } | null {
+  const r = x as Record<string, unknown> | null;
+  if (!r || typeof r !== "object" || Array.isArray(r)) return null;
+  const text = (v: unknown, min: number, max: number) => typeof v === "string" && v.length >= min && v.length <= max;
+  const clock = (v: unknown) => typeof v === "string" && /^([01]?\d|2[0-3]):[0-5]\d$/.test(v);
+  if (!text(r.from, 1, 120) || !text(r.to, 1, 120) || !clock(r.depart) || !clock(r.arrive)) return null;
+  if (typeof r.mins !== "number" || !Number.isInteger(r.mins) || r.mins < 1 || r.mins > 2880) return null;
+  if (typeof r.transfers !== "number" || !Number.isInteger(r.transfers) || r.transfers < 0 || r.transfers > 20) return null;
+  if (r.url !== undefined && !text(r.url, 0, 2048)) return null;
+  const rides = r.rides;
+  if (!Array.isArray(rides) || rides.length < 1 || rides.length > 8) return null;
+  const out: { line: string; from: string; to: string; headsign: string }[] = [];
+  for (const item of rides) {
+    const q = item as Record<string, unknown> | null;
+    if (!q || typeof q !== "object" || Array.isArray(q)) return null;
+    if (!text(q.line, 1, 120) || !/^[A-Za-z0-9_-]+:\S+$/.test(q.line as string)) return null;
+    if (!text(q.from, 1, 120) || !text(q.to, 1, 120) || !text(q.headsign, 0, 120)) return null;
+    out.push({ line: q.line as string, from: q.from as string, to: q.to as string, headsign: q.headsign as string });
+  }
+  return { from: r.from as string, to: r.to as string, depart: r.depart as string, arrive: r.arrive as string,
+    mins: r.mins, transfers: r.transfers, rides: out, ...(r.url !== undefined && { url: r.url as string }) };
+}
+
+// A link in a shared trip's button: https on staseis.gr (or a subdomain), else the site's front page.
+function safeTripUrl(x: unknown): string {
+  if (typeof x !== "string" || x.length > 2048) return TRIP_URL;
+  try {
+    const u = new URL(x);
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return TRIP_URL;
+    if (u.hostname !== "staseis.gr" && !u.hostname.endsWith(".staseis.gr")) return TRIP_URL;
+    return u.href;
+  } catch { return TRIP_URL; }
+}
+
 // A rail alert's spec from the page, or null: its own stop and line (the /v2 ids), a head sign or two, 1..20 min.
 function railSpec(x: unknown): Omit<RailSpec, "until"> | null {
   const r = x as Record<string, unknown> | null;
@@ -1348,6 +1452,7 @@ function carry(a: SavedAlert, ix: TripIndex): boolean {
 }
 
 const lineList = (a: SavedAlert) => a.spec.lines.map(l => l.line).join(", ");
+const key = (s: string) => fold(s).replace(/\s+/g, " ").trim();
 
 function isIndex(b: unknown): b is TripIndex {
   const x = b as TripIndex | null;

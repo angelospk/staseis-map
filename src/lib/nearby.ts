@@ -1,8 +1,12 @@
 // «Κοντά σου»: the stops around a point, grouped by name, with the lines that stop there.
 
+import type { Card } from "./cards";
 import { distanceM } from "./glide";
+import { railStationCard, stationCard } from "./legacy";
+import type { MetroData, MetroStation } from "./metro";
 import { fold } from "./search";
 import { linesAt } from "./stops";
+import type { SuburbanData } from "./suburban";
 import type { TripIndex } from "./trip";
 
 // One group of nearby stops: stops of one name close together, the metres to the nearest of them, and
@@ -72,6 +76,113 @@ export function nearbyPlatforms(ix: TripIndex, at: [number, number], groups: Nea
   }
   return [...stops.values()].sort((a, b) => a.m - b.m);
 }
+
+// Metro data has one entry per line at an interchange (ΣΥΝΤΑΓΜΑ / Σύνταγμα (Κέντρο)): same name within 150 m,
+// or same line set within 100 m, is one station whose lines are all of them (as on the app, near_home.dart).
+export type RailKind = "metro" | "tram" | "suburban";
+export type NearKind = "bus" | RailKind;
+export interface NearRail {
+  kind: RailKind;
+  name: string;
+  lat: number;
+  lon: number;
+  m: number;
+  lines: string[];
+  card: Card;
+}
+export interface NearBus {
+  kind: "bus";
+  id: string;
+  name: string;
+  m: number;
+  lines: string[];
+}
+export type NearPlace = NearBus | NearRail;
+
+export function mergeMetroStations(metro: MetroData): MetroStation[] {
+  const cached = mergedMetro.get(metro);
+  if (cached) return cached;
+  const out: MetroStation[] = [];
+  const lineSets: Set<string>[] = [];
+  for (const s of metro.stations ?? []) {
+    const lines = s.lines ?? [];
+    const set = new Set(lines);
+    const i = out.findIndex((o, k) => {
+      const d = between([o.lat, o.lon], [s.lat, s.lon]);
+      const oset = lineSets[k];
+      return (o.name === s.name && d <= 150) || (d <= 100 && [...oset].every(x => set.has(x)) && [...set].every(x => oset.has(x)));
+    });
+    if (i < 0) {
+      const sorted = [...set].sort(byLine);
+      out.push({ ...s, lines: sorted });
+      lineSets.push(new Set(sorted));
+    } else {
+      const merged = new Set([...out[i].lines, ...lines]);
+      const sorted = [...merged].sort(byLine);
+      out[i] = { ...out[i], lines: sorted };
+      lineSets[i] = new Set(sorted);
+    }
+  }
+  mergedMetro.set(metro, out);
+  return out;
+}
+
+// Metro JSON is immutable for the lifetime of a page. Reuse the merged interchange list
+// while GPS updates recompute only the distance filter.
+const mergedMetro = new WeakMap<MetroData, MetroStation[]>();
+
+const railKindOf = (s: MetroStation): "metro" | "tram" =>
+  s.lines.length > 0 && s.lines.every(l => l.startsWith("T")) ? "tram" : "metro";
+
+// The metro, tram and suburban stations within radiusM of `at` ([lat, lon]), nearest first, one card each.
+export function nearbyRail(at: [number, number], metro: MetroData | null | undefined, suburban: SuburbanData | null | undefined,
+  radiusM = 900): NearRail[] {
+  const out: NearRail[] = [];
+  const seen = new Set<string>();
+  const add = (r: NearRail) => {
+    if (seen.has(r.card.id)) return;
+    seen.add(r.card.id);
+    out.push(r);
+  };
+  if (metro) for (const s of mergeMetroStations(metro)) {
+    const d = between(at, [s.lat, s.lon]);
+    if (d > radiusM) continue;
+    add({ kind: railKindOf(s), name: s.name, lat: s.lat, lon: s.lon, m: Math.round(d), lines: s.lines, card: stationCard(s.name, s.lines) });
+  }
+  if (suburban) for (const s of suburban.stations ?? []) {
+    const d = between(at, [s.lat, s.lon]);
+    if (d > radiusM) continue;
+    add({ kind: "suburban", name: s.name, lat: s.lat, lon: s.lon, m: Math.round(d),
+      lines: [...new Set(s.corridors ?? [])].sort(byLine), card: railStationCard(s.id, s.name) });
+  }
+  return out.sort((a, b) => a.m - b.m);
+}
+
+// The home list's order (as on the app, home_sheet.dart): nearest bus stop first, then nearest rail station, then
+// the rest by distance, at most max. The nearest metro, tram and suburban station within keepM stays even when
+// closer bus stops would fill the list. A bus stop and a station never merge, even with one name.
+export function orderNearby(buses: Omit<NearBus, "kind">[], rails: NearRail[], o: { max?: number; keepM?: number } = {}): NearPlace[] {
+  const max = o.max ?? 8, keepM = o.keepM ?? 1000;
+  const all: NearPlace[] = [
+    ...buses.map(b => ({ ...b, kind: "bus" as const })),
+    ...rails,
+  ].sort((a, b) => a.m - b.m);
+  const first = all.find(p => p.kind === "bus") ?? null;
+  const firstRail = all.find(p => p.kind !== "bus") ?? null;
+  const keep = new Set<NearPlace>();
+  for (const k of ["metro", "tram", "suburban"] as const) {
+    const p = all.find(x => x.kind === k && x.m <= keepM);
+    if (p) keep.add(p);
+  }
+  if (first) keep.add(first);
+  if (firstRail) keep.add(firstRail);
+  const ordered = [first, firstRail, ...all.filter(p => p && p !== first && p !== firstRail)].filter((p): p is NearPlace => p !== null);
+  let room = max - ordered.filter(p => keep.has(p)).length;
+  return ordered.filter(p => keep.has(p) || room-- > 0).slice(0, max);
+}
+
+export const nearKindLabel = (k: NearKind) =>
+  k === "bus" ? "στάση λεωφορείων" : k === "metro" ? "μετρό" : k === "tram" ? "τραμ" : "προαστιακός";
 
 // The lines of the first n groups, once each: what the map shows when «Κοντά σου» opens.
 export function focusLines(groups: NearGroup[], n = 3): string[] {

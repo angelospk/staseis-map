@@ -22,7 +22,8 @@ import { MAX_LINES, selectionIds, splitKnown, toggle } from "./selection";
 import { hitText, type AlertHit, type AlertSpec } from "./alerts";
 import type { Rep } from "./tglink";
 import { assignSlots, colorOf, type LineColor } from "./lineColors";
-import { retryStops, stopPush } from "./push";
+import { retryStops, stopPush, type TripShareSpec } from "./push";
+import type { Itinerary, PlanResponse, PlanStep } from "./plan";
 import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, Status, Vehicle } from "./types";
 import { CardNav, railStepsAside, sameCard, type Card } from "./cards";
 import { busId, busNative, isBusId } from "./busNs";
@@ -67,6 +68,31 @@ function store(key: string, v: unknown) {
   try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode */ }
 }
 const isBool = (v: unknown) => typeof v === "boolean";
+
+// A trip start reminder saved across reloads (TripPlanner): its trip key, the unix second to fire and its text.
+export interface TripRemind { key: string; at: number; text: string }
+export const isTripRemind = (v: unknown) =>
+  typeof v === "object" && v !== null && typeof (v as TripRemind).key === "string" &&
+  typeof (v as TripRemind).at === "number" && Number.isFinite((v as TripRemind).at) && typeof (v as TripRemind).text === "string";
+
+// A trip followed on the map («Ακολούθησέ τη»): its itinerary and steps, the active step, the preview step
+// (null unless looking at another step) and whether the camera follows it.
+export interface TripFollow {
+  active: number;
+  preview: number | null;
+  camera: boolean;
+  steps: PlanStep[];
+  it: Itinerary;
+  r: PlanResponse;
+  itKey: string;
+  from: string;
+  to: string;
+  share: TripShareSpec;
+  shareText: string;
+  remindKey: string;
+  remindAt: number;
+  remindText: string;
+}
 
 // The city of this page load (config.ts computes the same): the path, else ?city=, else the last choice, else Athens.
 // Known before the fields below, because the favourites key and the rail features depend on it.
@@ -149,10 +175,13 @@ export class AppState {
   cityPicked = false;
   // The search modal (B8): closed, or open on a kind filter.
   finder = $state<"all" | "lines" | "stops" | "places" | null>(null);
-  // A trip start reminder (TripPlanner): armed at a unix second, announced once then cleared.
-  tripRemind = $state.raw<{ key: string; at: number; text: string } | null>(null);
+  // A trip start reminder (TripPlanner): armed at a unix second, announced once then cleared. Kept in localStorage.
+  tripRemind = $state.raw<TripRemind | null>(null);
   tripReminded = $state.raw<{ key: string; text: string } | null>(null);
   private tripRemindTimer: ReturnType<typeof setTimeout> | undefined;
+  // The trip being followed on the map («Ακολούθησέ τη»), and a timed trip the planner should open again.
+  tripFollow = $state.raw<TripFollow | null>(null);
+  tripPlannerDetail = $state.raw<string | null>(null);
   // A place from the search modal to plan a trip to: the panel opens the trip planner, which takes it as its end.
   tripTo = $state.raw<Place | null>(null);
   // The same from a stop card's «Ταξίδι από εδώ»: the planner takes it as its start.
@@ -438,6 +467,7 @@ export class AppState {
       for (const p of this.pollers.values()) p.visibilityChanged();
       this.cityPoller?.visibilityChanged();
       if (!document.hidden) {
+        this.catchUpTripRemind();
         if (Date.now() - this.lastTrainStartAt >= 15_000) this.startTrains();
         void this.loadDisruptions();
       }
@@ -714,7 +744,7 @@ export class AppState {
   }
   nearShown = $derived(this.nearOpen && !this.favsOpen && this.stack.length === 0 && !this.selectedPlace);
   // The stop groups near the user, nearest first; the city layer keeps the lines of the nearest ones and dims the rest.
-  nearGroups = $derived(this.stopIx && this.nearAt ? nearbyGroups(this.stopIx, this.nearAt, { max: 4 }) : []);
+  nearGroups = $derived(this.stopIx && this.nearAt ? nearbyGroups(this.stopIx, this.nearAt, { radiusM: 600, max: 8 }) : []);
   nearFocus = $derived(this.nearShown && !this.choosingCity && this.nearGroups.length ? focusLines(this.nearGroups) : null);
 
   setFavOnly(on: boolean) {
@@ -821,6 +851,7 @@ export class AppState {
     if (this.alertSpec) this.setAlert(this.alertSpec);   // a push alert from before the reload
     void retryStops();   // stops of push alerts the server did not confirm
     this.restoreEveningReminder();
+    this.restoreTripRemind();
   }
 
   // A newer explicit reminder choice bumps the revision; a poll's automatic update checks it first.
@@ -834,27 +865,76 @@ export class AppState {
     return true;
   }
 
-  // «Πες μου πότε να ξεκινήσω»: one armed reminder for the open trip; it fires at `at` (unix seconds).
-  setTripRemind(r: { key: string; at: number; text: string } | null) {
+  // «Πες μου πότε να ξεκινήσω»: one armed reminder for the trip; it fires at `at` (unix seconds).
+  setTripRemind(r: TripRemind | null) {
     clearTimeout(this.tripRemindTimer);
     this.tripRemindTimer = undefined;
     this.tripRemind = r;
+    if (r) store("tripRemind", r);
+    else { try { localStorage.removeItem("tripRemind"); } catch { /* private mode */ } }
+    if (r) this.armTripRemind(r);
+  }
+  private armTripRemind(r: TripRemind) {
+    const wait = Math.max(0, r.at * 1000 - this.serverMs());
+    if (wait <= 0) this.fireTripRemind(r);
+    else this.tripRemindTimer = setTimeout(() => this.fireTripRemind(r), wait);
+  }
+  private fireTripRemind(r: TripRemind) {
+    if (this.tripRemind?.key !== r.key) return;
+    clearTimeout(this.tripRemindTimer);
+    this.tripRemindTimer = undefined;
+    this.tripRemind = null;
+    try { localStorage.removeItem("tripRemind"); } catch { /* private mode */ }
+    this.tripReminded = { key: r.key, text: r.text };
+    this.say(`Ώρα να ξεκινήσεις! ${r.text}`);
+    try {
+      if (typeof Notification !== "undefined" && Notification.permission === "granted")
+        new Notification("Ώρα να ξεκινήσεις", { body: r.text });
+    } catch { /* no notifications */ }
+  }
+  // A reminder whose time passed while the tab was hidden fires as soon as it shows again.
+  catchUpTripRemind() {
+    const r = this.tripRemind;
+    if (r && this.serverMs() >= r.at * 1000) this.fireTripRemind(r);
+  }
+  private restoreTripRemind() {
+    const r = stored<unknown>("tripRemind", null, isTripRemind);
     if (!r) return;
-    const fire = () => {
-      if (this.tripRemind?.key !== r.key) return;
-      this.tripRemind = null;
-      this.tripReminded = { key: r.key, text: r.text };
-      this.say(`Ώρα να ξεκινήσεις! ${r.text}`);
-      try {
-        if (typeof Notification !== "undefined" && Notification.permission === "granted")
-          new Notification("Ώρα να ξεκινήσεις", { body: r.text });
-      } catch { /* no notifications */ }
-    };
-    const wait = Math.max(0, r.at * 1000 - (Date.now() + this.clock.ms));
-    if (wait <= 0) fire();
-    else this.tripRemindTimer = setTimeout(fire, wait);
+    this.tripRemind = r as TripRemind;
+    this.armTripRemind(r as TripRemind);
   }
   clearTripReminded() { this.tripReminded = null; }
+
+  // «Ακολούθησέ τη»: the trip on the map, followed step by step. The planner closes, its map path and stops stay.
+  startTripFollow(f: Omit<TripFollow, "active" | "preview" | "camera">) {
+    this.tripPlannerDetail = null;
+    this.tripFollow = { ...f, active: 0, preview: null, camera: true };
+  }
+  setTripFollowActive(n: number) {
+    const f = this.tripFollow;
+    if (!f) return;
+    this.tripFollow = { ...f, active: Math.max(0, Math.min(f.steps.length, n)), preview: null };
+  }
+  setTripFollowPreview(n: number | null) {
+    const f = this.tripFollow;
+    if (!f) return;
+    this.tripFollow = { ...f, preview: n == null ? null : Math.max(0, Math.min(f.steps.length - 1, n)) };
+  }
+  setTripFollowCamera(on: boolean) {
+    const f = this.tripFollow;
+    if (!f || f.camera === on) return;
+    this.tripFollow = { ...f, camera: on };
+  }
+  stopTripFollow() {
+    this.tripFollow = null;
+  }
+  // «Όλα τα βήματα» (TripFocusOverlay): back to the planner with this trip's steps open.
+  openTripSteps() {
+    const f = this.tripFollow;
+    if (!f) return;
+    this.tripPlannerDetail = f.itKey;
+    this.tripFollow = null;
+  }
 
   private restoreEveningReminder() {
     const r = this.eveningReminder;

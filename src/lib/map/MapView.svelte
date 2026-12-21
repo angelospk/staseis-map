@@ -29,7 +29,8 @@
   import { titleCase } from "../nearby";
   import { haloFC, hasLiveQuality, levelClass, levelsByKey, segmentText, type QualityLevel, type Segment, type VehicleQuality } from "../liveQuality";
   import type { LineStatic, Variant } from "../types";
-  import type { AppState } from "../state.svelte";
+  import { planFC } from "../plan";
+  import type { AppState, TripFollow } from "../state.svelte";
   import SpeedLegend from "../ui/SpeedLegend.svelte";
   import { baseGuard, boldFont, lightenDark, styleUrl, type Provider } from "./basemap";
   import { Turners } from "../turn";
@@ -551,6 +552,16 @@
     m.addLayer({ id: "trip-plan-walk", type: "line", source: "trip-plan", filter: ["==", ["get", "kind"], "walk"],
       layout: { "line-join": "round", "line-cap": "round" },
       paint: { "line-color": "#5f6368", "line-width": 4, "line-dasharray": [0, 2] } }, under);
+    // While following («Ακολούθησέ τη»): the active step is brighter and wider; its properties come from planFC.
+    const on = ["==", ["get", "active"], true] as ["==", ["get", string], boolean];
+    const walk = ["==", ["get", "kind"], "walk"] as ["==", ["get", string], string];
+    m.addLayer({ id: "trip-plan-active-casing", type: "line", source: "trip-plan", filter: on,
+      layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ffffff", "line-width": 11 } }, under);
+    m.addLayer({ id: "trip-plan-active-ride", type: "line", source: "trip-plan", filter: ["all", ride, on] as FilterSpecification,
+      layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 7 } }, under);
+    m.addLayer({ id: "trip-plan-active-walk", type: "line", source: "trip-plan", filter: ["all", walk, on] as FilterSpecification,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#5f6368", "line-width": 7, "line-dasharray": [0, 2] } }, under);
   }
 
   // The train under a click (finger margin r), the nearest if several.
@@ -1014,7 +1025,7 @@
         node.querySelector(".maplibregl-ctrl-attrib.maplibregl-compact-show")?.classList.remove("maplibregl-compact-show"), CREDITS_MS);
       node.querySelector(".maplibregl-ctrl-attrib-button")?.addEventListener("click", () => clearTimeout(t), { once: true });
     });
-    m.on("dragstart", () => (follow = false));   // only user gestures fire it
+    m.on("dragstart", () => { follow = false; app.setTripFollowCamera(false); });   // only user gestures fire it
     // The city layer loads the tiles of the view: at first, and 300 ms after the map stops moving (never during a move).
     const reportView = () => {
       if (m.getZoom() >= STOPS_ZOOM - 0.5 && !app.stopIx) loadStops();
@@ -1197,10 +1208,15 @@
     };
     // The view's padding with the bottom sheet on a phone. A card that is still loading (opened from the
     // search) is not in the page yet: assume the sheet's usual half screen.
+    const followReserve = () => {
+      const card = document.querySelector(".follow-card")?.getBoundingClientRect();
+      return card ? Math.max(0, innerHeight - card.top + 16) : 300;   // fallback before the overlay chunk mounts
+    };
     const sheetPad = () => {
       const pp = padding(), card = document.querySelector(".card")?.getBoundingClientRect();
       const pad = typeof pp === "number" ? { top: pp, bottom: pp, left: pp, right: pp } : { ...pp };
-      if (innerWidth < 720) pad.bottom = Math.max(pad.bottom, card ? innerHeight - card.top + 16 : innerHeight * 0.45);
+      if (app.tripFollow) pad.bottom = Math.max(pad.bottom, followReserve());
+      else if (innerWidth < 720) pad.bottom = Math.max(pad.bottom, card ? innerHeight - card.top + 16 : innerHeight * 0.45);
       return pad;
     };
     padNow = sheetPad;
@@ -1471,8 +1487,91 @@
     return () => pins.forEach(p => p.remove());
   });
 
+  // The timed trip on the map: the planner's planFC, or while following the same route with its active step.
+  let lastFollowMode: boolean | null = null;
+  let lastPlanKey = "";
+  let lastPlanData: unknown = null;
   $effect(() => {
-    if (loaded) (map!.getSource("trip-plan") as GeoJSONSource | undefined)?.setData(app.tripPlan ?? EMPTY);
+    if (!loaded) return;
+    const m = map!, src = m.getSource("trip-plan") as GeoJSONSource | undefined;
+    if (!src) return;
+    const f = app.tripFollow;
+    const following = !!f;
+    if (lastFollowMode !== following) {
+      const dim: ExpressionSpecification = ["case", ["==", ["get", "active"], true], 1, 0.25];
+      for (const id of ["trip-plan-casing", "trip-plan-ride", "trip-plan-walk"])
+        if (m.getLayer(id)) m.setPaintProperty(id, "line-opacity", following ? dim : 1);
+      lastFollowMode = following;
+    }
+    const shown = f ? f.preview ?? Math.min(f.active, Math.max(0, f.steps.length - 1)) : -1;
+    const plan = app.tripPlan ?? EMPTY;
+    const key = f ? `follow:${f.itKey}:${shown}` : "base";
+    if (key === lastPlanKey && (!f || plan === lastPlanData)) return;
+    src.setData(f ? planFC(f.it, f.r, { steps: f.steps, active: shown }) : plan);
+    lastPlanKey = key;
+    lastPlanData = plan;
+  });
+
+  // While following: the point of the active (or previewed) step, and where the trip ends on arrival.
+  function followPoint(f: TripFollow): LngLat | null {
+    if (f.preview == null && f.active >= f.steps.length) {
+      const leg = f.it.legs.at(-1);
+      return leg ? [leg.to.lon, leg.to.lat] : [f.r.to.lon, f.r.to.lat];
+    }
+    const k = f.preview ?? Math.min(f.active, Math.max(0, f.steps.length - 1));
+    const st = f.steps[k];
+    if (!st) return null;
+    const at = st.kind === "walk" ? st.to : st.kind === "station" ? st.at : st.fromAt;
+    return [at[1], at[0]];
+  }
+  let followMarker: Marker | null = null;
+  let followEl: HTMLElement | null = null;
+  $effect(() => {
+    if (!loaded) return;
+    const f = app.tripFollow, m = map!;
+    if (!f) {
+      followMarker?.remove();
+      followMarker = null;
+      followEl = null;
+      return;
+    }
+    const at = followPoint(f);
+    if (!at) {
+      followMarker?.remove();
+      followMarker = null;
+      followEl = null;
+      return;
+    }
+    if (!followMarker || !followEl) {
+      followEl = document.createElement("div");
+      followEl.className = "trip-now";
+      followEl.innerHTML = "<i></i>";
+      followMarker = new Marker({ element: followEl, anchor: "center" }).setLngLat(at).addTo(m);
+    } else followMarker.setLngLat(at);
+    const arrived = f.preview == null && f.active >= f.steps.length;
+    const k = f.preview ?? Math.min(f.active, Math.max(0, f.steps.length - 1));
+    followEl.dataset.at = `${at[1]},${at[0]}`;
+    followEl.dataset.step = arrived ? "arrived" : String(k + 1);
+    followEl.dataset.preview = f.preview == null ? "0" : "1";
+    followEl.dataset.camera = f.camera ? "on" : "off";
+  });
+  // The camera follows the step now; a preview step also pans there. Drag cancels camera follow, not the trip.
+  let followCameraKey = "";
+  $effect(() => {
+    if (!loaded) return;
+    const f = app.tripFollow;
+    if (!f) { followCameraKey = ""; return; }
+    const target = f.preview != null ? `p${f.preview}` : f.camera ? `a${f.active}` : "";
+    if (!target) { followCameraKey = ""; return; }
+    const key = `${f.itKey}:${target}`;
+    if (key === followCameraKey) return;
+    const at = followPoint(f);
+    if (!at) return;
+    followCameraKey = key;
+    untrack(() => {
+      const m = map!, pad = padNow();
+      m.easeTo({ center: at, zoom: Math.max(m.getZoom(), 15), padding: pad, duration: reducedMotion.matches ? 0 : 450 });
+    });
   });
 
   // The picked trip's stops: get on, change, get off.
@@ -1754,6 +1853,9 @@
   :global(.segpop b) { font-size: 15px; }
   :global(.segpop.q b) { font-size: inherit; }
   :global(.segpop div) { font-size: 12px; }
+  :global(.trip-now) { pointer-events: none; }
+  :global(.trip-now i) { display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--accent, #0071e3);
+    border: 3px solid #fff; box-shadow: 0 0 0 3px rgba(0, 113, 227, .3), 0 2px 6px rgba(0, 0, 0, .4); }
   .map-error { position: absolute; top: 32%; left: 50%; transform: translateX(-50%); pointer-events: none;
     width: max-content; max-width: calc(100% - 16px); padding: 8px 12px; border-radius: 12px;
     background: var(--warn-bg); box-shadow: var(--shadow); font-size: 13px; text-align: center; }

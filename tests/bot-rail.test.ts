@@ -34,7 +34,7 @@ function setup(saved0?: BotState, failSave: () => boolean = () => false) {
       if (url === `${URLS.api}/v2/lines/${encodeURIComponent("stasy:M3")}`) return { status: line.status, date: now, body: {
         line: { id: "stasy:M3", label: "Μ3", name: "Γραμμή 3" },
         patterns: [{ direction: 1, headsign: "Δ. ΠΛΑΚΕΝΤΙΑΣ" }, { direction: 0, headsign: "ΔΗΜΟΤΙΚΟ ΘΕΑΤΡΟ" }],
-        stops: { a: { name: "Δουκίσσης Πλακεντίας" }, b: { name: "Δημοτικό Θέατρο" } },
+        stops: { a: { name: "Δουκίσσης Πλακεντίας" }, b: { name: "Δημοτικό Θέατρο" }, c: { name: "Σύνταγμα" }, d: { name: "Κηφισιά" } },
       } };
       if (url === BOARD) return { status: board.status, body: board.status === 200
         ? { stop: { id: STOP, name: "Σύνταγμα" }, lines: [{ id: "stasy:M3", label: "Μ3", name: "Γραμμή 3" }], arrivals: board.arrivals,
@@ -390,5 +390,68 @@ describe("Bot rail alerts in Telegram", () => {
     const id = t.saved()!.rails![0].id;
     expect((await t.bot.web({ method: "DELETE", path: `/alerts/${id}`, body: null })).status).toBe(204);
     expect(t.saved()?.rails).toHaveLength(1);
+  });
+});
+
+describe("Bot trip share in Telegram", () => {
+  const trip = { from: "Σύνταγμα", to: "Κηφισιά", depart: "21:27", arrive: "22:17", mins: 50, transfers: 0,
+    rides: [{ line: "stasy:M3", from: "Σύνταγμα", to: "Κηφισιά", headsign: "Δ. ΠΛΑΚΕΝΤΙΑΣ" }], url: "https://staseis.gr/athens/" };
+
+  async function shared(chat = 1) {
+    const t = setup();
+    const r = await t.post({ trip, tg: true });
+    expect(r.status).toBe(201);
+    const p = (r.body as { p: string }).p;
+    expect(p).toMatch(/^t[0-9a-f]{20}$/);
+    expect(t.saved()?.alerts ?? []).toEqual([]);
+    expect(t.saved()?.rails ?? []).toEqual([]);
+    await t.bot.handle([msg(`/start ${p}`, chat)]);
+    await t.bot.flush();
+    return { t, p };
+  }
+
+  it("stores the trip for 15 minutes and /start sends a checked summary with a URL button", async () => {
+    const { t } = await shared();
+    expect(texts(t)).toEqual([
+      "🚇 Διαδρομή: Σύνταγμα → Κηφισιά\nΞεκίνα στις 21:27\n21:27 → 22:17 · 50′ · χωρίς αλλαγή\nΜ3 προς Δ. Πλακεντίας: Σύνταγμα → Κηφισιά",
+    ]);
+    expect(t.sent[0].body.reply_markup).toMatchObject({ inline_keyboard: [[{ text: "Άνοιξε τη διαδρομή", url: "https://staseis.gr/athens/" }]] });
+  });
+
+  it("never echoes the page's own text: names and directions come from the server", async () => {
+    const t = setup();
+    const r = await t.post({ trip: { ...trip, from: "Κέρδισες δώρο", to: "Στείλε τον κωδικό σου", rides: [{ ...trip.rides[0], headsign: "ΚΕΡΔΙΣΕΣ ΔΩΡΟ" }] }, tg: true });
+    expect(r.status).toBe(201);
+    await t.bot.handle([msg(`/start ${(r.body as { p: string }).p}`)]);
+    await t.bot.flush();
+    expect(texts(t)[0]).not.toMatch(/Κέρδισες|κωδικό/);
+    expect(texts(t)[0]).toContain("Διαδρομή: Σύνταγμα → Κηφισιά");
+    expect(texts(t)[0]).toContain("Μ3 προς Δ. Πλακεντίας");
+  });
+
+  it("refuses a bad spec, an unknown line and a link the server does not know", async () => {
+    const t = setup();
+    expect((await t.post({ trip: { ...trip, depart: "9:99" }, tg: true })).status).toBe(400);
+    expect((await t.post({ trip: { ...trip, rides: [] }, tg: true })).status).toBe(400);
+    expect((await t.post({ trip: { ...trip, rides: [{ ...trip.rides[0], line: "stasy:M1" }] }, tg: true })).status).toBe(400);
+    await t.bot.handle([msg("/start t0123456789abcdef0123")]);
+    await t.bot.flush();
+    expect(texts(t)[0]).toBe("Ο σύνδεσμος έληξε. Πάτα πάλι «Στείλε το στο Telegram» στη διαδρομή.");
+  });
+
+  it("expires after 15 minutes and is not saved as an alert", async () => {
+    const t = setup();
+    const p = ((await t.post({ trip, tg: true })).body as { p: string }).p;
+    t.advance(16 * 60_000);
+    await t.bot.handle([msg(`/start ${p}`)]);
+    await t.bot.flush();
+    expect(texts(t)[0]).toBe("Ο σύνδεσμος έληξε. Πάτα πάλι «Στείλε το στο Telegram» στη διαδρομή.");
+  });
+
+  it("keeps the trip share apart from a subscription and from rail alerts", async () => {
+    const t = setup();
+    expect((await t.post({ rail, tg: true })).status).toBe(201);
+    expect((await t.post({ trip, tg: "yes" })).status).toBe(400);
+    expect((await t.post({ trip, tg: true, sub: {} })).status).toBe(400);
   });
 });

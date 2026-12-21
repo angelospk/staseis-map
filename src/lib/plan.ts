@@ -358,19 +358,33 @@ export function otherRoutes<T extends { line: string }, X extends { legs: { line
   };
 }
 
-export function planFC(it: Itinerary, r: PlanResponse): FeatureCollection<LineString> {
+// The geometry of an itinerary on the map. With following (`steps`, `active` = the step's index), each leg also
+// says whether it is the active step and which step it belongs to; without them the properties are unchanged.
+export function planFC(it: Itinerary, r: PlanResponse, o?: { steps: PlanStep[]; active: number }): FeatureCollection<LineString> {
+  const legs = it.legs.filter(l => !(l.kind === "walk" && l.distance_m === 0));
+  const legStep: (number | undefined)[] = [];
+  if (o) {
+    let si = 0;
+    for (const l of legs) {
+      while (si < o.steps.length && o.steps[si].kind === "station") si++;
+      const st = o.steps[si];
+      if (st && st.kind === l.kind) {
+        legStep.push(si);
+        si++;
+      } else legStep.push(undefined);
+    }
+  }
   return {
     type: "FeatureCollection",
-    features: it.legs
-      .filter(l => !(l.kind === "walk" && l.distance_m === 0))
-      .map(l => ({
-        type: "Feature" as const,
-        properties: {
-          kind: l.kind,
-          color: l.kind === "ride" ? r.lines[l.line ?? ""]?.color || COLOR : null,
-        },
-        geometry: { type: "LineString" as const, coordinates: l.shape.map(flip) },
-      })),
+    features: legs.map((l, k) => ({
+      type: "Feature" as const,
+      properties: {
+        kind: l.kind,
+        color: l.kind === "ride" ? r.lines[l.line ?? ""]?.color || COLOR : null,
+        ...(o ? { active: legStep[k] === o.active, ...(legStep[k] != null ? { step: legStep[k] } : {}) } : {}),
+      },
+      geometry: { type: "LineString" as const, coordinates: l.shape.map(flip) },
+    })),
   };
 }
 

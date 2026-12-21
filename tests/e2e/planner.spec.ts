@@ -178,10 +178,13 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
   await page.evaluate(() => {
     const w = window as unknown as { __open: string[] };
     w.__open = [];
-    window.open = (u?: string | URL) => { w.__open.push(String(u)); return null; };
+    window.open = (u?: string | URL) => {
+      w.__open.push(String(u));
+      return { location: { set href(v: string) { w.__open.push(String(v)); } } } as unknown as Window;
+    };
   });
-  await page.getByRole("checkbox", { name: /Στείλε το στο Telegram/ }).check();
-  const opened = new URL(await page.evaluate(() => (window as unknown as { __open: string[] }).__open[0]));
+  await page.getByRole("button", { name: "Στείλε το στο Telegram" }).click();
+  const opened = new URL(await page.evaluate(() => (window as unknown as { __open: string[] }).__open.at(-1)!));
   expect(opened.origin + opened.pathname).toBe("https://t.me/share/url");
   const text = opened.searchParams.get("text")!;
   expect(text).toContain("Διαδρομή: Σύνταγμα → Κηφισιά");
@@ -217,7 +220,7 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
   await expect(page.locator(".trip .summary")).toBeVisible();
   await page.locator(".trip .summary").click();
   await expect(steps).toBeVisible();
-  expect(net.missing.filter(u => !/fonts|sprites|vehicles\/tiles|\/v2\/lines\/(stasy|oasa)/.test(u))).toEqual([]);
+  expect(net.missing.filter(u => !/fonts|sprites|vehicles\/tiles|\/v2\/lines\/(stasy|oasa)|push\.staseis\.gr\/alerts/.test(u))).toEqual([]);
   expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
 });
 
@@ -243,7 +246,7 @@ test("«Ακολούθησέ τη» walks a trip step by step with Next", async 
   await plan(page);
   await page.locator(".cards .card").first().click();
   await page.getByRole("button", { name: "Ακολούθησέ τη" }).click();
-  const box = page.locator(".followbox");
+  const box = page.locator(".follow-card");
   await expect(box).toBeVisible();
   await expect(box).toContainText("Βήμα 1 από");
   await expect(box).toContainText("Περπάτημα");
@@ -254,29 +257,31 @@ test("«Ακολούθησέ τη» walks a trip step by step with Next", async 
     await box.getByRole("button", { name: /Επόμενο βήμα/ }).click();
   }
   await expect(box).toContainText("Έφτασες: Κηφισιά");
-  await box.getByRole("button", { name: "Τέλος" }).click();
+  await box.getByRole("button", { name: "Σταμάτα" }).click();
   await expect(box).toHaveCount(0);
 });
+
+function boxOrFollow(page: import("@playwright/test").Page) { return page.locator(".follow-card"); }
 
 test("the start reminder and the Telegram switch: «Πες μου πότε να ξεκινήσω» and the start time in the message", async ({ page, net }) => {
   await net.replay("athens-trip");
   await plan(page);
   await page.locator(".cards .card").first().click();
+  await page.getByRole("button", { name: "Ακολούθησέ τη" }).click();
   await page.evaluate(() => {
     const w = window as unknown as { __open: string[] };
     w.__open = [];
     window.open = (u?: string | URL) => { w.__open.push(String(u)); return null; };
   });
-  const tg = page.getByRole("checkbox", { name: /Στείλε το στο Telegram/ });
-  await expect(tg).not.toBeChecked();
-  await tg.check();
-  const opened = new URL(await page.evaluate(() => (window as unknown as { __open: string[] }).__open[0]));
-  expect(opened.searchParams.get("text")).toContain("Ξεκίνα στις 21:27");
+  const tg = page.getByRole("button", { name: "Στείλε το στο Telegram" });
+  await tg.click();
+  await expect(boxOrFollow(page).locator(".ftg")).toContainText("Άνοιξε το Telegram");
+  await expect(boxOrFollow(page).locator(".ftg")).toContainText("Ξεκίνα στις 21:27");
   const rem = page.getByRole("checkbox", { name: /Πες μου πότε να ξεκινήσω/ });
   await rem.check();
   await expect(rem).toBeChecked();
-  await expect(page.locator(".rrow").first()).toContainText("Θα σου πω στις 21:27");
-  await expect(page.locator(".rrow").nth(1)).toContainText("Άνοιξε το Telegram");
+  await expect(page.locator(".fremind")).toContainText("Θα σου πω στις 21:27");
+  await expect(page.locator(".ftg")).toContainText("Άνοιξε το Telegram");
   await page.clock.fastForward(5 * 60_000);
   await expect(page.getByRole("alert")).toContainText("Ώρα να ξεκινήσεις");
   await expect(page.getByRole("alert")).toContainText("ξεκίνα στις 21:27");
@@ -288,7 +293,7 @@ test("mobile toolbar pages: gear settings, help and planner are full screen with
   await net.replay("athens-trip");
   await page.goto("/athens/");
   const gear = page.getByRole("button", { name: "Ρυθμίσεις", exact: true });
-  await expect(gear.locator("svg.gear")).toBeVisible();
+  await expect(gear.locator("svg.icon")).toBeVisible();
   await expect(gear.locator("svg path[d^='M2 10S5']")).toHaveCount(0);
   await gear.click();
   const view = page.viewportSize()!;

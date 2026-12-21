@@ -1,13 +1,23 @@
+<script lang="ts" module>
+  import type { V2Arrival as BoardArrival } from "../v2";
+
+  // The last boards of nearby stops, kept while the panel is closed: reopened, they show at once.
+  const boardCache = new Map<string, BoardArrival[]>();
+</script>
+
 <script lang="ts">
-  // «Κοντά σου»: the bus stops near the user (nearby.ts), nearest first, each with its next buses. Opens with the page
-  // when the location is allowed (MapView), and again from the locate button; × closes it until the next open.
-  // Shown while no card and no favourites are open. Live data from /v2, asked again every 30 s while it shows.
+  // «Κοντά σου»: the bus stops and rail stations near the user (nearby.ts), nearest first, each bus stop with its
+  // next buses. Opens with the page when the location is allowed (MapView), and again from the locate button; ×
+  // closes it until the next open. Shown while no card and no favourites are open. Live data from /v2, asked
+  // again every 15 s while it shows, also when the tab comes back or the network returns.
   import { geocode } from "../geocode";
   import { placeSearch, type PlaceAnswer } from "../placeSearch";
   import { untrack } from "svelte";
-  import { fetchV2Stop } from "../api";
+  import { getJSON } from "../api";
+  import { API_BASE } from "../config";
   import { busVehicleCard } from "../legacy";
-  import { distText, elsewhere, foldRows, rowNote, titleCase, walkMin, nearbyPlatforms } from "../nearby";
+  import { distText, elsewhere, foldRows, nearKindLabel, nearbyPlatforms, nearbyRail, orderNearby, rowNote, titleCase, walkMin,
+    type NearBus, type NearPlace, type NearRail } from "../nearby";
   import { toward } from "../stops";
   import { stopRows, type StopRow, type V2Arrival } from "../v2";
   import type { AppState } from "../state.svelte";
@@ -49,62 +59,101 @@
 
   $effect(() => { if (app.nearPin) area = ""; });
 
-  const POLL_MS = 30_000, PARALLEL = 6, ROWS = 2;
+  const POLL_MS = 15_000, PARALLEL = 6, ROWS = 2;
   const native = (id: string) => id.slice(id.indexOf(":") + 1);
 
   // Each stop's arrivals, by GTFS id; failed: no answer yet for it.
   let boards = $state.raw<Record<string, V2Arrival[]>>({});
 
-  $effect(() => { if (app.nearShown) void app.loadStops(); });
+  $effect(() => {
+    if (!app.nearShown) return;
+    void app.loadStops();
+    app.loadMetro();
+    app.loadSuburban();
+  });
 
   // The city of the last fix (myPos is [lat, lon]), and whether the map shows another one: then the user picks or taps.
   const fixCity = $derived(app.myPos ? nearestCity([app.myPos[1], app.myPos[0]]) : null);
   const away = $derived(elsewhere({ fixCity, cityId: app.cityId, hasPos: !!app.myPos, locked: app.cityLocked }));
 
-  const stops = $derived(app.stopIx && app.nearAt ? nearbyPlatforms(app.stopIx, app.nearAt, app.nearGroups) : []);
-  const ids = $derived(app.nearGroups.flatMap(g => g.ids));
-  const idKey = $derived(ids.join("|"));
+  // The bus stops (≤ 600 m) and the metro, tram and suburban stations (≤ 900 m), merged and ordered as on the app,
+  // at most 8 cards in all; the nearest station of each kind within 1 km stays even when buses would fill the list.
+  const stops = $derived(app.nearShown && app.stopIx && app.nearAt ? nearbyPlatforms(app.stopIx, app.nearAt, app.nearGroups) : []);
+  const rails = $derived(app.nearShown && app.nearAt ? nearbyRail(app.nearAt, app.metro, app.suburban, 900) : []);
+  const places = $derived(orderNearby(stops, rails, { max: 8, keepM: 1000 }));
+  const buses = $derived(places.filter((p): p is NearBus => p.kind === "bus"));
+  const ids = $derived(buses.map(p => p.id));
+  const idKey = $derived([...ids].sort().join("|"));
 
   $effect(() => {
     if (!app.nearShown || app.choosingCity || !idKey) return;
     const want = untrack(() => ids);
-    // Only the stops near now: the boards of the ones passed on the way go.
-    untrack(() => { boards = Object.fromEntries(Object.entries(boards).filter(([k]) => want.includes(k))); });
+    // Only the stops near now: the boards of the ones passed on the way go; cached boards show at once.
+    untrack(() => {
+      const next: Record<string, V2Arrival[]> = {};
+      for (const id of want) { const cached = boardCache.get(id); if (cached) next[id] = cached; }
+      boards = next;
+    });
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let busy = false;
     const load = async () => {
-      if (document.visibilityState !== "hidden") {
-        const nextBoards: Record<string, V2Arrival[]> = {};
-        let next = 0;
-        const worker = async () => {
-          while (next < want.length && !ac.signal.aborted && document.visibilityState !== "hidden") {
-            const id = want[next++], r = await fetchV2Stop(busId(id));
-            if (ac.signal.aborted) return;
-            const b = r.body as { arrivals?: V2Arrival[] } | null;
-            if (r.status === 200 && b) nextBoards[id] = b.arrivals ?? [];
-          }
-        };
-        await Promise.all(Array.from({ length: Math.min(PARALLEL, want.length) }, worker));
-        if (!ac.signal.aborted && Object.keys(nextBoards).length) boards = { ...boards, ...nextBoards };
+      if (busy) return;
+      busy = true;
+      try {
+        if (document.visibilityState !== "hidden") {
+          const nextBoards: Record<string, V2Arrival[]> = {};
+          let next = 0;
+          const worker = async () => {
+            while (next < want.length && !ac.signal.aborted && document.visibilityState !== "hidden") {
+              const id = want[next++], r = await getJSON(`${API_BASE}/v2/stops/${encodeURIComponent(busId(id))}`,
+                AbortSignal.any([ac.signal, AbortSignal.timeout(10_000)]));
+              if (ac.signal.aborted) return;
+              const b = r.body as { arrivals?: V2Arrival[] } | null;
+              if (r.status === 200 && b && Array.isArray(b.arrivals)) {
+                nextBoards[id] = b.arrivals;
+                boardCache.set(id, b.arrivals);
+              }
+            }
+          };
+          await Promise.all(Array.from({ length: Math.min(PARALLEL, want.length) }, worker));
+          if (!ac.signal.aborted && Object.keys(nextBoards).length) boards = { ...boards, ...nextBoards };
+        }
+      } finally {
+        busy = false;
+        if (!ac.signal.aborted) timer = setTimeout(load, POLL_MS);
       }
-      if (!ac.signal.aborted) timer = setTimeout(load, POLL_MS);
     };
+    const wake = () => {
+      if (ac.signal.aborted || document.visibilityState === "hidden") return;
+      clearTimeout(timer);
+      void load();
+    };
+    document.addEventListener("visibilitychange", wake);
+    addEventListener("online", wake);
     void load();
-    return () => { ac.abort(); clearTimeout(timer); };
+    return () => {
+      ac.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wake);
+      removeEventListener("online", wake);
+    };
   });
 
   // One stop at a time shows all its lines («Όλες ▾»); the others show their next ROWS buses.
   let openKey = $state<string | null>(null);
 
   // Keep arrivals and quiet lines separate per platform; a missing answer never borrows the other side.
-  const entries = $derived.by(() => {
+  type Entry = { place: NearRail; board: null } | { place: NearBus; board: { rows: StopRow[]; quiet: string[] } | null };
+  const entries = $derived.by((): Entry[] => {
     const nowS = app.serverTick / 1000;
-    return stops.map(stop => {
-      const arrivals = boards[stop.id];
-      if (!arrivals) return { stop, board: null };
+    return places.map((place): Entry => {
+      if (place.kind !== "bus") return { place, board: null };
+      const arrivals = boards[place.id] ?? boardCache.get(place.id);
+      if (!arrivals) return { place, board: null };
       const rows = stopRows(arrivals, nowS);
       const moving = new Set(rows.map(r => native(r.line)));
-      return { stop, board: { rows, quiet: stop.lines.filter(l => !moving.has(l)) } };
+      return { place, board: { rows, quiet: place.lines.filter(l => !moving.has(l)) } };
     });
   });
 
@@ -156,55 +205,76 @@
 {#snippet arrivals()}
     {#if !app.stopIx}
       <p class="muted">Φορτώνω τις στάσεις…</p>
-    {:else if !stops.length}
+    {:else if !places.length}
       <p class="muted">Καμία στάση σε 1 χλμ.</p>
     {:else}
-      {#each entries as { stop, board: b } (stop.id)}
-        {@const open = openKey === stop.id}
-        {@const f = b ? foldRows(b.rows, b.quiet, ROWS, open) : { shown: [], rest: stop.lines, more: true }}
-        {@const shown = f.shown}
-        {@const rest = f.rest}
-        {@const name = titleCase(stop.name)}
-        <section class="stop" aria-label="Στάση {name}">
-          <div class="shead">
-            <div class="who">
-              <button type="button" class="name" onclick={() => app.push({ kind: "stop", id: busId(stop.id), title: name })}>
-                <span>{name}<Toward dir={towardsOfId(app.stopIx, busId(stop.id))} sep /></span><span class="go" aria-hidden="true">›</span>
-              </button>
-              <div class="meta">στάση λεωφορείων · {distText(stop.m)}</div>
+      {#each entries as e (e.place.kind === "bus" ? `b:${e.place.id}` : `r:${e.place.card.id}`)}
+        {#if e.place.kind === "bus"}
+          {@const stop = e.place}
+          {@const b = e.board}
+          {@const open = openKey === stop.id}
+          {@const f = b ? foldRows(b.rows, b.quiet, ROWS, open) : { shown: [], rest: stop.lines, more: true }}
+          {@const shown = f.shown}
+          {@const rest = f.rest}
+          {@const name = titleCase(stop.name)}
+          <section class="stop" aria-label="Στάση {name}">
+            <div class="shead">
+              <div class="who">
+                <button type="button" class="name" onclick={() => app.push({ kind: "stop", id: busId(stop.id), title: name })}>
+                  <span>{name}<Toward dir={towardsOfId(app.stopIx, busId(stop.id))} sep /></span><span class="go" aria-hidden="true">›</span>
+                </button>
+                <div class="meta">{nearKindLabel("bus")} · {distText(stop.m)}</div>
+              </div>
+              <span class="walk" title="Περίπου {walkMin(stop.m)}′ με τα πόδια"><Icon name="walk" size={15} /><span class="sr">Με τα πόδια περίπου</span>{walkMin(stop.m)}′</span>
             </div>
-            <span class="walk" title="Περίπου {walkMin(stop.m)}′ με τα πόδια"><Icon name="walk" size={15} /><span class="sr">Με τα πόδια περίπου</span>{walkMin(stop.m)}′</span>
-          </div>
-          {#if !b}
-            <div class="loading" role="status" aria-label="Φόρτωση"><div class="skel"><i></i><span><i></i><i></i></span><i></i></div><div class="skel"><i></i><span><i></i><i></i></span><i></i></div></div>
-          {:else if !b.rows.length}
-            <p class="muted pad">Καμία άφιξη τώρα.</p>
-          {/if}
-          {#each shown as r (r.line + "|" + (r.dir ?? r.headsign))}
-            {@const bd = badge(r.line)}
-            {@const n = rowNote(r.times[0])}
-            <button type="button" class="row" onclick={() => openRow(r)}>
-              <span class="pill" style:--c={bd.bg} style:--t={bd.fg}>{bd.label}</span>
-              <span class="dest"><b>→ {titleCase(toward(r.headsign))}</b><small class={n.tone}>{n.text}</small></span>
-              <span class="when"><Eta text={whenText(r.times[0].at, app.serverNow)} live={r.times[0].live} />{#if r.times[1]}<small>μετά {whenText(r.times[1].at, app.serverNow)}</small>{/if}</span>
-            </button>
-          {/each}
-          {#if open && b?.quiet.length}
-            <p class="quiet">Χωρίς λεωφορείο κοντά τώρα: {b.quiet.join(", ")}</p>
-          {/if}
-          {#if f.more}
-            <button type="button" class="more" aria-expanded={open} onclick={() => (openKey = open ? null : stop.id)}>
-              <span class="chips">
-                {#if !open}
-                  {#each rest.slice(0, 3) as l (l)}<span class="chip">{l}</span>{/each}
-                  {#if rest.length > 3}<span class="chip">+{rest.length - 3}</span>{/if}
+            {#if !b}
+              <div class="loading" role="status" aria-label="Φόρτωση"><div class="skel"><i></i><span><i></i><i></i></span><i></i></div><div class="skel"><i></i><span><i></i><i></i></span><i></i></div></div>
+            {:else if !b.rows.length}
+              <p class="muted pad">Καμία άφιξη τώρα.</p>
+            {/if}
+            {#each shown as r (r.line + "|" + (r.dir ?? r.headsign))}
+              {@const bd = badge(r.line)}
+              {@const n = rowNote(r.times[0])}
+              <button type="button" class="row" onclick={() => openRow(r)}>
+                <span class="pill" style:--c={bd.bg} style:--t={bd.fg}>{bd.label}</span>
+                <span class="dest"><b>→ {titleCase(toward(r.headsign))}</b><small class={n.tone}>{n.text}</small></span>
+                <span class="when"><Eta text={whenText(r.times[0].at, app.serverNow)} live={r.times[0].live} />{#if r.times[1]}<small>μετά {whenText(r.times[1].at, app.serverNow)}</small>{/if}</span>
+              </button>
+            {/each}
+            {#if open && b?.quiet.length}
+              <p class="quiet">Χωρίς λεωφορείο κοντά τώρα: {b.quiet.join(", ")}</p>
+            {/if}
+            {#if f.more}
+              <button type="button" class="more" aria-expanded={open} onclick={() => (openKey = open ? null : stop.id)}>
+                <span class="chips">
+                  {#if !open}
+                    {#each rest.slice(0, 3) as l (l)}<span class="chip">{l}</span>{/each}
+                    {#if rest.length > 3}<span class="chip">+{rest.length - 3}</span>{/if}
+                  {/if}
+                </span>
+                <span class="lbl">{open ? "Λιγότερα" : `Όλες (${stop.lines.length})`}</span>
+                <span class="chev" class:up={open}><Icon name="chevron" size={14} /></span>
+              </button>
+            {/if}
+          </section>
+        {:else}
+          {@const rail = e.place}
+          {@const name = titleCase(rail.name)}
+          <section class="stop rail" aria-label="Στάση {name}">
+            <div class="shead">
+              <div class="who">
+                <button type="button" class="name" onclick={() => app.push(rail.card)}>
+                  <span><Icon name={rail.kind} size={17} />{name}<span class="go" aria-hidden="true">›</span></span>
+                </button>
+                <div class="meta">{nearKindLabel(rail.kind)} · {distText(rail.m)}</div>
+                {#if rail.lines.length}
+                  <div class="rlines">{#each rail.lines as l (l)}<span class="chip">{l}</span>{/each}</div>
                 {/if}
-              </span>
-              <span class="lbl">{open ? "Λιγότερα" : `Όλες (${stop.lines.length})`}</span>
-              <span class="chev" class:up={open}><Icon name="chevron" size={14} /></span>
-            </button>
-          {/if}
-        </section>
+              </div>
+              <span class="walk" title="Περίπου {walkMin(rail.m)}′ με τα πόδια"><Icon name="walk" size={15} /><span class="sr">Με τα πόδια περίπου</span>{walkMin(rail.m)}′</span>
+            </div>
+          </section>
+        {/if}
       {/each}
     {/if}
 {/snippet}
@@ -283,7 +353,10 @@
   .picks .tag { display: block; margin-top: 1px; color: var(--muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; }
   .picks .chip[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .stop { margin: 0 0 10px; padding: 12px 14px 2px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
+  .stop.rail { padding-bottom: 12px; }
   .stop:last-child { margin-bottom: 2px; }
+  .rlines { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .rlines .chip { padding: 2px 8px; }
   .shead { display: flex; align-items: flex-start; gap: 10px; padding-bottom: 6px; }
   .who { flex: 1; min-width: 0; }
   .name { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 28px; padding: 0; border: 0; background: none;
