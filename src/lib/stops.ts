@@ -249,7 +249,8 @@ export function arrivalGroups(arrivals: StopArrival[], nowMs: number): ArrivalGr
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { line: a.line, headsign: a.headsign, variant: a.variant, times: [] }));
     if (g.times.length >= 3) continue;
-    const t: ArrivalTime = { min: Math.max(0, Math.round((a.at * 1000 - nowMs) / 60_000)), vehicle: a.vehicle, late: Math.round(a.delay_s / 60) };
+    const left = a.at * 1000 - nowMs;
+    const t: ArrivalTime = { min: left < 45_000 ? 0 : Math.max(1, Math.round(left / 60_000)), vehicle: a.vehicle, late: Math.round(a.delay_s / 60) };
     if (a.stops_away === 1 && a.distance_m != null && a.distance_m <= HERE_M) t.here = true;
     if (a.stops_away != null && a.stops_away >= 2) t.away = a.stops_away;
     if (a.trip_id === null) { t.est = true; t.late = 0; }

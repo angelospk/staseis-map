@@ -56,7 +56,7 @@ export function vehiclePhrase(q: VehicleQuality | null | undefined, delay_s: num
   if (q.basis === "schedule") {
     if (typeof delay_s !== "number" || !Number.isFinite(delay_s)) return unknownText();
     const m = Math.floor(Math.abs(delay_s) / 60);   // whole minutes; under one is still on time
-    if (m === 0) return { text: "στην ώρα", level };
+    if (m === 0) return { text: "στην ώρα του", level };
     return { text: q.early || delay_s < 0 ? `νωρίτερα ${m}′` : `+${m}′`, level };
   }
   return unknownText();
