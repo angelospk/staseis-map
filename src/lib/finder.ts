@@ -56,6 +56,7 @@ function wordStarts(name: string, q: string): boolean {
 
 interface StopIndexPrep {
   folded: string[];
+  greeklish?: string[];
   busOnly: Uint8Array;
   chipMask: Uint8Array;
 }
@@ -106,9 +107,11 @@ export function findStops(stops: StopEntry[], query: string, chips: Chip[]): Sto
       buckets[base + prep.busOnly[i]].push(stops[i]);
     }
   } else {
+    // Lazily cache greeklish names once per stop index so Latin search avoids recomputing on every keystroke.
+    const names = prep.greeklish ?? (prep.greeklish = stops.map(s => greeklish(s[1])));
     for (let i = 0; i < n; i++) {
       if (wantMask && !(prep.chipMask[i] & wantMask)) continue;
-      const name = greeklish(stops[i][1]);
+      const name = names[i];
       let r = 99;
       for (let j = 0; j < qs.length; j++) {
         const q = qs[j];

@@ -23,7 +23,7 @@ describe("busStopsFC", () => {
     const fc = busStopsFC(ix);
     expect(fc.features).toHaveLength(4);
     expect(fc.features[1]).toEqual({ type: "Feature", id: 1, geometry: { type: "Point", coordinates: [23.7, 37.9804] },
-      properties: { i: 1, name: "ΑΓΙΟΣ ΝΙΚΟΛΑΟΣ" } });
+      properties: { i: 1 } });
   });
 });
 

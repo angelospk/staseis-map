@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SwrCache } from "../src/lib/swr";
+import { lruGet, lruSet, SwrCache } from "../src/lib/swr";
 
 const ok = (body: unknown) => ({ status: 200, body });
 
@@ -39,5 +39,19 @@ describe("SwrCache", () => {
     const c = new SwrCache(() => 0, 2);
     for (const k of ["a", "b", "c"]) await c.get(k, 1000, async () => ok(k));
     expect([c.peek("a"), c.peek("b")?.body, c.peek("c")?.body]).toEqual([undefined, "b", "c"]);
+  });
+});
+
+describe("lruGet / lruSet", () => {
+  it("caps size and refreshes recency on get", () => {
+    const m = new Map<string, number>();
+    lruSet(m, "a", 1, 2);
+    lruSet(m, "b", 2, 2);
+    expect(lruGet(m, "a")).toBe(1); // "a" becomes most recently used
+    lruSet(m, "c", 3, 2); // evicts "b", keeps "a" and "c"
+    expect(m.has("b")).toBe(false);
+    expect(lruGet(m, "a")).toBe(1);
+    expect(lruGet(m, "c")).toBe(3);
+    expect(m.size).toBe(2);
   });
 });

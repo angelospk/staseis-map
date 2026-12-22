@@ -67,7 +67,7 @@
   });
   const trip = $derived.by((): PlanSummary | null => {
     if (!plan) return null;
-    const now = app.serverNow / 1000;
+    const now = app.serverTick / 1000;
     const it = plan.itineraries.find(x => x.depart_at > now - 60);
     return it ? planSummary(it, plan, now) : null;
   });
@@ -197,7 +197,7 @@
       {/if}
     </span>
     {#if r}
-      <span class="right"><span class="mins">{whenText(r.times[0].at, app.serverNow)}</span></span>
+      <span class="right"><span class="mins">{whenText(r.times[0].at, app.serverTick)}</span></span>
     {/if}
   </button>
 {/if}

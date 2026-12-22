@@ -21,7 +21,17 @@ describe("data/municipal", () => {
     for (const f of files) for (const l of parseTimetable(JSON.parse(readFileSync(join(dir, f), "utf8")))!.lines)
       for (const r of l.routes) { expect(seen.get(r), `${r} in ${f} and ${seen.get(r)}`).toBeUndefined(); seen.set(r, f); }
   });
-  it("loads every file in the app", async () => {
-    expect((await loadTimetables()).length).toBe(files.length);
+  it("loads every file from the combined /municipal-times.json bundle (without watch lists)", async () => {
+    const tables = files.map(f => {
+      const { watch: _, ...rest } = parseTimetable(JSON.parse(readFileSync(join(dir, f), "utf8")))!;
+      return rest;
+    });
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ v: 1, tables }), { status: 200 })) as typeof fetch;
+    try {
+      expect((await loadTimetables("https://example.test/municipal-times.json")).length).toBe(files.length);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

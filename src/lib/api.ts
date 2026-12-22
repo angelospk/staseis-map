@@ -146,6 +146,7 @@ export const peekV2Line = (id: string) => railCache.peek(`${API_BASE}/v2/lines/$
 export const peekV2LineVehicles = (id: string) => railCache.peek(`${API_BASE}/v2/lines/${enc(id)}/vehicles`);
 export const fetchV2Stop = (id: string) =>
   v2Get(`stops/${enc(id)}`, 15_000, b => isObj(b.stop) && optArr(b.lines) && optArr(b.arrivals));
+export const peekV2Stop = (id: string) => railCache.peek(`${API_BASE}/v2/stops/${enc(id)}`);
 export const fetchV2Run = (id: string) => v2Get(`runs/${enc(id)}`, 15_000, b => isObj(b.run) && Array.isArray(b.run.stops));
 // The search indexes (B8): every Line and every Stop of every mode.
 export const fetchV2Lines = () => v2Get("lines", 3_600_000, arr("lines"));

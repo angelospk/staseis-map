@@ -41,7 +41,7 @@
   });
   const inCity = $derived(!!me && nearestCity([me[1], me[0]]) === app.cityId);
   const active = $derived.by(() => app.cityInfo.plan && !!home && !!me && inCity &&
-    eveningHomeActive({ nowS: app.serverNow / 1000, me, home }));
+    eveningHomeActive({ nowS: app.serverTick / 1000, me, home }));
   const ends = $derived.by(() => active && me && home ? { from: approxPoint(me), to: approxPoint(home) } : null);
   const endsKey = $derived(ends ? `${app.cityId}|${ends.from.join(",")}|${ends.to.join(",")}` : "");
 
@@ -58,8 +58,8 @@
   let alertBusy = false;
   let gen = 0;
 
-  const nowS = $derived(app.serverNow / 1000);
-  const clock = () => app.serverNow / 1000;
+  const nowS = $derived(app.serverTick / 1000);
+  const clock = () => app.serverMs() / 1000;
 
   $effect(() => {
     const key = endsKey;

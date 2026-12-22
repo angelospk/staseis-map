@@ -50,19 +50,32 @@ function maplibreWorker(): Plugin {
   };
 }
 
-// /municipal-times.json for the app: every hand-transcribed timetable (data/municipal) that passes
-// parseTimetable, without the watch list. The web bundles the same files (muniTables.ts).
+// /municipal-times.json for both the web and the app: every hand-transcribed timetable
+// (data/municipal) that passes parseTimetable, without the watch list.
+function buildMunicipalTimesJson(): string {
+  const dir = "data/municipal";
+  const tables = readdirSync(dir).filter(f => f.endsWith(".json")).sort()
+    .map(f => parseTimetable(JSON.parse(readFileSync(`${dir}/${f}`, "utf8"))))
+    .filter(t => t !== null)
+    .map(({ watch: _, ...t }) => t);
+  return JSON.stringify({ v: 1, tables });
+}
+
 function municipalTimes(): Plugin {
   return {
     name: "municipal-times",
-    apply: "build",
+    configureServer(server) {
+      const base = server.config.base.endsWith("/") ? server.config.base : `${server.config.base}/`;
+      const paths = new Set(["/municipal-times.json", `${base}municipal-times.json`]);
+      server.middlewares.use((req, res, next) => {
+        const url = req.url?.split("?")[0];
+        if (!url || !paths.has(url)) { next(); return; }
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(buildMunicipalTimesJson());
+      });
+    },
     generateBundle() {
-      const dir = "data/municipal";
-      const tables = readdirSync(dir).filter(f => f.endsWith(".json")).sort()
-        .map(f => parseTimetable(JSON.parse(readFileSync(`${dir}/${f}`, "utf8"))))
-        .filter(t => t !== null)
-        .map(({ watch: _, ...t }) => t);
-      this.emitFile({ type: "asset", fileName: "municipal-times.json", source: JSON.stringify({ v: 1, tables }) });
+      this.emitFile({ type: "asset", fileName: "municipal-times.json", source: buildMunicipalTimesJson() });
     },
   };
 }

@@ -36,8 +36,8 @@ export interface StopBoard {
 }
 
 export function busStopsFC(ix: TripIndex): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  return { type: "FeatureCollection", features: ix.s.map(([name, lat, lon], i) =>
-    ({ type: "Feature", id: i, geometry: { type: "Point", coordinates: [lon, lat] }, properties: { i, name } })) };
+  return { type: "FeatureCollection", features: ix.s.map(([, lat, lon], i) =>
+    ({ type: "Feature", id: i, geometry: { type: "Point", coordinates: [lon, lat] }, properties: { i } })) };
 }
 
 // The index of the stop with a GTFS id (a picked line's stops carry ids), or -1.

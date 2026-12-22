@@ -1,7 +1,7 @@
 // Daily network statistics from the backend (docs/API.md "Daily statistics" in staseis-rt),
 // read from its `stats` branch on GitHub so the home server does not serve them.
 import { PAGE_CITY, STATS_BASE } from "./config";
-import { STATS_DIRS } from "./cities";
+import { isCitybusCity, STATS_DIRS } from "./cities";
 
 export type HourStats = { h: number; fixes: number; vehicles: number; lines: number; dist_m: number; time_s: number };
 export type LineStats = { line: string; fixes: number; vehicles: number; dist_m: number; time_s: number };
@@ -70,10 +70,19 @@ export function tripShare(d: DayStats, n = 5) {
 
 // Hours the day is partial in: before its first fix or after its last (history started late,
 // or the day's end is missing), and service hours (05:00-24:00) without a single fix (an outage).
-export function gaps(d: DayStats): number[] {
+// A citybus.gr city (`citybus = true`) runs its own hours (a day can start at 10:00 or end at 19:33 and
+// be whole), so its day is partial only when the span between the first and the last fix is under 10 hours,
+// or an hour from 05:00 strictly between the first and the last fix has no fix (matches app stats.dart).
+export function gaps(d: DayStats, citybus = false): number[] {
   if (!d.fixes) return d.hours.map(h => h.h);
   const hour = (t: number) => +new Intl.DateTimeFormat("en-GB", { timeZone: d.tz, hour: "numeric", hourCycle: "h23" }).format(t * 1000);
   const first = hour(d.first_fix), last = hour(d.last_fix);
+  if (citybus) {
+    const short = d.last_fix - d.first_fix < 10 * 3600;
+    return d.hours
+      .filter(h => (short && (h.h < first || h.h > last)) || (h.h >= 5 && h.h > first && h.h < last && h.fixes === 0))
+      .map(h => h.h);
+  }
   return d.hours.filter(h => h.h < first || h.h > last || (h.h >= 5 && h.fixes === 0)).map(h => h.h);
 }
 
@@ -177,7 +186,7 @@ export function slowLines(days: DayStats[], window: number, n = 10, minRuns = MI
 export const LONG_DAYS = 28; // newest day files read for the long-term tab
 
 // A day without gaps; partial days are left out of every long-term figure.
-export const complete = (d: DayStats) => gaps(d).length === 0;
+export const complete = (d: DayStats, citybus = false) => gaps(d, citybus).length === 0;
 
 export const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
 
@@ -294,7 +303,8 @@ export function storedDays(now = Date.now()): Promise<Stored | null> {
       .sort().slice(-LONG_DAYS);
     const files = await Promise.all(dates.map(d => get(`days/${d}.json`, true)));
     const ok = files.filter((f, i): f is DayStats => validDay(f, dates[i]));
-    const days = ok.filter(complete);
+    const cb = isCitybusCity(PAGE_CITY);
+    const days = ok.filter(d => complete(d, cb));
     return { days, partial: ok.length - days.length, bad: files.length - ok.length, all: ok };
   })();
   stored = { at: now, load };

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { CITIES } from "../cities";
+  import { CITIES, isCitybusCity } from "../cities";
   import { PAGE_CITY } from "../config";
   import { CITYBUS_PLAN_NOTE, DATA_URL, gaps, hourly, latestDay, MIN_LINE_HOURS, ranking, tripShare, type DayStats } from "../stats";
   const city = CITIES[PAGE_CITY];
@@ -35,7 +35,7 @@
   const rank = $derived(day ? ranking(day, 10) : null);
   const trips = $derived(day ? tripShare(day) : null);
   const pct = (v: number) => v.toLocaleString("el-GR", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  const missing = $derived(day ? gaps(day) : []);
+  const missing = $derived(day ? gaps(day, isCitybusCity(PAGE_CITY)) : []);
   const dateText = $derived(day ? new Date(`${day.date}T12:00:00Z`).toLocaleDateString("el-GR",
     { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "");
   const missingText = $derived(!missing.length ? "" :

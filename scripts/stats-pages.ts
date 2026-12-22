@@ -158,7 +158,7 @@ function dataset(c: StatsCity, days: DayStats[], latest: DayStats) {
 }
 
 function newestDay(c: StatsCity, d: DayStats): string {
-  const missing = gaps(d);
+  const missing = gaps(d, c.agency === "ΚΤΕΛ");
   const all = d.hours.reduce((a, h) => ({ dist: a.dist + h.dist_m, time: a.time + h.time_s }), { dist: 0, time: 0 });
   const trips = tripShare(d);
   const rank = ranking(d, 10);
@@ -194,8 +194,8 @@ ${trips.unseen ? `<p class="note">Άλλες ${n(trips.unseen)} γραμμές �
 </section>\n` : ""}`;
 }
 
-function compared(all: DayStats[]): string {
-  const days = all.filter(complete).slice(-LONG_DAYS);
+function compared(all: DayStats[], citybus = false): string {
+  const days = all.filter(d => complete(d, citybus)).slice(-LONG_DAYS);
   const recent = all.slice(-LONG_DAYS);
   const delays = hasDelays(recent) ? slowLines(recent, 7, 10) : null;
   const delayHtml = delays?.rows.length ? `<section>
@@ -243,16 +243,17 @@ function planNote(t: NonNullable<ReturnType<typeof tripShare>>, c: StatsCity): s
 export function cityStatsPage(c: StatsCity, days: DayStats[], cities: StatsCity[] = [c]): string {
   const latest = days.at(-1)!;
   const canonical = SITE + statsPath(c);
+  const citybus = c.agency === "ΚΤΕΛ";
   const archive = [...days].reverse().map(d => {
     const all = d.hours.reduce((a, h) => ({ dist: a.dist + h.dist_m, time: a.time + h.time_s }), { dist: 0, time: 0 });
-    return [d.date + (complete(d) ? "" : "<br><small>μερική</small>"), n(d.vehicles), dec(kmh(all.dist, all.time)),
+    return [d.date + (complete(d, citybus) ? "" : "<br><small>μερική</small>"), n(d.vehicles), dec(kmh(all.dist, all.time)),
       `<a href="${escape(csvPath(c, d.date, "hours"))}">ώρες</a> · <a href="${escape(csvPath(c, d.date, "lines"))}">γραμμές</a> · <a href="${escape(rawDayUrl(c, d.date))}">JSON</a>`];
   });
   const body = `<p class="kicker">Στατιστικά δικτύου</p>
 <h1>Λεωφορεία ${escape(c.agency)} · ${escape(c.name)}</h1>
 <p class="lead">Τι έκαναν τα λεωφορεία της πόλης κάθε μέρα, από τις θέσεις GPS των οχημάτων. Τελευταία μέρα: ${latest.date}.</p>
 <a class="cta" href="${escape(mapHref(c))}">Δες ζωντανά στον χάρτη ›</a>
-${newestDay(c, latest)}${compared(days)}<section>
+${newestDay(c, latest)}${compared(days, citybus)}<section>
 <h2>Όλες οι μέρες</h2>
 ${table("days", ["Μέρα", "Οχήματα", "km/h", "Αρχεία"], archive)}
 <p class="note">Ελεύθερη χρήση με αναφορά στο «Στάσεις» (<a href="${LICENSE_URL}">CC BY 4.0</a>). Δεδομένα: θέσεις GPS ${escape(c.agency)}, με δικούς μας υπολογισμούς (<a href="${METHOD_URL}">μέθοδος</a>, <a href="${BRANCH_URL}">όλα τα αρχεία</a>).</p>

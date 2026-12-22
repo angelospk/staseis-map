@@ -90,6 +90,7 @@ export function findCities(q: string): CityId[] {
 }
 
 export const isCityId = (v: unknown): v is CityId => typeof v === "string" && Object.hasOwn(CITIES, v);
+export const isCitybusCity = (id: CityId): boolean => CITYBUS.some(c => c.slug === id);
 
 function km(a: [number, number], b: [number, number]): number {
   const r = Math.PI / 180, dLat = (b[1] - a[1]) * r, dLng = (b[0] - a[0]) * r;

@@ -134,6 +134,13 @@ const hhmm = (t: number) => clock(t).slice(0, 5);
 // A line without a label shows its id after the source prefix ("oasa:122" -> "122").
 const idLabel = (id: string) => id.slice(id.indexOf(":") + 1);
 
+// Human-readable fallback labels for Proastiakos corridors (matches public/suburban.json & app).
+export const SUBURBAN_CORRIDOR_LABELS: Record<string, string> = {
+  PIRAIR: "Πειραιάς – Αεροδρόμιο",
+  KIATO: "Πειραιάς – Κιάτο",
+  CHALKIDA: "Αθήνα – Χαλκίδα",
+};
+
 const stopName = (r: PlanResponse, id: string) => titleCase(r.stops[id]?.name ?? id);
 const minutes = (s: number) => Math.max(1, Math.round(s / 60));
 const walkMinutes = (s: number) => Math.max(1, Math.ceil(s / 60));
@@ -143,9 +150,15 @@ function planRide(l: PlanLeg, r: PlanResponse): PlanRide {
   const line = l.line ?? "";
   const known = r.lines[line];
   const mode = l.mode ?? known?.mode ?? "";
+  const raw = idLabel(line);
+  const rawLabel = known?.label || raw;
+  const suburban = mode === "suburban" || mode === "rail" || line.startsWith("proastiakos:");
+  const label = suburban
+    ? SUBURBAN_CORRIDOR_LABELS[rawLabel] ?? known?.label ?? SUBURBAN_CORRIDOR_LABELS[raw] ?? (known?.name || rawLabel)
+    : rawLabel;
   return {
     line,
-    label: known?.label || idLabel(line),
+    label,
     color: known?.color || COLOR,
     text: known?.text_color || TEXT,
     mode,

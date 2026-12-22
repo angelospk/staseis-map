@@ -264,7 +264,7 @@
 
   // When to leave: now (null), or «Αναχώρηση στις HH:MM» (/v2/plan?after=).
   let departAt = $state<string | null>(null);
-  const nowS = $derived(app.serverNow / 1000);
+  const nowS = $derived(app.serverMinute / 1000);
   let departure = $state<number | null>(null);
   function setDeparture(time: string | null) {
     departAt = time;

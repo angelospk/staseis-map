@@ -2,8 +2,7 @@
   // A stop's next lines and minutes, inline under a trip step (the dropdown the rider asked for): the lines
   // that pass and the next arrival each, asked again every 15 s while open. A button opens the full stop card.
   import { untrack } from "svelte";
-  import { getJSON } from "../api";
-  import { API_BASE } from "../config";
+  import { fetchV2Stop, peekV2Stop } from "../api";
   import { busId, isBusId } from "../busNs";
   import { clock } from "../format";
   import { isWarmingBody } from "../held";
@@ -24,31 +23,30 @@
   let gen = 0;
   let busy = false;   // one request at a time
   let busyGen = 0;
-  let activeAbort: AbortController | null = null;
+
+  type BoardBody = { stop?: V2Stop; lines?: { id: string; label?: string | null }[]; arrivals?: V2Arrival[] };
+  function applyBoard(body: unknown, now: number): boolean {
+    const b = body && typeof body === "object" ? body as BoardBody : null;
+    if (isWarmingBody(body) || !b || !b.stop || (b.lines != null && !Array.isArray(b.lines))) return false;
+    const arrivals = Array.isArray(b.arrivals) ? b.arrivals : [];
+    rows = stopRows(arrivals, now);
+    lineNames = (Array.isArray(b.lines) ? b.lines : []).map(l => l.label || l.id).filter((x): x is string => !!x);
+    status = "ok";
+    return true;
+  }
 
   async function load(id: string, g: number) {
     if (busy && busyGen === g) return;
     busy = true;
     busyGen = g;
-    const ac = new AbortController();
-    activeAbort?.abort();
-    activeAbort = ac;
     try {
-      const r = await getJSON(`${API_BASE}/v2/stops/${encodeURIComponent(id)}`,
-        AbortSignal.any([ac.signal, AbortSignal.timeout(10_000)]));
+      const r = await fetchV2Stop(id);
       if (g !== gen) return;
-      const b = r.body && typeof r.body === "object" ? r.body as { stop?: V2Stop; lines?: { id: string; label?: string | null }[]; arrivals?: V2Arrival[] } : null;
-      if (r.status !== 200 || isWarmingBody(r.body) || !b || !b.stop || (b.lines != null && !Array.isArray(b.lines))) { status = "error"; return; }
-      const arrivals = Array.isArray(b.arrivals) ? b.arrivals : [];
-      const now = untrack(() => app.serverNow / 1000);
-      rows = stopRows(arrivals, now);
-      lineNames = (Array.isArray(b.lines) ? b.lines : []).map(l => l.label || l.id).filter((x): x is string => !!x);
-      status = "ok";
-    } finally {
-      if (busyGen === g) {
-        busy = false;
-        activeAbort = null;
+      if (r.status !== 200 || !applyBoard(r.body, untrack(() => app.serverTick / 1000))) {
+        if (!rows.length) status = "error";
       }
+    } finally {
+      if (busyGen === g) busy = false;
     }
   }
 
@@ -65,6 +63,8 @@
       rows = [];
       lineNames = [];
       status = "loading";
+      const cached = peekV2Stop(id);
+      if (cached?.body) applyBoard(cached.body, app.serverTick / 1000);
       void load(id, g);
     });
     const timer = setInterval(() => { if (!document.hidden) void load(id, g); }, POLL_MS);
@@ -73,8 +73,6 @@
     addEventListener("online", wake);
     return () => {
       gen++;
-      activeAbort?.abort();
-      activeAbort = null;
       busy = false;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", wake);
@@ -83,11 +81,11 @@
   });
 
   const when = (at: number) => {
-    const m = Math.round((at * 1000 - app.serverNow) / 60_000);
+    const m = Math.round((at * 1000 - app.serverTick) / 60_000);
     return m <= 0 ? "τώρα" : m < 60 ? `${m}′` : clock(at).slice(0, 5);
   };
   const soon = (at: number) => {
-    const m = Math.round((at * 1000 - app.serverNow) / 60_000);
+    const m = Math.round((at * 1000 - app.serverTick) / 60_000);
     return m <= 0 ? "τώρα" : m < 60 ? `σε ${m}′` : `στις ${clock(at).slice(0, 5)}`;
   };
   // «Επίσης βολεύουν»: other lines at the same stop and when the next one comes, besides the route line.

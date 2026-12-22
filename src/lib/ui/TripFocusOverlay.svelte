@@ -54,7 +54,7 @@
     if (!d) return "";
     if (!remindOn) return "Υπενθύμιση όταν έρθει η ώρα.";
     const time = clock(d.remindAt).slice(0, 5);
-    const mins = Math.max(0, Math.round((d.remindAt * 1000 - app.serverNow) / 60_000));
+    const mins = Math.max(0, Math.round((d.remindAt * 1000 - app.serverMinute) / 60_000));
     const at = `Θα σου πω στις ${time}${mins > 0 ? ` (σε ${mins}′)` : ""}.`;
     if (typeof Notification === "undefined") return `${at} Μόνο μέσα στη σελίδα: ο browser δεν στέλνει ειδοποιήσεις.`;
     if (notifyPerm === "granted") return `${at} Με ειδοποίηση και μέσα στη σελίδα.`;

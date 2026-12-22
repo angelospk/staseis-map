@@ -56,16 +56,16 @@
 
 <MapView {app} />
 <Panel {app} />
-{#if StopCard}<StopCard {app} />{/if}
-{#if VehicleCard}<VehicleCard {app} />{/if}
-{#if LineCard}<LineCard {app} />{/if}
-{#if MuniLineCard}<MuniLineCard {app} />{/if}
-{#if MuniStopCard}<MuniStopCard {app} />{/if}
-{#if RailStopCard}<RailStopCard {app} />{/if}
-{#if FavsPanel}<FavsPanel {app} />{/if}
-{#if NearbyPanel}<NearbyPanel {app} />{/if}
-{#if PlaceCard}<PlaceCard {app} />{/if}
-{#if SearchModal}<SearchModal {app} />{/if}
-{#if MuniReport}<MuniReport {app} />{/if}
+{#if StopCard && wantStop}<StopCard {app} />{/if}
+{#if VehicleCard && wantVehicle}<VehicleCard {app} />{/if}
+{#if LineCard && wantLine}<LineCard {app} />{/if}
+{#if MuniLineCard && wantMuniLine}<MuniLineCard {app} />{/if}
+{#if MuniStopCard && wantMuniStop}<MuniStopCard {app} />{/if}
+{#if RailStopCard && wantRailStop}<RailStopCard {app} />{/if}
+{#if FavsPanel && app.favsOpen}<FavsPanel {app} />{/if}
+{#if NearbyPanel && app.nearShown}<NearbyPanel {app} />{/if}
+{#if PlaceCard && app.selectedPlace}<PlaceCard {app} />{/if}
+{#if SearchModal && app.finder}<SearchModal {app} />{/if}
+{#if MuniReport && app.muniReport}<MuniReport {app} />{/if}
 {#if TripFocusOverlay && app.tripFollow}<TripFocusOverlay {app} />{/if}
 <AppPromo {app} />

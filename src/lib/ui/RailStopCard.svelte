@@ -57,7 +57,7 @@
   const modeText = $derived([...new Set(board?.stop.modes ?? [])].map(m => MODES[m] ?? m).join(" · "));
   const patterns = $derived(Object.fromEntries(Object.entries(details).map(([l, d]) => [l, d.patterns])) as Record<string, V2Pattern[]>);
   const stops = $derived(Object.assign({}, ...Object.values(details).map(d => d.stops)) as Record<string, V2Stop>);
-  const rows = $derived(board ? stopRows(board.arrivals, app.serverNow / 1000, patterns, stops) : []);
+  const rows = $derived(board ? stopRows(board.arrivals, app.serverTick / 1000, patterns, stops) : []);
   const note = $derived(timesNote(rows.flatMap(r => r.times)));
   // The first arrival time on screen (etaPing.ts).
   $effect(() => { if (card && rows.length) firstEta(landedOn(card.id) ? "link" : "card"); });
@@ -130,7 +130,7 @@
             <span class="head">→ {r.headsign}</span>
             {#if plat}<span class="plat">Αποβ. {plat}</span>{/if}
             <span class="times">
-              {#each r.times as t, k (k)}<span class:first={k === 0} class:live={t.live} class:sched={!t.live}>{whenText(t.at, app.serverNow)}</span>{/each}
+              {#each r.times as t, k (k)}<span class:first={k === 0} class:live={t.live} class:sched={!t.live}>{whenText(t.at, app.serverTick)}</span>{/each}
             </span>
           </button><button type="button" class="bell" class:on={alertFor?.rail.line === r.line && alertFor.rail.toward === r.headsign}
             title="Ειδοποίηση άφιξης" aria-label="Ειδοποίηση άφιξης του {labelOf(r.line)} προς {r.headsign}" onclick={() => bell(r)}><Bell /></button></li>

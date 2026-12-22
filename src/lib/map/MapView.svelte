@@ -20,8 +20,8 @@
   import { Mover, planOnto } from "../motion";
   import { shapeLength, stopOffsets } from "../predict";
   import { loadSpeed, SPEED_STOPS, type SpeedData } from "../speed";
-  import { municipalFC } from "../municipal";
-    import { stitch } from "../muniLine";
+  import { lruGet, lruSet } from "../swr";
+  import type { MunicipalData } from "../municipal";
   import { resolveDark } from "../theme";
   import { fetchLineStatic, fetchV2LineVehicles } from "../api";
   import { refreshHeld, type Held } from "../held";
@@ -29,7 +29,7 @@
   import { titleCase } from "../nearby";
   import { haloFC, hasLiveQuality, levelClass, levelsByKey, segmentText, type QualityLevel, type Segment, type VehicleQuality } from "../liveQuality";
   import type { LineStatic, Variant } from "../types";
-  import { planFC } from "../plan";
+  import type { Itinerary, PlanResponse, PlanStep } from "../plan";
   import type { AppState, TripFollow } from "../state.svelte";
   import SpeedLegend from "../ui/SpeedLegend.svelte";
   import { baseGuard, boldFont, lightenDark, styleUrl, type Provider } from "./basemap";
@@ -94,7 +94,10 @@
   // City layer (contract rev 20): the static files of the lines of vehicles in view with along_m,
   // loaded once each (the HTTP cache keeps them across loads), so those vehicles drive on along
   // their whole shape. A failed file is asked again after a minute.
-  const cityStatics = new Map<string, LineStatic | number>();   // the file, or when its load started
+  const CITY_STATICS_MAX = 60;
+  const cityStatics = new Map<string, LineStatic>();            // loaded static files (LRU capped)
+  const cityFailedAt = new Map<string, number>();               // last failure time per line
+  const cityPending = new Set<string>();                        // queued or in-flight lines (never evicted)
   const CITY_RETRY_MS = 60_000;
   const CITY_MAX_INFLIGHT = 6;
   const cityQueue: string[] = [];
@@ -102,18 +105,20 @@
   function pumpCityStatics() {
     while (cityInflight < CITY_MAX_INFLIGHT && cityQueue.length) {
       const line = cityQueue.shift()!;
-      if (app.statics[line] || typeof cityStatics.get(line) === "object") continue;
+      if (app.statics[line] || cityStatics.has(line)) { cityPending.delete(line); continue; }
       cityInflight++;
       fetchLineStatic(line)
-        .then(st => { cityStatics.set(line, st); }, () => {})
-        .finally(() => { cityInflight--; pumpCityStatics(); });
+        .then(st => { cityFailedAt.delete(line); lruSet(cityStatics, line, st, CITY_STATICS_MAX); },
+          () => { cityFailedAt.set(line, Date.now()); })
+        .finally(() => { cityPending.delete(line); cityInflight--; pumpCityStatics(); });
     }
   }
   function cityRoute(line: string, variant: string | null): RouteGeom | null {
     if (!variant) return null;
-    const got = cityStatics.get(line);
-    if (!app.statics[line] && (got === undefined || (typeof got === "number" && Date.now() - got > CITY_RETRY_MS))) {
-      cityStatics.set(line, Date.now());
+    const got = lruGet(cityStatics, line);
+    const failedAt = cityFailedAt.get(line);
+    if (!app.statics[line] && !got && !cityPending.has(line) && (failedAt === undefined || Date.now() - failedAt > CITY_RETRY_MS)) {
+      cityPending.add(line);
       cityQueue.push(line);
       pumpCityStatics();
     }
@@ -123,8 +128,7 @@
   // Route geometry per variant, built once per static file.
   const routes = new WeakMap<Variant, RouteGeom>();
   function routeFor(line: string, variant: string | null): RouteGeom | null {
-    const file = cityStatics.get(line);
-    const st = variant ? app.statics[line] ?? (typeof file === "object" ? file : undefined) : undefined;
+    const st = variant ? app.statics[line] ?? cityStatics.get(line) : undefined;
     const v = variant ? st?.variants[variant] : undefined;
     if (!st || !v || v.shape.length < 2) return null;
     let r = routes.get(v);
@@ -457,12 +461,20 @@
     m.addLayer({ id: "muni-focus-bus", type: "circle", source: "muni-focus", filter: ["==", ["get", "kind"], "bus"],
       paint: { "circle-radius": 7, "circle-color": "#fff", "circle-stroke-color": MUNI_FOCUS, "circle-stroke-width": 3 } });
   }
+  // Optional modules loaded lazily only when their feature is used on the map.
+  let municipalFCFn = $state.raw<((d: MunicipalData) => GeoJSON.FeatureCollection) | null>(null);
+  let stitchFn = $state.raw<((s: [number, number][][]) => [number, number][]) | null>(null);
+  let planFCFn = $state.raw<((it: Itinerary, r: PlanResponse, o?: { steps: PlanStep[]; active: number }) => GeoJSON.FeatureCollection<GeoJSON.LineString>) | null>(null);
+  let municipalFCLoading = false;
+  let stitchLoading = false;
+  let planFCLoading = false;
+
   function muniFocusFC(): GeoJSON.FeatureCollection {
     const f = app.muniFocus;
-    if (!f) return EMPTY as GeoJSON.FeatureCollection;
+    if (!f || !stitchFn) return EMPTY as GeoJSON.FeatureCollection;
     return { type: "FeatureCollection", features: [
       { type: "Feature", properties: { kind: "line" },
-        geometry: { type: "LineString", coordinates: stitch(f.route.shape).map(([lat, lon]) => [lon, lat]) } },
+        geometry: { type: "LineString", coordinates: stitchFn(f.route.shape).map(([lat, lon]) => [lon, lat]) } },
       ...f.vehicles.map(v => ({ type: "Feature" as const, properties: { kind: "bus" }, geometry: { type: "Point" as const, coordinates: [v.lon, v.lat] } })),
     ] };
   }
@@ -791,10 +803,13 @@
     const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
     const trails: GeoJSON.Feature<GeoJSON.LineString>[] = [];
     const s = app.selection, selKey = s?.kind === "vehicle" ? `${s.line}/${s.id}` : null, only = app.only;
+    const hideOthers = !!s && app.others === "hide";
     const still = !app.motion;
     if (!still) fleet.spacing(now);
     for (const e of fleet.entries.values()) {
       const dom = owned.has(e.line);
+      const keepSel = e.key === selKey || (!!s && s.kind === "route" && e.line === s.line);
+      if (!dom && hideOthers && !keepSel) continue;
       const shown = e.key === selKey || (!isGonePos(now - e.at) && passes(only, e.cls, now - e.at));
       if (!shown && !dom) continue;
       const moved = still && !reduced && e.moved && now - e.moved.at < STILL_TRAIL_S ? e.moved : null;
@@ -1400,12 +1415,28 @@
 
   $effect(() => {
     const d = app.municipal;
-    if (loaded) (map!.getSource("municipal") as GeoJSONSource).setData(d ? municipalFC(d) : EMPTY);
+    if (!loaded) return;
+    if (!d) { (map!.getSource("municipal") as GeoJSONSource).setData(EMPTY); return; }
+    if (!municipalFCFn) {
+      if (!municipalFCLoading) {
+        municipalFCLoading = true;
+        void import("../municipal").then(m => { municipalFCFn = m.municipalFC; }, () => {}).finally(() => { municipalFCLoading = false; });
+      }
+      return;
+    }
+    (map!.getSource("municipal") as GeoJSONSource).setData(municipalFCFn(d));
   });
 
   $effect(() => {
-    const focus = !!app.muniFocus;
+    const focus = app.muniFocus;
     if (!loaded) return;
+    if (focus && !stitchFn) {
+      if (!stitchLoading) {
+        stitchLoading = true;
+        void import("../muniLine").then(m => { stitchFn = m.stitch; }, () => {}).finally(() => { stitchLoading = false; });
+      }
+      return;
+    }
     (map!.getSource("muni-focus") as GeoJSONSource).setData(muniFocusFC());
     map!.setPaintProperty("municipal-line", "line-opacity", focus ? 0.2 : 0.75);
   });
@@ -1505,9 +1536,16 @@
     }
     const shown = f ? f.preview ?? Math.min(f.active, Math.max(0, f.steps.length - 1)) : -1;
     const plan = app.tripPlan ?? EMPTY;
+    if (f && !planFCFn) {
+      if (!planFCLoading) {
+        planFCLoading = true;
+        void import("../plan").then(m => { planFCFn = m.planFC; }, () => {}).finally(() => { planFCLoading = false; });
+      }
+      return;
+    }
     const key = f ? `follow:${f.itKey}:${shown}` : "base";
     if (key === lastPlanKey && (!f || plan === lastPlanData)) return;
-    src.setData(f ? planFC(f.it, f.r, { steps: f.steps, active: shown }) : plan);
+    src.setData(f && planFCFn ? planFCFn(f.it, f.r, { steps: f.steps, active: shown }) : plan);
     lastPlanKey = key;
     lastPlanData = plan;
   });

@@ -62,6 +62,22 @@ describe("gaps", () => {
     expect(gaps(full(day([], h => (h >= 1 && h <= 4 ? 0 : 5))))).toEqual([]);
     expect(gaps(full(day([], h => (h < 12 ? 0 : 5))))).toEqual([5, 6, 7, 8, 9, 10, 11]);
   });
+
+  it("treats citybus.gr days with non-24h overnight shutdowns as complete when span >= 10h", () => {
+    // 07:00–20:00 Athens (13h span), empty outside 07–20.
+    const normal = full(day([], h => (h >= 7 && h <= 20 ? 5 : 0)), T0 + 7 * 3600, T0 + 20 * 3600);
+    expect(gaps(normal, false).length).toBeGreaterThan(0);
+    expect(gaps(normal, true)).toEqual([]);
+    expect(complete(normal, true)).toBe(true);
+    // An interior outage hour between first and last fix is still flagged.
+    const outage = full(day([], h => (h >= 7 && h <= 20 && h !== 13 ? 5 : 0)), T0 + 7 * 3600, T0 + 20 * 3600);
+    expect(gaps(outage, true)).toEqual([13]);
+    expect(complete(outage, true)).toBe(false);
+    // A short span (< 10h) is flagged as partial.
+    const short = full(day([], h => (h >= 10 && h <= 16 ? 5 : 0)), T0 + 10 * 3600, T0 + 16 * 3600);
+    expect(gaps(short, true).length).toBeGreaterThan(0);
+    expect(complete(short, true)).toBe(false);
+  });
 });
 
 // Long-term helpers: complete days of known hours and lines.

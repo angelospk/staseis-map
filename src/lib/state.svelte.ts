@@ -6,11 +6,9 @@ import { fetchV2Alerts, fetchCity, fetchLine, fetchLines, fetchLineStatic, fetch
 import { cityKey, isCityLive } from "./city";
 import { loadMetro, type MetroData } from "./metro";
 import { loadSuburban, type SuburbanData } from "./suburban";
-import { loadMunicipal, type MunicipalData } from "./municipal";
-import { loadTimetables } from "./muniTables";
+import type { MunicipalData, MunicipalRoute } from "./municipal";
 import type { MuniLine, MuniTimetable } from "./muniTimes";
-import { muniCards, type MuniCard, type SimVehicle } from "./muniLine";
-import type { MunicipalRoute } from "./municipal";
+import type { MuniCard, SimVehicle } from "./muniLine";
 import { railMotions, runIds, validTrains, type RailMotion, type StasyVehicle, type SuburbanTrain, type TrainSel } from "./trains";
 import { loadTripIndex, type Place, type TripIndex } from "./geo";
 import type { FeatureCollection, LineString } from "geojson";
@@ -134,6 +132,8 @@ export class AppState {
   pollState = $state.raw<Record<string, PollState>>({});
   status = $state.raw<Status | null>(null);
   statusFailed = $state(false);
+  browserOnline = $state(typeof navigator !== "undefined" ? navigator.onLine : true);
+  reconnecting = $state(false);
   selection = $state.raw<Selection | null>(null);
   // Per line, the variants of the one direction to show (route card, "μόνο → …").
   focus = $state.raw<Record<string, string[]>>({});
@@ -238,7 +238,8 @@ export class AppState {
   private muniTimesLoading = false;
   // «Κάτι δεν ισχύει;» on a municipal route or stop: the report sheet (MuniReport) for its lines, with the times shown.
   // One card per municipal line (muniLine.ts); the open one's direction and its estimated buses go on the map.
-  muniCards = $derived<MuniCard[]>(this.municipal ? muniCards(this.municipal, this.muniTimes) : []);
+  muniCards = $state.raw<MuniCard[]>([]);
+  private muniCardsFn: ((d: MunicipalData, t: MuniTimetable[]) => MuniCard[]) | null = null;
   muniStop = $state.raw<[number, number] | null>(null);   // the open municipal stop, [lon, lat] (MuniStopCard)
   muniFocus = $state.raw<{ route: MunicipalRoute; vehicles: SimVehicle[] } | null>(null);
   muniReport = $state.raw<{ stop: string | null; items: { table: MuniTimetable; line: MuniLine; shown: string[] }[] } | null>(null);
@@ -357,7 +358,10 @@ export class AppState {
       : isHidden(v.variant, f, known) ? [] : [{ line, v, faded: !!f && !(v.variant && f.has(v.variant)) }]);
   }));
 
-  cityByKey = $derived(new Map((this.city?.vehicles ?? []).map(v => [cityKey(v), v])));
+  // Build the city lookup map only while a vehicle is selected, avoiding O(N) Map rebuilds on every poll.
+  cityByKey = $derived(this.selection?.kind === "vehicle"
+    ? new Map((this.city?.vehicles ?? []).map(v => [cityKey(v), v]))
+    : null);
 
   // Picked lines when there are any, else the whole city.
   stats = $derived.by(() => {
@@ -404,7 +408,7 @@ export class AppState {
   // The selected vehicle on the city layer: the info card uses it until its line's data arrives.
   selectedCity = $derived.by((): CityVehicle | null => {
     const s = this.selection;
-    return s?.kind === "vehicle" ? this.cityByKey.get(cityKey(s)) ?? null : null;
+    return s?.kind === "vehicle" ? this.cityByKey?.get(cityKey(s)) ?? null : null;
   });
 
   // The variant to emphasise on the map, from a clicked vehicle or route.
@@ -442,6 +446,7 @@ export class AppState {
       s => withPageExtras(pageUrl(this.cityId, s[s.length - 1] ?? null, this.selected), location.search, location.hash));
     addEventListener("popstate", e => this.nav?.popped(e.state));
     addEventListener("online", () => this.backOnline());
+    addEventListener("offline", () => { this.browserOnline = false; this.reconnecting = false; });
     document.addEventListener("keydown", e => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
       const el = e.target as HTMLElement | null;
@@ -567,7 +572,8 @@ export class AppState {
       case "bus-vehicle": {
         if (!c.title) this.retitle(`${l.line} · ${l.id}`);
         // A direction shown from another card must not hide the vehicle (Back from its other direction).
-        const f = this.focus[l.line], v = this.live[l.line]?.vehicles.find(x => x.id === l.id) ?? this.cityByKey.get(cityKey(l));
+        const f = this.focus[l.line], k = cityKey(l), v = this.live[l.line]?.vehicles.find(x => x.id === l.id)
+          ?? (this.cityByKey ? this.cityByKey.get(k) : this.city?.vehicles.find(x => cityKey(x) === k));
         if (f && v?.variant && !f.includes(v.variant)) this.setFocus(l.line, null);
         return this.selectCityVehicle(l.line, l.id);
       }
@@ -1098,15 +1104,26 @@ export class AppState {
   }
 
   // Once; again after a failure or an empty answer (the backend may not have the data yet).
+  private syncMuniCards() {
+    this.muniCards = this.municipal && this.muniCardsFn ? this.muniCardsFn(this.municipal, this.muniTimes) : [];
+  }
+
   loadMunicipal() {
     if (!this.rail) return;
+    if (!this.muniCardsFn) {
+      void import("./muniLine").then(m => { this.muniCardsFn = m.muniCards; this.syncMuniCards(); }, () => {});
+    }
     if (!this.muniTimes.length && !this.muniTimesLoading) {
       this.muniTimesLoading = true;
-      loadTimetables().then(t => (this.muniTimes = t), () => {}).finally(() => (this.muniTimesLoading = false));
+      void import("./muniTables").then(m => m.loadTimetables())
+        .then(t => { this.muniTimes = t; this.syncMuniCards(); }, () => {})
+        .finally(() => (this.muniTimesLoading = false));
     }
     if (this.municipal || this.municipalLoading) return;
     this.municipalLoading = true;
-    loadMunicipal().then(d => (this.municipal = d), () => {}).finally(() => (this.municipalLoading = false));
+    void import("./municipal").then(m => m.loadMunicipal())
+      .then(d => { this.municipal = d; this.syncMuniCards(); }, () => {})
+      .finally(() => (this.municipalLoading = false));
   }
 
   setSpeedOn(on: boolean) {
@@ -1305,6 +1322,8 @@ export class AppState {
   // The browser is online again: what failed to load is asked again, also the route files of the lines on the
   // map (the live API may still fail while the static host answers, so no data arrival would retry them).
   private backOnline() {
+    this.browserOnline = true;
+    this.reconnecting = true;
     if (this.linesFailed) this.loadLines();
     for (const id of new Set([...this.selected, this.tempLine])) if (id && !this.statics[id]) this.loadStatic(id);
     void this.refreshStatus();
@@ -1315,6 +1334,8 @@ export class AppState {
   private reachedN = 0;   // counts data arrivals: a status call sent before one of them is old news
   private reached() {
     this.reachedN++;
+    this.browserOnline = true;
+    this.reconnecting = false;
     this.statusFailed = false;
     if (this.linesFailed) this.loadLines();
   }
@@ -1388,6 +1409,7 @@ export class AppState {
     const s = await fetchStatus();
     if (!s && n !== this.reachedN) return;   // it failed, but data came meanwhile: the server is reached
     this.statusFailed = !s;
+    this.reconnecting = false;
     if (s) this.status = s;
   }
 }

@@ -360,3 +360,33 @@ describe("otherRoutes", () => {
     expect(otherRoutes([row(["040", "bus"]), row(["550", "bus"])], trips, []).trips).toEqual([]);
   });
 });
+
+describe("Proastiakos corridor labels", () => {
+  it("falls back to human-readable corridor names instead of raw codes", () => {
+    const make = (id: string, label: string | null) => {
+      const r: PlanResponse = {
+        ...plan,
+        itineraries: [{
+          depart_at: 1791185400, arrive_at: 1791187200, duration_s: 1800, transfers: 0, walk_m: 0, modes: ["suburban"],
+          legs: [{
+            kind: "ride", line: id, mode: "suburban", headsign: "Αεροδρόμιο",
+            from: { stop: "p:1", lat: 37.94, lon: 23.64 }, to: { stop: "p:2", lat: 37.93, lon: 23.94 },
+            depart_at: 1791185400, arrive_at: 1791187200, hops: 5, shape: [[37.94, 23.64], [37.93, 23.94]],
+          }],
+        }],
+        lines: {
+          [id]: { id, mode: "suburban", label, name: id, name_en: null, color: "#7E57C2", text_color: "#ffffff", source: "proastiakos" },
+        },
+        stops: {
+          "p:1": { id: "p:1", name: "Πειραιάς", name_en: null, lat: 37.94, lon: 23.64, modes: ["suburban"], lines: [], source: "proastiakos" },
+          "p:2": { id: "p:2", name: "Αεροδρόμιο", name_en: null, lat: 37.93, lon: 23.94, modes: ["suburban"], lines: [], source: "proastiakos" },
+        },
+      };
+      return planSummary(r.itineraries[0], r, 1791185300).rides[0].label;
+    };
+    expect(make("proastiakos:PIRAIR", "PIRAIR")).toBe("Πειραιάς – Αεροδρόμιο");
+    expect(make("proastiakos:PIRAIR", null)).toBe("Πειραιάς – Αεροδρόμιο");
+    expect(make("proastiakos:KIATO", "KIATO")).toBe("Πειραιάς – Κιάτο");
+    expect(make("proastiakos:CHALKIDA", null)).toBe("Αθήνα – Χαλκίδα");
+  });
+});

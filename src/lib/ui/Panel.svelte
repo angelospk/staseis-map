@@ -8,7 +8,6 @@
     import { STALE_S, type AppState } from "../state.svelte";
   import Bell from "./Bell.svelte";
   import BottomBar from "./BottomBar.svelte";
-  import HelpPop from "./HelpPop.svelte";
   import { hasLiveQuality } from "../liveQuality";
   import Icon from "./Icon.svelte";
   import LinePicker from "./LinePicker.svelte";
@@ -77,7 +76,7 @@
     }
   }
 
-  const cityAge = $derived(app.city ? Math.max(0, app.serverNow / 1000 - app.city.updated_at) : null);
+  const cityAge = $derived(app.city ? Math.max(0, app.serverTick / 1000 - app.city.updated_at) : null);
   const cityMissing = $derived(app.cityState === "unknown");
   // A citybus.gr city whose buses send no position (citybus.ts): no vehicles, no delays, only the timetable.
   const timetableOnly = $derived(app.cityInfo.service === "timetable");
@@ -147,7 +146,8 @@
   {/if}
 
   <!-- The dropdown: the tools, then what the picked lines are doing. -->
-  <div id="panel-body" hidden={collapsed}>
+  {#if !collapsed}
+  <div id="panel-body">
     <div class="tools">
       {#if badge}
         <span class="badge {badge.cls}" title="Ανανέωση μόλις ο διακομιστής έχει νέα δεδομένα (περίπου κάθε 30 δευτερόλεπτα)">
@@ -234,6 +234,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 
   {#each app.hits as h (h.id)}
     <div class="hit" role="alert">
@@ -290,7 +291,13 @@
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
           Δώσε feedback ή πες μας ένα πρόβλημα
         </button>
-        <HelpPop live={hasLiveQuality(app.cityId)} />
+        {#await import("./HelpPop.svelte")}
+          <p class="hint">Φόρτωση…</p>
+        {:then m}
+          <m.default live={hasLiveQuality(app.cityId)} />
+        {:catch}
+          <p class="hint">Δεν φόρτωσε η βοήθεια. Δοκίμασε ξανά.</p>
+        {/await}
       </div>
     {:else if pop === "layers"}
       <!-- «Ρυθμίσεις» (GreekCaptain's fork, MapSettings): grouped rows, a switch or a value on the right. On a phone a
@@ -392,7 +399,7 @@
               το όχημα προχωρά πάνω στον δρόμο με την ταχύτητα που έχει συνήθως εκεί. Όταν η νέα θέση είναι μπροστά, πηγαίνει ως εκεί και
               αφήνει για λίγο μπλε ίχνος. Όταν είναι πίσω, δεν κάνει όπισθεν: προχωρά πιο αργά ή περιμένει ώσπου να το φτάσει, ή σβήνει
               και ξαναφαίνεται στη σωστή θέση. Αχνό όχημα: δεν έστειλε θέση για πάνω από 1½ λεπτό, άρα μπορεί να είναι αλλού.
-              {#if oldest != null}<br /><span title="Ώρα δεδομένων {clock(oldest)}">Ενημέρωση γραμμών πριν {duration(Math.max(0, app.serverNow / 1000 - oldest))}.</span>{/if}</p>
+              {#if oldest != null}<br /><span title="Ώρα δεδομένων {clock(oldest)}">Ενημέρωση γραμμών πριν {duration(Math.max(0, app.serverTick / 1000 - oldest))}.</span>{/if}</p>
           </details>
           <button type="button" class="row link" onclick={() => { pop = null; dispatchEvent(new Event("openfeedback")); }}>
             <span class="txt"><span class="name">Γράψε μας</span></span><span class="chev" aria-hidden="true">›</span>

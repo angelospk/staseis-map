@@ -43,7 +43,7 @@
   let held = $state.raw<Held<VehiclesNow> | null>(null);
   const vehicles = $derived(held?.value.vehicles ?? null);
   const segments = $derived(held?.value.segments ?? []);
-  const note = $derived(heldNote(held, (void app.serverNow, Date.now())));   // serverNow ticks every second
+  const note = $derived(heldNote(held, (void app.serverTick, Date.now())));   // serverTick updates every 15 s
   let stripList = $state(false);   // the strip's list of bunched vehicles is open: Escape closes it, not the card
   let failed = $state(false);
   let missing = $state(false);   // the backend does not know the line (404, a bad link): no more asking

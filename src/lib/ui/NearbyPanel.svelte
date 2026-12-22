@@ -1,10 +1,3 @@
-<script lang="ts" module>
-  import type { V2Arrival as BoardArrival } from "../v2";
-
-  // The last boards of nearby stops, kept while the panel is closed: reopened, they show at once.
-  const boardCache = new Map<string, BoardArrival[]>();
-</script>
-
 <script lang="ts">
   // «Κοντά σου»: the bus stops and rail stations near the user (nearby.ts), nearest first, each bus stop with its
   // next buses. Opens with the page when the location is allowed (MapView), and again from the locate button; ×
@@ -13,8 +6,7 @@
   import { geocode } from "../geocode";
   import { placeSearch, type PlaceAnswer } from "../placeSearch";
   import { untrack } from "svelte";
-  import { getJSON } from "../api";
-  import { API_BASE } from "../config";
+  import { fetchV2Stop, peekV2Stop } from "../api";
   import { busVehicleCard } from "../legacy";
   import { distText, elsewhere, foldRows, nearKindLabel, nearbyPlatforms, nearbyRail, orderNearby, rowNote, titleCase, walkMin,
     type NearBus, type NearPlace, type NearRail } from "../nearby";
@@ -61,6 +53,10 @@
 
   const POLL_MS = 15_000, PARALLEL = 6, ROWS = 2;
   const native = (id: string) => id.slice(id.indexOf(":") + 1);
+  const arrivalsOf = (body: unknown): V2Arrival[] | null => {
+    const b = body as { arrivals?: unknown } | null | undefined;
+    return b && Array.isArray(b.arrivals) ? (b.arrivals as V2Arrival[]) : null;
+  };
 
   // Each stop's arrivals, by GTFS id; failed: no answer yet for it.
   let boards = $state.raw<Record<string, V2Arrival[]>>({});
@@ -91,7 +87,7 @@
     // Only the stops near now: the boards of the ones passed on the way go; cached boards show at once.
     untrack(() => {
       const next: Record<string, V2Arrival[]> = {};
-      for (const id of want) { const cached = boardCache.get(id); if (cached) next[id] = cached; }
+      for (const id of want) { const cached = arrivalsOf(peekV2Stop(busId(id))?.body); if (cached) next[id] = cached; }
       boards = next;
     });
     const ac = new AbortController();
@@ -106,14 +102,10 @@
           let next = 0;
           const worker = async () => {
             while (next < want.length && !ac.signal.aborted && document.visibilityState !== "hidden") {
-              const id = want[next++], r = await getJSON(`${API_BASE}/v2/stops/${encodeURIComponent(busId(id))}`,
-                AbortSignal.any([ac.signal, AbortSignal.timeout(10_000)]));
+              const id = want[next++], r = await fetchV2Stop(busId(id));
               if (ac.signal.aborted) return;
-              const b = r.body as { arrivals?: V2Arrival[] } | null;
-              if (r.status === 200 && b && Array.isArray(b.arrivals)) {
-                nextBoards[id] = b.arrivals;
-                boardCache.set(id, b.arrivals);
-              }
+              const arr = r.status === 200 ? arrivalsOf(r.body) : null;
+              if (arr) nextBoards[id] = arr;
             }
           };
           await Promise.all(Array.from({ length: Math.min(PARALLEL, want.length) }, worker));
@@ -149,7 +141,7 @@
     const nowS = app.serverTick / 1000;
     return places.map((place): Entry => {
       if (place.kind !== "bus") return { place, board: null };
-      const arrivals = boards[place.id] ?? boardCache.get(place.id);
+      const arrivals = boards[place.id] ?? arrivalsOf(peekV2Stop(busId(place.id))?.body);
       if (!arrivals) return { place, board: null };
       const rows = stopRows(arrivals, nowS);
       const moving = new Set(rows.map(r => native(r.line)));
@@ -238,7 +230,7 @@
               <button type="button" class="row" onclick={() => openRow(r)}>
                 <span class="pill" style:--c={bd.bg} style:--t={bd.fg}>{bd.label}</span>
                 <span class="dest"><b>→ {titleCase(toward(r.headsign))}</b><small class={n.tone}>{n.text}</small></span>
-                <span class="when"><Eta text={whenText(r.times[0].at, app.serverNow)} live={r.times[0].live} />{#if r.times[1]}<small>μετά {whenText(r.times[1].at, app.serverNow)}</small>{/if}</span>
+                <span class="when"><Eta text={whenText(r.times[0].at, app.serverTick)} live={r.times[0].live} />{#if r.times[1]}<small>μετά {whenText(r.times[1].at, app.serverTick)}</small>{/if}</span>
               </button>
             {/each}
             {#if open && b?.quiet.length}
