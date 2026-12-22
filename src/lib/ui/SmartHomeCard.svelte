@@ -9,10 +9,10 @@
   import { API_BASE } from "../config";
   import { nearestCity } from "../cities";
   import { favBusRows, type FavStop } from "../favs";
-  import type { Place, Pt } from "../geo";
+  import { distM, type Place, type Pt } from "../geo";
   import { elsewhere, titleCase } from "../nearby";
   import { parsePlan, planKey, planSummary, planUrl, type PlanResponse, type PlanSummary } from "../plan";
-  import { pickFavStop, pickSmart, type SmartKind } from "../smartHome";
+  import { catchableArrivals, pickFavStop, pickSmart, walkMinutes, type SmartKind } from "../smartHome";
   import type { AppState } from "../state.svelte";
   import { toward, type StopBoard } from "../stops";
   import { stopRows, type StopRow, type V2Arrival } from "../v2";
@@ -35,7 +35,7 @@
   }));
   const target = $derived(kind === "toWork" ? work : kind === "goHome" ? home : null);
   const fav = $derived(kind === "nextFav" ? pickFavStop(app.favs.stops, {
-    nowS, home: home?.pts[0] ?? null, work: work?.pts[0] ?? null,
+    nowS, home: home?.pts[0] ?? null, work: work?.pts[0] ?? null, me: here,
   }) : null);
   // Named so the trip request starts again only when the user moves to another grid cell (the same snap planUrl sends).
   const meKey = $derived(here ? planKey(here) : "");
@@ -107,9 +107,20 @@
     return () => { ac.abort(); clearTimeout(timer); };
   });
   // Derived from the board and the server clock, as FavsPanel: an old arrival goes when its time passes, with no new answer.
-  const rows = $derived<StopRow[] | null>(board
-    ? "bus" in board ? favBusRows(board.bus, app.serverTick, BUS_NS) : stopRows(board.v2, app.serverTick / 1000)
+  const walkS = $derived(fav && here ? (walkMinutes(distM(here, [fav.lat, fav.lon])) + 1) * 60 : 0);
+  // Filter the full arrival list to reachable ones before stopRows keeps only 3 per row, so a catchable
+  // departure beyond the 3-limit is not lost and rows[0] is the earliest reachable row across all lines.
+  const reachable = $derived.by(() => {
+    if (!board || !walkS) return board;
+    const now = app.serverNow / 1000;
+    return "bus" in board
+      ? { bus: { ...board.bus, arrivals: catchableArrivals(board.bus.arrivals, now, walkS) } }
+      : { v2: catchableArrivals(board.v2, now, walkS) };
+  });
+  const rows = $derived<StopRow[] | null>(reachable
+    ? "bus" in reachable ? favBusRows(reachable.bus, app.serverTick, BUS_NS) : stopRows(reachable.v2, app.serverTick / 1000)
     : null);
+  const catchable = $derived(rows?.[0] ?? null);
 
   function tripTitle(s: PlanSummary) {
     if (!s.rides.length) return "Με τα πόδια";
@@ -169,8 +180,8 @@
       <span class="sub">Αρκεί μια περιοχή. Μένει μόνο στο κινητό σου.</span>
     </span>
   </button>
-{:else if kind === "nextFav" && fav}
-  {@const r = rows?.[0]}
+{:else if kind === "nextFav" && fav && (rows === null || boardFailed || catchable !== null)}
+  {@const r = catchable}
   <button type="button" class="smart" data-kind="nextFav" onclick={() => openFav(fav)}>
     <span class="body">
       <span class="kick">ΑΠΟ {fav.name.toLocaleUpperCase("el")}</span>
