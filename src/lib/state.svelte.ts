@@ -27,7 +27,7 @@ import type { Itinerary, PlanResponse, PlanStep } from "./plan";
 import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, Status, Vehicle } from "./types";
 import { CardNav, railStepsAside, sameCard, type Card } from "./cards";
 import { busId, busNative, isBusId } from "./busNs";
-import { busVehicleCard, cardTitle, legacyOf, routeCard, trainCard } from "./legacy";
+import { busVehicleCard, cardTitle, legacyOf, routeCard, stationCard, trainCard } from "./legacy";
 import { stopIndex } from "./stops";
 import { busFavIds, loadFavs, toggleLine as toggleFavLineIn, toggleStop, type FavLine, type FavStop, type Favs } from "./favs";
 import { fold } from "./search";
@@ -600,10 +600,15 @@ export class AppState {
 
   // A station from a link knows only its folded name: found once the metro data is in.
   private pendingStation = $state<string | null>(null);
+  // Shared station links may carry the canonical hyphenated STASY id; resolve them through stationCard.
   private findStation() {
     const want = this.pendingStation;
     if (!want || !this.metro) return;
-    const s = this.metro.stations.find(s => fold(s.name).replace(/\s+/g, " ").trim() === want);
+    const s = this.metro.stations.find(s =>
+      fold(s.name).replace(/\s+/g, " ").trim() === want ||
+      stationCard(s.name, s.lines).id === "stasy:" + want + "-metro" ||
+      stationCard(s.name, s.lines).id === "stasy:" + want + "-tram",
+    );
     this.pendingStation = null;
     if (s) { this.metroStation = s.name; this.retitle(s.name); }
     else this.notFound("Ο σταθμός δεν βρέθηκε.");   // pending: its card is still the top one (show() clears it)

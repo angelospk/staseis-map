@@ -17,10 +17,25 @@ export const routeCard = (line: string, variant: string): Card =>
   ({ kind: "line", id: busId(line), pattern: busId(variant), title: line });
 export const busStopCard = (code: string, name: string): Card => ({ kind: "stop", id: busId(code), title: name });
 // A STASY stop id is its folded name and its mode (the backend's rail.Fold: lower case, no accents).
-export const stationCard = (name: string, lines: string[]): Card => ({
-  kind: "stop", ref: name, title: name,
-  id: `stasy:${fold(name).replace(/\s+/g, " ").trim()}-${lines.some(l => l.startsWith("M")) ? "metro" : "tram"}`,
-});
+// The map adds nearby transfer lines to a station. Five transfer labels are not the STASY
+// timetable's canonical name, so deriving a metro id from the presence of an M line would
+// produce a permanent 404 (for example Φιξ → Συγγρού-Φιξ). Keep these aliases here until
+// the static station data carries the backend id explicitly.
+const STASY_CANONICAL: Record<string, string> = {
+  "γηπεδο καραισκακη": "stasy:γηπεδο-καραισκακη-tram",
+  "δημαρχειο": "stasy:δημαρχειο-tram",
+  "νεοσ κοσμοσ": "stasy:νεοσ-κοσμοσ-tram",
+  "φιξ": "stasy:φιξ-tram",
+  "συνταγμα (κεντρο)": "stasy:συνταγμα-(κεντρο)-tram",
+};
+
+export const stationCard = (name: string, lines: string[]): Card => {
+  const folded = fold(name).replace(/\s+/g, " ").trim();
+  return {
+    kind: "stop", ref: name, title: name,
+    id: STASY_CANONICAL[folded] ?? `stasy:${folded}-${lines.some(l => l.startsWith("M")) ? "metro" : "tram"}`,
+  };
+};
 export const railStationCard = (id: string, name: string): Card => ({ kind: "stop", id: `proastiakos:${id}`, title: name });
 // The card of a stop or station a planner step names: a bus stop, a STASY station (its name from the map data,
 // so the pin and highlight match it) or a Proastiakos station.
