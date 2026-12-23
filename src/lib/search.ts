@@ -88,3 +88,41 @@ export function greeklishToGreekQuery(query: string, dict: Map<string, string>):
   });
   return changed ? out : null;
 }
+
+/** A bounded Damerau-Levenshtein distance. Transposition counts as one edit. */
+export function damerauLevenshtein(a: string, b: string, max = 1): number {
+  a = fold(a); b = fold(b);
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  const prevPrev = [...prev];
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let best = row[0];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(row[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prevPrev[j - 2] + 1);
+      row[j] = v; best = Math.min(best, v);
+    }
+    if (best > max) return max + 1;
+    prevPrev.splice(0, prevPrev.length, ...prev);
+    prev.splice(0, prev.length, ...row);
+  }
+  return prev[b.length];
+}
+
+export type SearchTokens = { text: string; mode?: string; direction?: string };
+const MODES: Record<string, string> = { μετρο: "metro", μετρό: "metro", metro: "metro", λεωφορειο: "bus", λεωφορείο: "bus", bus: "bus", τραμ: "tram", tram: "tram", προαστιακος: "suburban", προαστιακός: "suburban" };
+/** Extracts optional mode and direction words while preserving the name query. */
+export function parseSearchTokens(query: string): SearchTokens {
+  const words = query.trim().split(/\s+/).filter(Boolean), rest: string[] = [];
+  let mode: string | undefined, direction: string | undefined;
+  for (let i = 0; i < words.length; i++) {
+    const w = fold(words[i]);
+    if (!mode && MODES[w]) { mode = MODES[w]; continue; }
+    if (!direction && (w === "προσ" || w === "pros")) { direction = words[++i] ?? ""; continue; }
+    rest.push(words[i]);
+  }
+  return { text: rest.join(" "), mode, direction };
+}

@@ -1,6 +1,6 @@
 // Finder search: lines by label or name, stops by name, plus the recent-picks list. Pure, no Svelte.
 
-import { fold, greeklish, greeklishKeys, hasLatin } from "./search";
+import { damerauLevenshtein, fold, greeklish, greeklishKeys, hasLatin, parseSearchTokens } from "./search";
 import type { MuniCard } from "./muniLine";
 import type { MunicipalRoute, MunicipalStop } from "./municipal";
 import { normalizeLineId } from "./selection";
@@ -26,7 +26,8 @@ function rankSort<T>(items: T[], rank: (x: T) => number): T[] {
 }
 
 export function findLines(lines: V2Line[], query: string, chips: Chip[]): V2Line[] {
-  const q = fold(query.trim());
+  const parsed = parseSearchTokens(query);
+  const q = fold(parsed.text);
   if (!q) return [];
   const qid = fold(normalizeLineId(query));
   const qz = noZeros(qid);
@@ -41,7 +42,7 @@ export function findLines(lines: V2Line[], query: string, chips: Chip[]): V2Line
     if (fold(l.name).includes(q) || (l.name_en && fold(l.name_en).includes(q)) || gq.some(k => greeklish(l.name).includes(k))) return 2;
     return -1;
   };
-  const shown = chips.length ? lines.filter(l => { const c = chipOf(l.mode); return c !== null && chips.includes(c); }) : lines;
+  const shown = lines.filter(l => (!chips.length || (chipOf(l.mode) !== null && chips.includes(chipOf(l.mode)!))) && (!parsed.mode || chipOf(l.mode) === parsed.mode));
   return rankSort(shown, rank);
 }
 
@@ -85,8 +86,10 @@ function prepStops(stops: StopEntry[]): StopIndexPrep {
   return p;
 }
 
-export function findStops(stops: StopEntry[], query: string, chips: Chip[]): StopEntry[] {
-  const raw = fold(query.trim());
+export interface StopSearchOptions { position?: [number, number]; }
+export function findStops(stops: StopEntry[], query: string, chips: Chip[], options: StopSearchOptions = {}): StopEntry[] {
+  const parsed = parseSearchTokens(query);
+  const raw = fold(parsed.text);
   if (raw.length < 2) return [];
   const latin = hasLatin(raw);   // Greeklish: «syntagma» finds ΣΥΝΤΑΓΜΑ, also while typed
   const qs = latin ? greeklishKeys(raw) : [raw];
@@ -100,6 +103,7 @@ export function findStops(stops: StopEntry[], query: string, chips: Chip[]): Sto
     const q = raw;
     for (let i = 0; i < n; i++) {
       if (wantMask && !(prep.chipMask[i] & wantMask)) continue;
+      if (parsed.mode && !stops[i][4].some(m => chipOf(m) === parsed.mode)) continue;
       const name = prep.folded[i];
       const idx = name.indexOf(q);
       if (idx < 0) continue;
@@ -111,6 +115,7 @@ export function findStops(stops: StopEntry[], query: string, chips: Chip[]): Sto
     const names = prep.greeklish ?? (prep.greeklish = stops.map(s => greeklish(s[1])));
     for (let i = 0; i < n; i++) {
       if (wantMask && !(prep.chipMask[i] & wantMask)) continue;
+      if (parsed.mode && !stops[i][4].some(m => chipOf(m) === parsed.mode)) continue;
       const name = names[i];
       let r = 99;
       for (let j = 0; j < qs.length; j++) {
@@ -123,7 +128,19 @@ export function findStops(stops: StopEntry[], query: string, chips: Chip[]): Sto
       if (r < 99) buckets[r + prep.busOnly[i]].push(stops[i]);
     }
   }
-  return buckets[0].concat(buckets[1], buckets[2], buckets[3], buckets[4], buckets[5]);
+  let result = buckets[0].concat(buckets[1], buckets[2], buckets[3], buckets[4], buckets[5]);
+  if (!result.length && raw.length >= 3) {
+    const fuzzy = stops.filter(s => (!wantMask || s[4].some(m => { const c = chipOf(m); return c && chips.includes(c); })) &&
+      (!parsed.mode || s[4].some(m => chipOf(m) === parsed.mode)) &&
+      Math.min(damerauLevenshtein(s[1], parsed.text), damerauLevenshtein(greeklish(s[1]), greeklish(parsed.text))) <= 1);
+    result = fuzzy;
+  }
+  if (options.position) {
+    const [lat, lon] = options.position;
+    const d = (s: StopEntry) => Math.hypot((s[2] - lat) * 111_000, (s[3] - lon) * 85_000);
+    result = result.map((s, i) => [d(s), i, s] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  }
+  return result;
 }
 
 // Municipal lines and stops (the «Δημοτικά» layer). People say «Χολαργός», the data says «Δήμος

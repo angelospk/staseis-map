@@ -330,7 +330,8 @@
         <p class="src" class:stale={failed} title="Ανανεώνεται μόνο του κάθε 20″, από το GPS των λεωφορείων">{#if failed}Η τελευταία ενημέρωση απέτυχε{#if updated}{` · ${hhmmss(updated)}`}{/if}{:else if updated}τελ. ενημέρωση: {hhmmss(updated)}{/if}</p>
       {/if}
     {:else if failed}
-      <p>{id ? "Δεν φόρτωσαν οι αφίξεις. Ξαναδοκιμάζω σε 20″." : "Οι αφίξεις δεν είναι διαθέσιμες. Ανανέωσε τη σελίδα."}</p>
+      <p>{id ? "Δεν φόρτωσαν οι αφίξεις. Ξαναδοκιμάζω σε 20″." : "Οι αφίξεις δεν είναι διαθέσιμες."}
+        <button type="button" class="link" onclick={() => location.reload()}>Ξαναδοκίμασε</button></p>
     {:else}
       <Loading label="Φόρτωση αφίξεων" />
     {/if}

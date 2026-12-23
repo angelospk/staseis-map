@@ -14,11 +14,10 @@
     {#each alerts as a (a.id)}
       {@const which = a.lines.filter(l => lines.includes(l)).map(native).join(", ")}
       {@const when = dateRange(a)}
-      <li><a href={a.url} target="_blank" rel="noopener" title={a.title}
-        aria-label="{a.title}{when ? `, ${when}` : ""}. Ανακοίνωση{a.source === "oasa" ? " ΟΑΣΑ" : ""}, ανοίγει σε νέα καρτέλα">
-        <span class="t"><Icon name="warn" size={13} /> {shortTitle(a)}{which ? ` ${which}` : ""}{when ? ` · ${when}` : ""}</span>
-        <span class="src" aria-hidden="true">{a.source === "oasa" ? "ΟΑΣΑ" : "Πηγή"} ›</span>
-      </a></li>
+      <li><details><summary><span class="t"><Icon name="warn" size={13} /> <b class="tag">{shortTitle(a)}</b>{which ? ` ${which}` : ""}{when ? ` · ${when}` : ""}</span>
+        <span class="src" aria-hidden="true">›</span></summary>
+        <p>{a.title} <a href={a.url} target="_blank" rel="noopener">{a.source === "oasa" ? "ΟΑΣΑ" : "Πηγή"} ›</a></p>
+      </details></li>
     {/each}
   </ul>
 {/if}
@@ -26,11 +25,16 @@
 <style>
   .dis { list-style: none; margin: 0 0 8px; padding: 0; }
   .dis li + li { margin-top: 4px; }
+  details { border-radius: 8px; background: var(--warn-bg); }
+  summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; cursor: pointer; }
+  .tag { font-weight: 700; }
+  details p { margin: 0; padding: 0 10px 9px 31px; color: var(--muted); font-size: 12px; }
+  details p a { color: var(--accent); }
   a { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: 8px; background: var(--warn-bg);
     color: var(--fg); font-size: 13px; text-decoration: none; }
   .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .src { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
-  a:hover .t { text-decoration: underline; text-underline-offset: 3px; }
+  summary:hover .t { text-decoration: underline; text-underline-offset: 3px; }
   a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (pointer: coarse) { a { min-height: 44px; } }
 </style>

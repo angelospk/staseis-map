@@ -351,6 +351,7 @@
             <span class="txt"><span class="name">Ταχύτητα στους δρόμους</span><small>τυπική, από τις θέσεις GPS· πάτα έναν δρόμο για km/h</small></span>
             <input type="checkbox" class="tog" checked={app.speedOn} onchange={e => app.setSpeedOn(e.currentTarget.checked)} />
           </label>
+          <details class="advanced"><summary>Προχωρημένα</summary>
           <div class="row col" role="radiogroup" aria-label="Τα άλλα λεωφορεία όταν πατάς ένα">
             <span class="txt"><span class="name">Όταν πατάς ένα λεωφορείο</span><small>τι γίνεται με τα υπόλοιπα</small></span>
             <div class="seg">
@@ -379,6 +380,7 @@
               {/each}
             </div>
           </div>
+          </details>
         </div>
 
         <h4>Σχετικά</h4>
