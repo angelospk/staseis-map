@@ -8,9 +8,9 @@
   // The alert form in a sheet over the map, as the phone app has it: "Ειδοποίησέ με στο <stop>", the line
   // and where it goes (when there is one line), the form (a bus's, or with rail a metro, tram or suburban one; color: its line's). A modal <dialog>: focus stays in it, Escape or a
   // tap outside closes it, and the browser gives focus back to the bell that opened it.
-  let { app, lines = [], rail, color, label, line, toward, ticked, onclose }: {
+  let { app, lines = [], rail, color, label, line, toward, ticked, etaAt, onclose }: {
     app: AppState; lines?: { line: string; variants: BoardAt[] }[]; rail?: Omit<RailSpec, "min" | "until">; color?: { bg: string; fg: string };
-    label: string; line?: string; toward?: string; ticked?: string[]; onclose: () => void;
+    label: string; line?: string; toward?: string; ticked?: string[]; etaAt?: number | null; onclose: () => void;
   } = $props();
 
   const c = $derived(color ?? (line ? app.lineColor(line) : null));
@@ -37,7 +37,7 @@
   {#if rail}
     <RailAlertForm {app} {rail} onstarted={() => dlg?.close()} />
   {:else}
-    <AlertForm {app} {lines} {label} {ticked} onstarted={() => dlg?.close()} />
+    <AlertForm {app} {lines} {label} {ticked} {etaAt} onstarted={() => dlg?.close()} />
   {/if}
 </dialog>
 

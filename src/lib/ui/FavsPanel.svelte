@@ -17,6 +17,7 @@
   import { towardsOfId } from "../towards";
   import { boardFallback, signCode, type StopBoard } from "../stops";
   import { firstEta } from "../etaPing";
+  import { routineFavStop, routineFreshLive, routineLive, routineSubtitle } from "../routines";
   import EveningCard from "./EveningCard.svelte";
   import SmartHomeCard from "./SmartHomeCard.svelte";
 
@@ -118,6 +119,46 @@
     return m;
   });
   const rowsOf = (s: FavStop): StopRow[] => rowsByStop[s.id] ?? [];
+  const timetableOnly = $derived(app.cityInfo.service === "timetable");
+  // Whether the board's next shown arrival is fresh live: the exact departure stopRows() displays (not a
+  // hidden schedule or expired row), with its fix age (the app's hasFreshLive).
+  function nextFresh(b: Board | undefined, nowS: number): boolean {
+    if (!b) return false;
+    if (b.bus) {
+      const a = b.bus.arrivals.filter(x => x.source !== "schedule" && x.at >= nowS - 60).sort((x, y) => x.at - y.at)[0];
+      return !!a && routineFreshLive(a.position_at, nowS, timetableOnly);
+    }
+    const a = b.arrivals.filter(x => x.at >= nowS - 60).sort((x, y) => x.at - y.at)[0];
+    // V2 arrivals carry no GPS fix timestamp: without a real age the badge stays conservative (Πρόγραμμα).
+    return !!a && a.source === "live" && routineFreshLive(null, nowS, timetableOnly);
+  }
+
+  // Pinned Home and Work routines (routines.ts, app favs_screen.dart): the nearest favourite stop within 350 m
+  // with its next departure, a saved address, or a prompt to set one.
+  const routines = $derived.by(() => (["home", "work"] as const).map(place => {
+    const saved = app.savedPlaces.find(s => s.kind === place) ?? null;
+    const favStop = routineFavStop(app.favs.stops, saved?.place.pts[0] ?? null);
+    const first = favStop ? rowsOf(favStop)[0] ?? null : null;
+    const hasFreshLive = !!first && nextFresh(favStop ? boards[favStop.id] : undefined, app.serverTick / 1000);
+    return {
+      place, title: place === "home" ? "Σπίτι" : "Δουλειά", saved, favStop, first,
+      subtitle: routineSubtitle({ stopName: favStop?.name, line: first ? badge(first.line).label : undefined, headsign: first?.headsign, savedPlace: saved }),
+      live: routineLive(favStop, hasFreshLive, timetableOnly),
+      set: !!favStop || !!saved,
+    };
+  }));
+
+  function openRoutine(r: (typeof routines)[number]) {
+    if (r.favStop) { app.push({ kind: "stop", id: r.favStop.id, title: r.favStop.name }, { frame: true }); return; }
+    if (r.saved && app.cityInfo.plan) {
+      app.favsOpen = false;
+      app.nearOpen = false;
+      app.tripTo = { ...r.saved.place, label: r.title, pts: r.saved.place.pts.map(p => [p[0], p[1]] as [number, number]), lines: [] };
+      return;
+    }
+    if (r.saved) { app.openPlace(r.saved.place); return; }
+    app.finder = r.place === "home" ? "saveHome" : "saveWork";
+  }
 
   // The first arrival time on screen (etaPing.ts): a row under a starred stop.
   $effect(() => { if (open && app.favs.stops.some(s => (rowsByStop[s.id]?.length ?? 0) > 0)) firstEta("fav"); });
@@ -134,6 +175,21 @@
     {#snippet header()}
       <h2 class="title">Αγαπημένα</h2>
     {/snippet}
+    <h3 class="sub">Ρουτίνες</h3>
+    {#each routines as r (r.place)}
+      <button type="button" class="routine" data-place={r.place} onclick={() => openRoutine(r)}>
+        <span class="ribox" class:set={r.set}><Icon name={r.place === "home" ? "home" : "work"} size={19} /></span>
+        <span class="rtxt"><span class="rtitle">{r.title}</span><span class="rsub">{r.subtitle}</span></span>
+        {#if r.set}
+          <span class="rright">
+            {#if r.first}
+              <b class="etachip" class:live={r.first.times[0].live}>{#if r.first.times[0].live}<span class="sr">ζωντανά: </span>{/if}{whenText(r.first.times[0].at, app.serverTick)}</b>
+            {/if}
+            <span class="conf" class:live={r.live}>{r.live ? "Live" : "Πρόγραμμα"}</span>
+          </span>
+        {:else}<span class="chev" aria-hidden="true">›</span>{/if}
+      </button>
+    {/each}
     <!-- Smart card slot: evening «Τελευταία για σπίτι» (web#108); the generic home card (#107) goes beside it. -->
     <EveningCard {app} />
     <SmartHomeCard {app} />
@@ -238,6 +294,20 @@
   .when small { color: var(--muted); font-size: 11px; white-space: nowrap; }
   .chev { flex: none; color: var(--muted); }
   .warn { flex: none; display: inline-flex; color: var(--bad-text); }
+  /* «Ρουτίνες»: one row per saved place at the top of Αγαπημένα (app favs_screen.dart). */
+  .routine { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; margin: 0 0 8px; padding: 8px 12px 8px 10px;
+    border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .routine:hover { background: var(--control); }
+  .ribox { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--control); color: var(--muted); }
+  .ribox.set { background: var(--accent-soft); color: var(--accent); }
+  .rtxt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .rtitle { font-size: 14.5px; font-weight: 700; }
+  .rsub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+  .rright { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+  .conf { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--r-xs);
+    background: var(--surface); color: var(--muted); font-size: 10.5px; font-weight: 700; }
+  .conf.live { border-color: var(--board-edge); background: var(--board); color: var(--board-digit); }
+  @media (pointer: coarse) { .routine { min-height: 60px; } }
   .all { display: block; width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px;
     font-weight: 600; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

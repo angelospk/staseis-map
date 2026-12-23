@@ -40,10 +40,17 @@ async function startAlert(reg: ServiceWorkerRegistration, body: Record<string, u
   }
 }
 
+// The app's alert rule (lib/core/rules.dart) as the bot keeps it; the page sends it for leave alerts.
+export interface PushRule {
+  mode: "minutes" | "stops"; n: number; kind?: "arrive" | "leave"; lateMin?: number | null;
+  marginMin?: number; fallbackWalkMin?: number; dynamicWalk?: boolean;
+  window?: { days: number; startMin: number; endMin: number };
+}
+
 // The bot watches each city on its own data: the payload's indexes are of that city's stop index.
 // everyBus: true alerts for every bus; false (default, as the app) for the first bus only.
-export const startPush = (reg: ServiceWorkerRegistration, payload: string, city: CityId, everyBus = false) =>
-  startAlert(reg, { p: payload, city, everyBus });
+export const startPush = (reg: ServiceWorkerRegistration, payload: string, city: CityId, everyBus = false, rule?: PushRule) =>
+  startAlert(reg, { p: payload, city, everyBus, ...(rule && { rule }) });
 
 // A metro, tram or suburban arrival alert (railAlerts.ts); until is the server's.
 export async function startRailPush(reg: ServiceWorkerRegistration, rail: Omit<RailSpec, "until">) {

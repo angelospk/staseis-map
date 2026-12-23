@@ -28,6 +28,9 @@ import { alertKey, AlertWatch, alertTitle, approaching, hitText, legacyAlertKeys
 import { upcomingStops } from "../src/lib/eta";
 import type { ApnsEnv, ApnsPush, ApnsSend } from "./apns";
 import { cardState, changedText, endState, hitAlert, passedState, pushTitle, ruleHitAlert, type CardBus, type CardState, type Lang, type RuleHit } from "./apnsCard";
+import { alertHitWording } from "../src/lib/alerts";
+import { leaveDelaySlipS } from "../src/lib/leave";
+import { titleCase } from "../src/lib/nearby";
 import { clock } from "../src/lib/format";
 import { walkUrl } from "../src/lib/maps";
 import { changesText } from "../src/lib/plan";
@@ -67,6 +70,12 @@ export interface SavedAlert {
   hit?: TrackedBus;      // iPhone, first bus: the bus that fired, followed until it passes (times Unix s)
   doneUntil?: number;   // recurring: done for the window that ends then (its spec.until)
   rule?: ApnsRule;      // iPhone v3: the app's own rule (minutes or stops, leave, delay, window); none: the link's n stops
+  leaveSent?: LeaveSent; // leave: the first bus that fired (leave now), followed for one delayed update
+}
+// Leave: the locked bus, its variant and initial ETA (Unix s when it fired); seenAt: when it was last seen
+// coming; delayedNotified: the quiet update went out.
+export interface LeaveSent {
+  vehicleId: string; line: string; variant: string; etaS: number; atS: number; seenAt?: number; delayedNotified: boolean;
 }
 // The app's alert rule (lib/core/rules.dart): fire n minutes or n stops before the stop, as "arrive" or "leave now",
 // and a delay warning when the bus runs lateMin minutes late. window: its exact recurring window (Athens), which
@@ -74,6 +83,7 @@ export interface SavedAlert {
 export interface ApnsRule {
   mode: "minutes" | "stops"; n: number; kind?: "arrive" | "leave"; lateMin?: number | null;
   window?: { days: number; startMin: number; endMin: number };
+  marginMin?: number; fallbackWalkMin?: number; dynamicWalk?: boolean;   // leave (lib/core/leave.dart)
 }
 // The bus an alert fired for: seenAt is when it was last seen coming to the stop.
 export interface TrackedBus { vehicle: string; line: string; at: number; seenAt: number }
@@ -342,6 +352,7 @@ export class Bot {
       const end = windowEnd(a.rep, now);
       if (end != null && a.spec.until !== end) {
         a.spec.until = end;
+        delete a.leaveSent;
         if (a.doneUntil != null) { delete a.doneUntil; rested = true; }
       }
     }
@@ -608,8 +619,11 @@ export class Bot {
     const { a, n } = m, spec = a.spec;
     const at = [...new Set(spec.lines.flatMap(l => l.variants.map(v => `• ${l.line} στη στάση ${v.name}`)))].join("\n");
     const near = n === 1 ? "στην προηγούμενη στάση" : `έως ${n} στάσεις πριν`;
+    const leave = a.rule?.kind === "leave" || a.spec.kind === "leave";
+    const lineListText = [...new Set(spec.lines.map(l => l.line))].join(", ");
     if (a.rep) this.send(chat, `🔁 ${repDays(a.rep.days)} ${hhmm(a.rep.start)}–${hhmm(a.rep.start + a.rep.len)} θα σου γράφω όταν ένα λεωφορείο είναι ${near}:\n${at}\n` +
       "Σταμάτα με το κουμπί ή με /stop.", a.id);
+    else if (leave) this.send(chat, `🔔 Θα σου πούμε πότε να φύγεις για το ${lineListText}:\n${at}\nΈως ${clock(spec.until).slice(0, 5)}.`, a.id);
     else this.send(chat, `🔔 Θα σου γράψω όταν ένα λεωφορείο είναι ${near}:\n${at}\nΈως ${clock(spec.until).slice(0, 5)}.`, a.id);
   }
 
@@ -621,7 +635,7 @@ export class Bot {
   async web(req: { method: string; path: string; body: unknown }): Promise<{ status: number; body?: unknown }> {
     if (req.method === "POST" && req.path === "/alerts") {
       const b = req.body as { p?: unknown; rail?: unknown; trip?: unknown; sub?: unknown; tg?: unknown; apns?: unknown; everyBus?: unknown; until?: unknown; rule?: unknown } | null;
-      if (b?.rule !== undefined && b.apns === undefined) return { status: 400, body: { error: "bad" } };   // the app's rule is for the iPhone only
+      if (b?.rule !== undefined && (b.rail !== undefined || b.tg === true)) return { status: 400, body: { error: "bad" } };   // a rule goes with the bus alert only
       if (b?.apns !== undefined) {
         if (!this.d.apns) return { status: 503, body: { error: "apns_disabled" } };
         const apns = apnsTarget(b.apns);
@@ -642,7 +656,9 @@ export class Bot {
       if (b?.everyBus !== undefined && typeof b.everyBus !== "boolean") return { status: 400, body: { error: "bad" } };
       if (b?.rail !== undefined) return this.startRail(b.rail, sub);
       if (typeof b?.p !== "string") return { status: 400, body: { error: "bad" } };
-      const m = await this.create(b.p, sub.endpoint, { push: sub }, { everyBus: b.everyBus === true });
+      const rule = b.rule === undefined ? undefined : apnsRule(b.rule);
+      if (rule === null) return { status: 400, body: { error: "bad" } };
+      const m = await this.create(b.p, sub.endpoint, { push: sub }, { everyBus: b.everyBus === true, rule });
       if (!m.ok) return { status: { data: 503, updating: 503, bad: 400, old: 409, soon: 429, busy: 503, full: 409 }[m.why], body: { error: m.why } };
       // A recurring alert does not end: its spec.until is only the current window's end (or the last one's).
       return { status: 201, body: { id: m.a.id, until: m.a.rep ? null : m.a.spec.until } };
@@ -835,6 +851,10 @@ export class Bot {
     if (!d.ok) return { ok: false, why: d.why };
     const w = opts?.rule?.window;
     if (w) d = { ...d, rep: { days: w.days, start: w.startMin, len: w.endMin - w.startMin } };
+    // A leave link carries its walk and margin; the bot follows the fix with the app's leave rule.
+    const rule = opts?.rule ?? (d.leave ? {
+      mode: "minutes" as const, n: d.n, kind: "leave" as const, marginMin: d.leave.marginMin, fallbackWalkMin: d.leave.walkMin, dynamicWalk: true,
+    } : undefined);
     const ix = this.ix;
     if (this.staticVer !== ix.v) return { ok: false, why: "updating" };
     const now = this.d.now();
@@ -857,10 +877,11 @@ export class Bot {
     const spec: AlertSpec = {
       n: d.n, until,
       lines: d.lines.map(l => ({ line: l.line, variants: l.variants.map(v => ({ ...v, name: name(l.line, v.id, v.i) })) })),
+      ...(d.leave && { kind: "leave" as const, marginMin: d.leave.marginMin, walkMin: d.leave.walkMin }),
     };
     const id = "chat" in to ? Math.random().toString(36).slice(2, 10) : crypto.randomUUID().replaceAll("-", "");
     const a: SavedAlert = { id, ...to, ver: ix.v, spec, label: spec.lines[0].variants[0].name!, ...(d.rep && { rep: d.rep }), watch: new AlertWatch().snapshot(),
-      ...(("push" in to || "apns" in to) && { everyBus: opts?.everyBus === true }), ...(opts?.rule && { rule: opts.rule }) };
+      ...(("push" in to || "apns" in to) && { everyBus: opts?.everyBus === true }), ...(rule && { rule }) };
     this.state.alerts.push(a);
     this.watches.set(a.id, new AlertWatch());
     // Telegram saves it with the update offset (handle()); a push alert is answered now, so saved now.
@@ -959,12 +980,24 @@ export class Bot {
 
   private check(line: string, live: LineLive, stat: LineStatic, nowS: number) {
     this.lastLive.set(line, { live, stat, nowS });
-    const out: { a: SavedAlert; h: RuleHit; name: string; text: string; url?: string }[] = [];
+    const out: { a: SavedAlert; h: RuleHit; name: string; text: string; title?: string; body?: string; url?: string }[] = [];
     const cards: SavedAlert[] = [];
     const done: { a: SavedAlert; passed: boolean }[] = [];
     let seen = false;   // a tracked bus seen coming: saved, so a restart does not count it lost
     for (const a of this.state.alerts) {   // read now: alerts stopped during the request are gone
       if (!a.spec.lines.some(l => l.line === line) || !this.live(a, this.d.now())) continue;
+      if (a.rule?.kind === "leave" || a.spec.kind === "leave") {
+        const r = this.leaveCheck(a, line, live, stat, nowS);
+        if (r.changed) seen = true;
+        if (r.passed) { done.push({ a, passed: true }); continue; }
+        for (const h of r.hits) {
+          const stop = stat.stops[h.stop], name = stop?.name.trim() ?? a.label;
+          const w = h.late ? ruleHitAlert(h, "leave", name, "el") : alertHitWording(h, name);
+          out.push({ a, h, name, text: `🚌 ${hitText(h, name)}`, title: w.title, body: w.body, url: stop ? walkUrl([stop.lat, stop.lon]) : undefined });
+        }
+        if (a.apns?.la && a.leaveSent) cards.push(a);
+        continue;
+      }
       const first = (!!a.push || !!a.apns) && !a.everyBus;
       if (first && a.hit) {   // its bus fired already: no more pushes, only that bus on the card
         const was = a.hit.seenAt;
@@ -1005,10 +1038,109 @@ export class Bot {
     const ends = this.close(done);
     if ((out.length || done.length || seen) && this.save()) for (const m of out) {
       if (m.a.apns) this.apnsHit(m.a, m.h, m.name, live, stat);
-      else this.tell(m.a, m.text, m.url, alertTitle(m.h.line, m.name));
+      else if (m.title != null) {
+        if (m.a.push) this.tell(m.a, m.body ?? m.text, m.url, m.title);
+        else this.tell(m.a, `${m.title}\n${m.body ?? m.text}`, m.url);
+      } else this.tell(m.a, m.text, m.url, alertTitle(m.h.line, m.name));
     }
     ends();
     for (const a of cards) this.updateCard(a, nowS);
+  }
+
+  // «Πες μου πότε να φύγω» (RuleKind.leave): the first bus within n minutes fires once ("leave now"); the bot
+  // holds that bus (a.leaveSent) and sends one delayed update when its ETA slips by 3 minutes or more; when
+  // the bus passes the stop the alert is done. Every-bus and Telegram alerts fire each eligible bus once,
+  // without a lock (AlertWatch and the app's everyBus rule).
+  private leaveCheck(a: SavedAlert, line: string, live: LineLive, stat: LineStatic, nowS: number): { hits: RuleHit[]; passed: boolean; changed: boolean } {
+    const none = { hits: [] as RuleHit[], passed: false, changed: false };
+    if (nowS > a.spec.until) return none;
+    const l = a.spec.lines.find(x => x.line === line);
+    if (!l) return none;
+    // A lock belongs to its own line: other-line polls neither clear it nor fire a bus of another line.
+    if (a.leaveSent && a.leaveSent.line !== line) return none;
+    const etaAt = (v: LineLive["vehicles"][number], at: AlertSpec["lines"][number]["variants"][number], variant: LineStatic["variants"][string]) => {
+      const stops = variant.stops;
+      const left = approaching(stops, at.i, v, nowS, stat);
+      if (left == null || left < 1) return null;
+      const recovered = stops[at.i - left + 1];
+      const vEta = recovered && recovered !== v.next_stop_id ? { ...v, next_stop_id: recovered } : v;
+      const eta_s = etaTo(variant, stat, vEta, at.i, nowS, this.citybus);
+      return eta_s == null ? null : { left, eta_s, stop: stops[at.i] };
+    };
+    let changed = false;
+    if (a.leaveSent) {
+      const s = a.leaveSent, v = live.vehicles.find(x => x.id === s.vehicleId);
+      const fresh = !!v && nowS - v.position_at <= MAX_FIX_AGE_S;
+      if (fresh && v!.variant) {
+        const at = l.variants.find(x => x.id === v!.variant), variant = at && stat.variants[at.id];
+        if (v!.variant !== s.variant || !at || !variant) {
+          delete a.leaveSent; changed = true;   // off its variant or unknown data: resume selection
+        } else {
+          if (pastStop(stat, variant.stops, at.i, v!)) { delete a.leaveSent; return { hits: [], passed: true, changed: true }; }
+          if (at.name != null && stat.stops[variant.stops[at.i]]?.name.trim() !== at.name) return none;
+          const seenSec = Math.floor(nowS);
+          if (s.seenAt !== seenSec) { s.seenAt = seenSec; changed = true; }
+          // The Live Activity's tracked bus is the same bus: keep its lost timer fresh too, or tick() ends it.
+          if (a.hit && a.hit.line === line && a.hit.seenAt !== Math.max(a.hit.seenAt, seenSec)) {
+            a.hit.seenAt = Math.max(a.hit.seenAt, seenSec); changed = true;
+          }
+          const got = etaAt(v!, at, variant);
+          if (!got) return { hits: [], passed: false, changed };
+          const slip = leaveDelaySlipS({ initialEtaS: s.etaS, initialAtS: s.atS, currentEtaS: got.eta_s, nowS, alreadyNotified: s.delayedNotified });
+          if (slip == null) return { hits: [], passed: false, changed };
+          s.delayedNotified = true;
+          return { hits: [{ line, vehicle: v!.id, left: got.left, stop: got.stop, delay_s: v!.delay_s, eta_s: got.eta_s, leaveDelayS: slip }], passed: false, changed: true };
+        }
+      } else {
+        const seenAt = s.seenAt ?? s.atS;
+        if (nowS - seenAt < HIT_LOST_S && nowS - s.atS < HIT_MAX_S) return none;
+        delete a.leaveSent; changed = true;   // lost for 3 minutes or followed 20 minutes: resume selection
+      }
+    }
+    const n = a.rule?.n ?? a.spec.n;
+    const fired = new Map(a.watch.until === a.spec.until ? a.watch.fired : []);
+    for (const [k, t] of fired) if (nowS - t > RULE_KEEP_S) fired.delete(k);
+    const ready: { key: string; variant: string; hit: RuleHit }[] = [];
+    const late: RuleHit[] = [];
+    let lateChanged = false;
+    for (const v of live.vehicles) {
+      if (!(nowS - v.position_at <= MAX_FIX_AGE_S) || !v.variant) continue;
+      const at = l.variants.find(x => x.id === v.variant), variant = at && stat.variants[at.id];
+      if (!at || !variant) continue;
+      if (at.name != null && stat.stops[variant.stops[at.i]]?.name.trim() !== at.name) continue;
+      if (pastStop(stat, variant.stops, at.i, v)) continue;
+      const got = etaAt(v, at, variant);
+      if (!got) continue;
+      const key = alertKey(line, v, at.i), olds = legacyAlertKeys(line, v, at.i);
+      // The rule's separate delay warning (RuleWatcher.check in the app): before the lock only, once per bus.
+      const lateKey = `late|${key}`;
+      const lateMin = a.rule?.lateMin;
+      if (lateMin != null && got.eta_s <= 3600 && (v.delay_s ?? 0) >= lateMin * 60 && !fired.has(lateKey)) {
+        fired.set(lateKey, nowS);
+        late.push({ line, vehicle: v.id, left: got.left, stop: got.stop, delay_s: v.delay_s, eta_s: got.eta_s, late: true });
+        lateChanged = true;
+      }
+      if (got.eta_s > n * 60) continue;
+      if (fired.has(key) || olds.some(k => fired.has(k))) continue;
+      ready.push({ key, variant: v.variant, hit: { line, vehicle: v.id, left: got.left, stop: got.stop, delay_s: v.delay_s, eta_s: got.eta_s, leaveNow: true } });
+    }
+    const watchChanged = a.watch.until !== a.spec.until;
+    if (!ready.length) {
+      if (watchChanged || changed || lateChanged) a.watch = { until: a.spec.until, fired: [...fired] };
+      return { hits: late, passed: false, changed: changed || watchChanged || lateChanged };
+    }
+    const firstOnly = (!!a.push || !!a.apns) && !a.everyBus;
+    if (firstOnly) {
+      const best = ready.reduce((b, x) => ((x.hit.eta_s ?? Infinity) < (b.hit.eta_s ?? Infinity) ? x : b));
+      fired.set(best.key, nowS);
+      a.watch = { until: a.spec.until, fired: [...fired] };
+      a.leaveSent = { vehicleId: best.hit.vehicle, line, variant: best.variant, etaS: best.hit.eta_s!, atS: nowS, seenAt: Math.floor(nowS), delayedNotified: false };
+      if (a.apns?.la) a.hit = { vehicle: best.hit.vehicle, line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
+      return { hits: [...late, best.hit], passed: false, changed: true };
+    }
+    for (const x of ready) fired.set(x.key, nowS);
+    a.watch = { until: a.spec.until, fired: [...fired] };
+    return { hits: [...late, ...ready.map(x => x.hit)], passed: false, changed: true };
   }
 
   // The hits of an alert with the app's rule on a poll of its line (RuleWatcher.check in the app's rules.dart):
@@ -1089,6 +1221,7 @@ export class Bot {
     for (const { a } of done) if (a.rep) {
       a.doneUntil = a.spec.until;
       delete a.hit;
+      delete a.leaveSent;
       if (a.apns) delete a.apns.la;
     }
     return () => { for (const f of ends) f(); };
@@ -1097,7 +1230,10 @@ export class Bot {
   // An alert push of a hit, with what the app opens on a tap (parseOpen in the app's background/service.dart).
   private apnsHit(a: SavedAlert, h: RuleHit, name: string, live: LineLive, stat: LineStatic) {
     const stop = stat.stops[h.stop], v = live.vehicles.find(x => x.id === h.vehicle);
-    const { title, body } = a.rule ? ruleHitAlert(h, a.rule.kind, name, a.apns!.lang) : hitAlert(h, name, a.apns!.lang);
+    const { title, body } = h.leaveDelayS != null
+      ? alertHitWording(h, name, a.apns!.lang)
+      : a.rule ? ruleHitAlert(h, a.rule.kind, name, a.apns!.lang)
+      : a.spec.kind === "leave" ? ruleHitAlert(h, "leave", name, a.apns!.lang) : hitAlert(h, name, a.apns!.lang);
     const open = { line: h.line, vehicle: h.vehicle, stop: name, lat: stop?.lat ?? 0, lon: stop?.lon ?? 0,
       busLat: v?.lat ?? null, busLon: v?.lon ?? null, variant: v?.variant ?? null, city: this.d.city ?? "athens" };
     this.apnsAlert(a, title, body, open);
@@ -1332,16 +1468,25 @@ function apnsRule(x: unknown): ApnsRule | null {
   if (!r || typeof r !== "object" || Array.isArray(r)) return null;
   const int = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
   const { mode, n, kind, lateMin } = r;
-  if ((mode !== "minutes" && mode !== "stops") || !int(n, 1, mode === "minutes" ? 60 : 30)) return null;
-  if (kind !== undefined && kind !== "arrive" && kind !== "leave") return null;
+  if ((mode !== "minutes" && mode !== "stops") || (kind !== undefined && kind !== "arrive" && kind !== "leave")) return null;
+  if (kind === "leave" && mode !== "minutes") return null;
+  if (!int(n, 1, kind === "leave" ? 120 : mode === "minutes" ? 60 : 30)) return null;
   if (lateMin !== undefined && lateMin !== null && !int(lateMin, 1, 60)) return null;
+  const { marginMin, fallbackWalkMin, dynamicWalk } = r;
+  if ((marginMin !== undefined || fallbackWalkMin !== undefined || dynamicWalk !== undefined) && kind !== "leave") return null;
+  if (marginMin !== undefined && !int(marginMin, 1, 10)) return null;
+  if (fallbackWalkMin !== undefined && !int(fallbackWalkMin, 1, 60)) return null;
+  if (dynamicWalk !== undefined && typeof dynamicWalk !== "boolean") return null;
   let window: ApnsRule["window"];
   if (r.window !== undefined) {
     const w = r.window as Record<string, unknown> | null;
     if (!w || typeof w !== "object" || Array.isArray(w) || !int(w.days, 1, 127) || !int(w.startMin, 0, 1438) || !int(w.endMin, w.startMin + 1, 1440)) return null;
     window = { days: w.days, startMin: w.startMin, endMin: w.endMin };
   }
-  return { mode, n, ...(kind !== undefined && { kind }), ...(lateMin != null && { lateMin }), ...(window && { window }) };
+  return { mode, n, ...(kind !== undefined && { kind }), ...(lateMin != null && { lateMin }), ...(window && { window }),
+    ...(marginMin !== undefined && { marginMin: marginMin as number }),
+    ...(fallbackWalkMin !== undefined && { fallbackWalkMin: fallbackWalkMin as number }),
+    ...(dynamicWalk !== undefined && { dynamicWalk: dynamicWalk as boolean }) };
 }
 
 // A subscription the bot may send to: https, a known push service, keys of the right size.

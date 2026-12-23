@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeAlert, encodeAlert, MAX_PAYLOAD, repText, tgStart } from "../src/lib/tglink";
+import { decodeAlert, encodeAlert, encodeLeave, MAX_PAYLOAD, repText, tgStart, tgStartLeave } from "../src/lib/tglink";
 import type { TripIndex } from "../src/lib/trip";
 
 const ix: TripIndex = {
@@ -105,5 +105,58 @@ describe("recurring alerts in the link", () => {
       expect(encodeAlert(ix, 2, lines, r)).toBeNull();
     const p = encodeAlert(ix, 2, lines, rep)!;
     expect(decodeAlert(ix, p.slice(0, 5) + "00" + p.slice(7)).ok).toBe(false);   // no days
+  });
+});
+
+describe("leave alerts in the link", () => {
+  const lines = [pick("622", "5433", 2)];
+  const rep = { days: 31, start: 450, len: 60 };
+  const plain = { ...ix, v: "2026-11-18", l: { "622": { "5433": [0, 1, 2] } } };
+  const closed = { ...plain, v: "2026-11-18-closed-400507" };
+  const pick2 = [pick("622", "5433", 2)];
+
+  it("round-trips walk and margin as kinds 5–8, one-off or weekly, plain or closed", () => {
+    const one = encodeLeave(plain, 6, 3, pick2)!;
+    expect(one[0]).toBe("5");
+    expect(decodeAlert(plain, one)).toEqual({ ok: true, n: 9, lines: pick2, leave: { walkMin: 6, marginMin: 3 } });
+    const weekly = encodeLeave(plain, 6, 3, pick2, rep)!;
+    expect(weekly[0]).toBe("6");
+    expect(decodeAlert(plain, weekly)).toEqual({ ok: true, n: 9, lines: pick2, rep, leave: { walkMin: 6, marginMin: 3 } });
+    const cOne = encodeLeave(closed, 60, 10, pick2)!;
+    expect(cOne[0]).toBe("7");
+    expect(decodeAlert(closed, cOne)).toEqual({ ok: true, n: 70, lines: pick2, leave: { walkMin: 60, marginMin: 10 } });
+    const cWeekly = encodeLeave(closed, 1, 1, pick2, rep)!;
+    expect(cWeekly[0]).toBe("8");
+    expect(decodeAlert(closed, cWeekly)).toEqual({ ok: true, n: 2, lines: pick2, rep, leave: { walkMin: 1, marginMin: 1 } });
+    expect(cOne.length).toBeLessThanOrEqual(MAX_PAYLOAD);
+  });
+
+  it("rejects links from other data and cross-version links", () => {
+    const p = encodeLeave(plain, 6, 3, pick2)!;
+    expect(decodeAlert(closed, p)).toEqual({ ok: false, why: "old" });
+    expect(decodeAlert(plain, encodeLeave(closed, 6, 3, pick2)!)).toEqual({ ok: false, why: "old" });
+    expect(decodeAlert(plain, p + "!!!!!").ok).toBe(false);
+  });
+
+  it("validates walk 1..60, margin 1..10, schedule and the 64-character room", () => {
+    for (const [w, m] of [[0, 3], [61, 3], [6, 0], [6, 11], [2.5, 3], [6, 3.5]])
+      expect(encodeLeave(plain, w, m, pick2)).toBeNull();
+    expect(encodeLeave(plain, 6, 3, pick2, { days: 0, start: 450, len: 60 })).toBeNull();
+    expect(encodeLeave(plain, 6, 3, [pick("999", "1", 0)])).toBeNull();
+    const many = Array.from({ length: 20 }, (_, k) => ({ id: "5433", i: k % 3 }));
+    const p = encodeLeave(plain, 6, 3, [{ line: "622", variants: many }])!;
+    expect(p.length).toBeLessThanOrEqual(MAX_PAYLOAD);
+    const d = decodeAlert(plain, p);
+    expect(d.ok && d.lines[0].variants).toHaveLength(11);
+    // Bad walk/margin in a hand-made payload.
+    expect(decodeAlert(plain, p.slice(0, 4) + "00" + p.slice(6)).ok).toBe(false);
+  });
+
+  it("adds the city prefix for Telegram", () => {
+    expect(tgStartLeave("athens", plain, 6, 3, pick2)).toBe(encodeLeave(plain, 6, 3, pick2));
+    const pat = tgStartLeave("patras", plain, 6, 3, pick2)!;
+    expect(pat.startsWith("pat_")).toBe(true);
+    expect(decodeAlert(plain, pat.slice(4))).toMatchObject({ ok: true, n: 9, leave: { walkMin: 6, marginMin: 3 } });
+    expect(tgStartLeave("nowhere", plain, 6, 3, pick2)).toBeNull();
   });
 });

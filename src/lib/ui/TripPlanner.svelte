@@ -26,6 +26,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import { walkUrl } from "../maps";
   import { repText } from "../tglink";
+  import { leaveCountdownText } from "../leave";
   import { cachedMetroExits, loadMetroExits, stepExit, type MetroExits, type NamedMetroExit } from "../metroExits";
   import { alertTargets, anyMetro, boardings, centre, distM, findTransfers, findTrips, geocode, legTrip, loadTripIndex, metroDirect, metroPlaces, nearestStation, places, searchPlaces,
     staleIndex, suggest, termini, toggleTripLine, type Pt, type TripIndex, type TripLine, type TripTransfer } from "../trip";
@@ -927,7 +928,7 @@
       <div class="alert">
         {#if app.alert}
           {@const a = app.alert}
-          <span><Bell /> {a.lines.map(l => l.line).join(", ")}: έως {a.n} {a.n === 1 ? "στάση" : "στάσεις"} πριν από {a.label}{a.push ? ", και με κλειστή σελίδα" : ""}{a.rep ? ` · ${repText(a.rep)}` : ""}.</span>
+          <span><Bell /> {a.lines.map(l => l.line).join(", ")}: {#if a.kind === "leave"}{app.alertLeave ? leaveCountdownText(app.alertLeave) : "Φύγε εγκαίρως"} για τη στάση {a.label}{:else}έως {a.n} {a.n === 1 ? "στάση" : "στάσεις"} πριν από {a.label}{/if}{a.push ? ", και με κλειστή σελίδα" : ""}{a.rep ? ` · ${repText(a.rep)}` : ""}.</span>
           <button type="button" class="link" onclick={() => app.setAlert(null)}>Ακύρωση</button>
         {:else if planBus}
           <button type="button" class="lead" aria-expanded={alertOpen} aria-controls="trip-alert"
@@ -1100,7 +1101,7 @@
         <div class="alert">
           {#if app.alert}
             {@const a = app.alert}
-            <span><Bell /> {a.lines.map(l => l.line).join(", ")}: έως {a.n} {a.n === 1 ? "στάση" : "στάσεις"} πριν από {a.label}{a.push ? ", και με κλειστή σελίδα" : ""}{a.rep ? ` · ${repText(a.rep)}` : ""}.</span>
+            <span><Bell /> {a.lines.map(l => l.line).join(", ")}: {#if a.kind === "leave"}{app.alertLeave ? leaveCountdownText(app.alertLeave) : "Φύγε εγκαίρως"} για τη στάση {a.label}{:else}έως {a.n} {a.n === 1 ? "στάση" : "στάσεις"} πριν από {a.label}{/if}{a.push ? ", και με κλειστή σελίδα" : ""}{a.rep ? ` · ${repText(a.rep)}` : ""}.</span>
             <button type="button" class="link" onclick={() => app.setAlert(null)}>Ακύρωση</button>
           {:else}
             <button type="button" class="lead" aria-expanded={alertOpen} aria-controls="trip-alert" onclick={() => (alertOpen = !alertOpen)}>

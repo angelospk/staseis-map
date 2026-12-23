@@ -3,7 +3,7 @@
 // sends that one), a vibration.
 
 import { untrack } from "svelte";
-import { AlertWatch, alertTitle } from "./alerts";
+import { AlertWatch, alertHitWording, alertTitle } from "./alerts";
 import { PAGE_CITY } from "./config";
 import type { AppState } from "./state.svelte";
 
@@ -17,16 +17,18 @@ export function watchAlerts(app: AppState) {
       if (!a || (a.rep && a.push)) return;   // a weekly push alert runs on the server
       for (const h of watch.check(a, live, statics, untrack(app.serverMs) / 1000, USE_SPEED)) {
         const stop = statics[h.line]?.stops[h.stop]?.name.trim() || a.label;
-        void notify(untrack(() => app.alertHit(h, stop)), !!a.push, alertTitle(h.line, stop));
+        const w = alertHitWording(h, stop);
+        const leave = h.leaveNow || h.leaveDelayS != null;
+        void notify(untrack(() => app.alertHit(h, stop)), !!a.push, leave ? w.title : alertTitle(h.line, stop), leave ? w.body : undefined);
       }
     });
   });
 }
 
-async function notify(text: string, pushed: boolean, title: string) {
+async function notify(text: string, pushed: boolean, title: string, body?: string) {
   navigator.vibrate?.([200, 100, 200]);
   if (pushed || typeof Notification === "undefined" || Notification.permission !== "granted") return;
-  const opts = { body: text, tag: text, icon: `${import.meta.env.BASE_URL}favicon.svg` };
+  const opts = { body: body ?? text, tag: text, icon: `${import.meta.env.BASE_URL}favicon.svg` };
   try {
     // The worker registered with the alert may still be starting: wait for it a little.
     const reg = await navigator.serviceWorker?.getRegistration();

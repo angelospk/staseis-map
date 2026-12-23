@@ -56,6 +56,15 @@ describe("startPush", () => {
     expect(reqs.at(-1)?.body).toMatchObject({ p: "1xyz", city: "thessaloniki" });
   });
 
+  it("sends the leave rule beside the link when asked, and no rule otherwise", async () => {
+    const reqs = fakeFetch({ status: 201, body: { id: "abc", until: 99 } });
+    const rule = { mode: "minutes" as const, n: 9, kind: "leave" as const, marginMin: 3, fallbackWalkMin: 6, dynamicWalk: true };
+    await startPush(fakeReg().reg, "5xyz", "athens", false, rule);
+    expect(reqs.at(-1)?.body).toMatchObject({ p: "5xyz", city: "athens", everyBus: false, rule });
+    await startPush(fakeReg().reg, "1xyz", "athens");
+    expect(reqs.at(-1)?.body).not.toHaveProperty("rule");
+  });
+
   it("keeps a subscription made with the same key, and replaces one made with another", async () => {
     fakeFetch({ status: 201, body: { id: "abc", until: 99 } });
     const same = fakeReg({ key: KEY });

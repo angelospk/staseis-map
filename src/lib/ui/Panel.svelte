@@ -4,6 +4,7 @@
   import { directionGroups, focusGroup, otherDirection } from "../directions";
   import { muniPlaces } from "../finder";
   import { clock, duration, fmtMinutes } from "../format";
+  import { leaveCountdownText } from "../leave";
   import { repText } from "../tglink";
     import { STALE_S, type AppState } from "../state.svelte";
   import Bell from "./Bell.svelte";
@@ -222,7 +223,7 @@
     {#if app.alert}
       {@const a = app.alert}
       <div class="focus">
-        <span><Bell /> {a.lines.map(l => l.line).join(", ")} · {a.n === 1 ? "στην προηγούμενη στάση" : `${a.n} στάσεις πριν`} · {a.rep ? repText(a.rep) : `έως ${clock(a.until).slice(0, 5)}`}</span>
+        <span><Bell /> {a.lines.map(l => l.line).join(", ")} · {#if a.kind === "leave"}{app.alertLeave ? leaveCountdownText(app.alertLeave) : "Φύγε εγκαίρως"}{:else}{a.n === 1 ? "στην προηγούμενη στάση" : `${a.n} στάσεις πριν`}{/if} · {a.rep ? repText(a.rep) : `έως ${clock(a.until).slice(0, 5)}`}</span>
         <button type="button" title="Τέλος ειδοποίησης" aria-label="Σταμάτα την ειδοποίηση" onclick={() => app.setAlert(null)}>×</button>
       </div>
     {/if}
@@ -385,6 +386,9 @@
 
         <h4>Σχετικά</h4>
         <div class="group">
+          <button type="button" class="row link" onclick={() => { pop = null; app.alertsTodayOpen = true; }}>
+            <span class="txt"><span class="name">Ενημερώσεις σήμερα</span></span><span class="chev" aria-hidden="true">›</span>
+          </button>
           <button type="button" class="row link" onclick={() => { pop = null; dispatchEvent(new CustomEvent("openinfo", { detail: "news" })); }}>
             <span class="txt"><span class="name">Τι νέο</span></span><span class="val">v{__APP_VERSION__}</span><span class="chev" aria-hidden="true">›</span>
           </button>

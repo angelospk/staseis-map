@@ -29,10 +29,10 @@
 
   let { app }: { app: AppState } = $props();
 
-  function saveHome(place: PlaceAnswer["places"][number]) {
-    if (needsAddressPin(place)) { app.saveHomeAfterPin = true; app.startAddressPin(place); return; }
+  function saveAs(place: PlaceAnswer["places"][number], kind: "home" | "work") {
+    if (needsAddressPin(place)) { app.savePlaceAfterPin = kind; app.startAddressPin(place); return; }
     const existing = savedPlaceOf(app.savedPlaces, place);
-    app.savePlace(place, "home", existing?.name, existing?.emoji?.trim());
+    app.savePlace(place, kind, existing?.name, existing?.emoji?.trim());
   }
 
   function pickCity(c: CityId) {
@@ -297,7 +297,8 @@
               <button type="button" class="more" onclick={() => { area = ""; app.pinNearby(place.pts[0], place.label); }}>
                 <Icon name="pin" size={16} />{place.label} {place.hint ?? ""}
               </button>
-              <button type="button" class="home-btn" aria-label="Αποθήκευση ως σπίτι" title="Αποθήκευση ως σπίτι" onclick={() => saveHome(place)}><Icon name="home" size={17} /></button>
+              <button type="button" class="home-btn" aria-label="Αποθήκευση ως σπίτι" title="Αποθήκευση ως σπίτι" onclick={() => saveAs(place, "home")}><Icon name="home" size={17} /></button>
+              <button type="button" class="home-btn" aria-label="Αποθήκευση ως δουλειά" title="Αποθήκευση ως δουλειά" onclick={() => saveAs(place, "work")}><Icon name="work" size={17} /></button>
             </div>
           {:else}
             <p class="muted">{area.trim().length < 3 ? "Γράψε τουλάχιστον 3 χαρακτήρες." : "Δεν βρέθηκε περιοχή. Δοκίμασε ένα σημείο στον χάρτη."}</p>
@@ -306,7 +307,8 @@
       {:else}
         {#if app.nearPin}
           <div class="origin"><Icon name="pin" size={16} />{app.nearPin.label}
-            <button type="button" class="home-btn" aria-label="Αποθήκευση ως σπίτι" title="Αποθήκευση ως σπίτι" onclick={() => saveHome({ label: app.nearPin!.label, pts: [app.nearPin!.at], lines: [], kind: "area" })}><Icon name="home" size={17} /></button>
+            <button type="button" class="home-btn" aria-label="Αποθήκευση ως σπίτι" title="Αποθήκευση ως σπίτι" onclick={() => saveAs({ label: app.nearPin!.label, pts: [app.nearPin!.at], lines: [], kind: "area" }, "home")}><Icon name="home" size={17} /></button>
+            <button type="button" class="home-btn" aria-label="Αποθήκευση ως δουλειά" title="Αποθήκευση ως δουλειά" onclick={() => saveAs({ label: app.nearPin!.label, pts: [app.nearPin!.at], lines: [], kind: "area" }, "work")}><Icon name="work" size={17} /></button>
             <button type="button" class="reset" onclick={() => app.locate()}>Η θέση μου</button>
           </div>
         {:else}
