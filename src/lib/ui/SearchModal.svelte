@@ -51,7 +51,7 @@
   // A searched city name suggests switching city (other cities only); the search comes back in the new city.
   const cityHits = $derived(!saveHomeMode && query.trim() ? findCities(query).filter(id => id !== app.cityId) : []);
   const foundLines = $derived(saveHomeMode || kind === "stops" || kind === "places" ? [] : findLines(lines, query, chips));
-  const foundStops = $derived(saveHomeMode || kind === "lines" || kind === "places" ? [] : findStops(stops, query, chips, app.myPos ? { position: [app.myPos[1], app.myPos[0]] } : {}));
+  const foundStops = $derived(saveHomeMode || kind === "lines" || kind === "places" ? [] : findStops(stops, query, chips, app.myPos ? { position: app.myPos } : {}));
   // «Δημοτικά», while the layer is on: municipal lines (also by municipality, «Χολαργός») and named stops. Buses.
   const muniOn = $derived(app.municipalOn && !!app.municipal && (!chips.length || chips.includes("bus")));
   const foundMuniLines = $derived(saveHomeMode || !muniOn || kind === "stops" || kind === "places" ? [] : findMuniLines(app.muniCards, query));

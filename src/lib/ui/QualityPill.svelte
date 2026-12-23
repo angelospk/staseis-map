@@ -43,7 +43,7 @@
   <button type="button" class="q" aria-expanded={open} aria-controls="quality-more" onclick={() => (open = !open)}>
     Ποιότητα γραμμής <b class="inline">{inline}</b> <svg viewBox="0 0 12 8" width="9" height="6" aria-hidden="true" class={{ up: open }}><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
   </button>
-  <a class="stats-link" href="#stats" onclick={() => dispatchEvent(new CustomEvent("openstats"))}>Στατιστικά</a>
+  <button type="button" class="stats-link" onclick={() => dispatchEvent(new CustomEvent("openinfo", { detail: "stats" }))}>Στατιστικά</button>
 
   {#if open}
     <div id="quality-more" class="more" role="region" aria-label="Λεπτομέρειες ποιότητας" transition:slide={{ duration: reduce.current ? 0 : 200 }}>
@@ -107,7 +107,7 @@
   .q svg { transition: transform .15s; }
   .q svg.up { transform: rotate(180deg); }
   .inline { font-variant-numeric: tabular-nums; }
-  .stats-link { margin-left: 8px; color: var(--accent); font-size: 12px; text-decoration: none; }
+  .stats-link { margin-left: 8px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
   .more { flex-basis: 100%; width: 100%; margin: 2px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--control); font-size: 12px; font-variant-numeric: tabular-nums; }
   .summary { margin: 0 0 8px; color: var(--fg); font-size: 13px; line-height: 1.35; }
   .k { color: var(--muted); }

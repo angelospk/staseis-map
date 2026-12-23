@@ -27,12 +27,18 @@ function rankSort<T>(items: T[], rank: (x: T) => number): T[] {
 
 export function findLines(lines: V2Line[], query: string, chips: Chip[]): V2Line[] {
   const parsed = parseSearchTokens(query);
-  const q = fold(parsed.text);
+  const effectiveText = parsed.text || parsed.direction || "";
+  const q = fold(effectiveText);
   if (!q) return [];
-  const qid = fold(normalizeLineId(query));
+  const dirQ = parsed.text && parsed.direction ? fold(parsed.direction) : "";
+  const qid = fold(normalizeLineId(effectiveText));
   const qz = noZeros(qid);
   const gq = hasLatin(q) ? greeklishKeys(q) : [];   // Greeklish: «syntagma» finds ΣΥΝΤΑΓΜΑ
+  const dirGq = dirQ && hasLatin(dirQ) ? greeklishKeys(dirQ) : [];
+  const matchesDir = (l: V2Line) =>
+    !dirQ || fold(l.name).includes(dirQ) || (!!l.name_en && fold(l.name_en).includes(dirQ)) || dirGq.some(k => greeklish(l.name).includes(k));
   const rank = (l: V2Line) => {
+    if (!matchesDir(l)) return -1;
     if (l.label) {
       const id = fold(normalizeLineId(l.label));
       const iz = noZeros(id);
@@ -89,7 +95,8 @@ function prepStops(stops: StopEntry[]): StopIndexPrep {
 export interface StopSearchOptions { position?: [number, number]; }
 export function findStops(stops: StopEntry[], query: string, chips: Chip[], options: StopSearchOptions = {}): StopEntry[] {
   const parsed = parseSearchTokens(query);
-  const raw = fold(parsed.text);
+  const effectiveText = parsed.text || parsed.direction || "";
+  const raw = fold(effectiveText);
   if (raw.length < 2) return [];
   const latin = hasLatin(raw);   // Greeklish: «syntagma» finds ΣΥΝΤΑΓΜΑ, also while typed
   const qs = latin ? greeklishKeys(raw) : [raw];
@@ -128,17 +135,24 @@ export function findStops(stops: StopEntry[], query: string, chips: Chip[], opti
       if (r < 99) buckets[r + prep.busOnly[i]].push(stops[i]);
     }
   }
-  let result = buckets[0].concat(buckets[1], buckets[2], buckets[3], buckets[4], buckets[5]);
+  const sortByDistance = (list: StopEntry[]) => {
+    if (!options.position || list.length < 2) return list;
+    const [lat, lon] = options.position;
+    const d = (s: StopEntry) => Math.hypot((s[2] - lat) * 111_000, (s[3] - lon) * 85_000);
+    return list.map((s, i) => [d(s), i, s] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  };
+  let result = sortByDistance(buckets[0]).concat(
+    sortByDistance(buckets[1]),
+    sortByDistance(buckets[2]),
+    sortByDistance(buckets[3]),
+    sortByDistance(buckets[4]),
+    sortByDistance(buckets[5]),
+  );
   if (!result.length && raw.length >= 3) {
     const fuzzy = stops.filter(s => (!wantMask || s[4].some(m => { const c = chipOf(m); return c && chips.includes(c); })) &&
       (!parsed.mode || s[4].some(m => chipOf(m) === parsed.mode)) &&
-      Math.min(damerauLevenshtein(s[1], parsed.text), damerauLevenshtein(greeklish(s[1]), greeklish(parsed.text))) <= 1);
-    result = fuzzy;
-  }
-  if (options.position) {
-    const [lat, lon] = options.position;
-    const d = (s: StopEntry) => Math.hypot((s[2] - lat) * 111_000, (s[3] - lon) * 85_000);
-    result = result.map((s, i) => [d(s), i, s] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+      Math.min(damerauLevenshtein(s[1], effectiveText), damerauLevenshtein(greeklish(s[1]), greeklish(effectiveText))) <= 1);
+    result = sortByDistance(fuzzy);
   }
   return result;
 }

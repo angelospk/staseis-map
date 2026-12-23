@@ -171,7 +171,7 @@
     {#snippet header()}
       {@render label(line, app.lineColor(line).bg, app.lineColor(line).fg, () => app.push(bus?.v.variant ? routeCard(line, bus.v.variant) : { kind: "line", id: card.line, title: line }, { frame: false }))}
       <h2 class="wrap">{busDest ? `→ ${busDest}` : tc(app.lineInfo.get(line)?.name ?? "")}</h2>
-      {#if bus && busStale}<span class="fresh warn">{ageLabel(busAge)}</span>{/if}
+      {#if bus && busAge > 90}<span class="fresh warn">{ageLabel(busAge)}</span>{/if}
     {/snippet}
     {#if bus}
       <p class="meta">{busMeta}</p>

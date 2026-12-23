@@ -1946,7 +1946,7 @@
   $effect(() => {
     const on = (e: Event) => {
       const t = (e as CustomEvent).detail;
-      void openInfo(t === "news" || t === "sources" ? t : undefined);
+      void openInfo(t === "news" || t === "sources" || t === "stats" ? t : undefined);
     };
     addEventListener("openinfo", on);
     return () => removeEventListener("openinfo", on);

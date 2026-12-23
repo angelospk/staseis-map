@@ -269,10 +269,12 @@
             {@const t = g.times[0]}
             {@const note = arrivalNote(t, app.cityInfo.gtfsHost === "citybus.gr")}
             {@const d = destOf(g)}
+            {@const tier = fromCache || failed ? "estimate" : note.tone !== "muted" ? "live" : "scheduled"}
+            {@const estMin = tier === "estimate" && t.min != null && t.min >= 2 ? t.min : null}
             <li><button type="button" class="row" onclick={() => app.openLineAt(g.line, g.variant ? [g.variant] : variantsOf(g.line), t.vehicle)}>
               {@render chip(g.line)}
               <span class="mid"><span class="to" title={g.headsign}>→ {d.to}{#if d.back}{" "}<span class="back">(επιστροφή)</span>{/if}</span><small class={note.tone}>{note.text}</small></span>
-              <span class="when"><Eta text={big(t)} live={note.tone !== "muted"} xl />{#if g.times.length > 1}<small>μετά {g.times.slice(1).map(timeText).join(", ")}</small>{/if}</span>
+              <span class="when"><Eta text={big(t)} {tier} low={estMin != null ? Math.max(1, estMin - 1) : undefined} high={estMin != null ? estMin + 2 : undefined} xl />{#if g.times.length > 1}<small>μετά {g.times.slice(1).map(timeText).join(", ")}</small>{/if}</span>
             </button>{#if alertLines.some(l => l.line === g.line)}<button type="button" class="bell" class:on={alertFor?.line === g.line}
               title="Ειδοποίηση για το {g.line}" aria-label="Ειδοποίηση άφιξης για το {g.line} στη στάση {name}" onclick={() => bell(g)}><Bell /></button>{/if}</li>
           {/each}
