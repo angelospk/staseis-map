@@ -6,16 +6,16 @@
   import { prefersReducedMotion } from "svelte/motion";
   let { text, live, tier, low, high, xl = false }: { text: string; live?: boolean; tier?: "live" | "estimate" | "scheduled"; low?: number; high?: number; xl?: boolean } = $props();
   const resolvedTier = $derived(tier ?? (live ? "live" : "scheduled"));
-  const now = $derived(text === "τώρα");
-  const prime = $derived(text.endsWith("′"));
   const range = $derived(low != null && high != null && high >= low ? `${low}–${high}′` : null);
   const shown = $derived(range ?? text);
+  const now = $derived(shown === "τώρα");
+  const prime = $derived(shown.endsWith("′"));
   const digits = $derived(prime ? shown.slice(0, -1) : shown);
 </script>
 
 <b class="eta" class:xl class:now class:sched={resolvedTier === "scheduled"} class:estimate={resolvedTier === "estimate"} class:plate={resolvedTier === "live"}>
   {#if resolvedTier === "live"}<span class="sr">ζωντανά: </span>{/if}
-  {#key shown}<span class="digits" in:fly={{ y: prefersReducedMotion.current ? 0 : 8, duration: prefersReducedMotion.current ? 0 : 150 }}>{digits}{#if prime && !range}<i class="min">′</i>{/if}</span>{/key}
+  {#key shown}<span class="digits" in:fly={{ y: prefersReducedMotion.current ? 0 : 8, duration: prefersReducedMotion.current ? 0 : 150 }}>{digits}{#if prime}<i class="min">′</i>{/if}</span>{/key}
 </b>
 
 <style>
