@@ -245,9 +245,6 @@
   <StatusBanner {app} />
 
   {#snippet tail()}
-    <button type="button" class="tool city-switch" aria-label="Αλλαγή πόλης, {app.cityInfo.name}" title="Αλλαγή πόλης" onclick={() => app.openCityPicker()}>
-      <Icon name="area" size={18} />
-    </button>
     {#if collapsed && app.selected.length}
       <button type="button" class="tool" aria-haspopup="dialog"
         aria-label="Αναζήτηση γραμμής ή στάσης" title="Αναζήτηση" onclick={() => (app.finder = "all")}>
@@ -456,7 +453,6 @@
   .tool { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin: 0; border: 0; border-radius: 8px;
     background: none; color: var(--muted); cursor: pointer; }
   .tool:hover, .tool.on { background: var(--control); color: var(--fg); }
-  @media (max-width: 719px) { .city-switch { display: none; } }
   .favpill { display: flex; align-items: center; gap: 2px; width: fit-content; max-width: 100%; min-height: 32px; margin-top: 8px;
     padding: 0 2px 0 10px; border: 1px solid var(--star); border-radius: 16px; font-size: 12px; box-sizing: border-box; }
   .favpill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
