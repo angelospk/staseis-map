@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planChangeWait, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, plannerBoardInfo, justMissedWalkingWarning, rideKind, walkText, rankPlans, riderScore,
+import { changesText, departAfter, groupCorridorPlans, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planChangeWait, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, plannerBoardInfo, justMissedWalkingWarning, rideKind, walkText, rankPlans, riderScore,
   type Itinerary, type PlanResponse, type PlanSummary } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
@@ -59,9 +59,9 @@ describe("rankPlans", () => {
 
 describe("planUrl", () => {
   // The ends go as the middle of their ~250 m grid cell (as the app's approxPoint), never the exact GPS fix.
-  it("sends each end as the middle of its grid cell and asks for 3 options", () => {
+  it("sends each end as the middle of its grid cell and asks for 5 options", () => {
     expect(planUrl("https://x.dev", [37.975512, 23.734849], [38.07419, 23.81051]))
-      .toBe("https://x.dev/v2/plan?from=37.97625,23.73375&to=38.07375,23.81125&n=3");
+      .toBe("https://x.dev/v2/plan?from=37.97625,23.73375&to=38.07375,23.81125&n=5");
   });
   it("gives every point of one cell the same URL", () => {
     expect(planUrl("https://x.dev", [37.97501, 23.73251], [38.0731, 23.8101]))
@@ -74,7 +74,125 @@ describe("planUrl", () => {
   });
   it("rounds `after` down to the minute when given", () => {
     expect(planUrl("https://x.dev", [37.97625, 23.73375], [38.07375, 23.81125], 1791185399))
-      .toBe("https://x.dev/v2/plan?from=37.97625,23.73375&to=38.07375,23.81125&n=3&after=1791185340");
+      .toBe("https://x.dev/v2/plan?from=37.97625,23.73375&to=38.07375,23.81125&n=5&after=1791185340");
+  });
+});
+
+describe("groupCorridorPlans", () => {
+  const mk = (line: string, departAt: number, durationS: number, opts?: {
+    fromStop?: string; toStop?: string; fromLat?: number; toLat?: number; transfers?: number; mode?: string; alt_lines?: string[];
+  }): Itinerary => ({
+    depart_at: departAt,
+    arrive_at: departAt + durationS,
+    duration_s: durationS,
+    transfers: opts?.transfers ?? 0,
+    walk_m: 120,
+    modes: [opts?.mode ?? "bus"],
+    legs: [{
+      kind: "ride",
+      line,
+      mode: opts?.mode ?? "bus",
+      headsign: "Σύνταγμα",
+      from: { stop: opts?.fromStop ?? "oasa:1001", lat: opts?.fromLat ?? 37.943, lon: 23.647 },
+      to: { stop: opts?.toStop ?? "oasa:1002", lat: opts?.toLat ?? 37.975, lon: 23.735 },
+      depart_at: departAt,
+      arrive_at: departAt + durationS,
+      hops: 10,
+      shape: [],
+      ...(opts?.alt_lines ? { alt_lines: opts.alt_lines } : {}),
+    }],
+  });
+
+  const corridorLines = {
+    "oasa:040": { id: "oasa:040", mode: "bus", label: "040", name: "Πειραιάς - Σύνταγμα", name_en: null, color: "#153ce0", text_color: "#ffffff", source: "oasa" },
+    "oasa:Α2": { id: "oasa:Α2", mode: "bus", label: "Α2", name: "Ακαδημία - Βούλα", name_en: null, color: "#1e88e5", text_color: "#ffffff", source: "oasa" },
+    "oasa:Β2": { id: "oasa:Β2", mode: "bus", label: "Β2", name: "Στ. Συγγρού Φιξ - Άγ. Κοσμάς", name_en: null, color: "#3949ab", text_color: "#ffffff", source: "oasa" },
+    "oasa:Ε90": { id: "oasa:Ε90", mode: "bus", label: "Ε90", name: "Πειραιάς - Πανεπιστημιούπολη", name_en: null, color: "#00897b", text_color: "#ffffff", source: "oasa" },
+  };
+
+  it("merges co-serving Athens 040/Α2/Β2 departures at the exact same stops and preserves backend alt_lines", () => {
+    const base = 1791185400;
+    const it040 = mk("oasa:040", base, 1500, { alt_lines: ["oasa:Ε90"] });
+    const itA2 = mk("oasa:Α2", base + 180, 1620);
+    const itB2 = mk("oasa:Β2", base + 420, 1740);
+    const itOtherStop = mk("oasa:550", base + 120, 1560, { fromStop: "oasa:9999", fromLat: 37.9434 }); // different stop across the road
+    const grouped = rankPlans([itA2, it040, itB2, itOtherStop]);
+    expect(grouped).toHaveLength(2);
+    expect(grouped[0].legs[0].line).toBe("oasa:040");
+    expect(grouped[0].legs[0].alt_lines).toEqual(["oasa:Ε90", "oasa:Α2", "oasa:Β2"]);
+    expect(grouped[1].legs[0].line).toBe("oasa:550");
+  });
+
+  it("never merges a later departure of a shared line (A@08:05 -> Y stays separate from A@08:00 -> X)", () => {
+    const base = 1791185400;
+    const mk2 = (dep: number, line2: string): Itinerary => ({
+      depart_at: dep, arrive_at: dep + 1800, duration_s: 1800, transfers: 1, walk_m: 100, modes: ["bus", "bus"],
+      legs: [
+        { kind: "ride", line: "oasa:A", mode: "bus", headsign: "X", from: { stop: "s1", lat: 37.9, lon: 23.7 }, to: { stop: "s2", lat: 37.91, lon: 23.71 }, depart_at: dep, arrive_at: dep + 800, hops: 4, shape: [] },
+        { kind: "ride", line: line2, mode: "bus", headsign: "Z", from: { stop: "s2", lat: 37.91, lon: 23.71 }, to: { stop: "s3", lat: 37.92, lon: 23.72 }, depart_at: dep + 1000, arrive_at: dep + 1800, hops: 4, shape: [] },
+      ],
+    });
+    expect(groupCorridorPlans([mk2(base, "oasa:X"), mk2(base + 300, "oasa:Y")])).toHaveLength(2);
+  });
+
+  it("keeps all unmerged departures intact in parsePlan when last=true", () => {
+    const base = 1791185400;
+    const parsed = parsePlan({
+      ...plan,
+      last: true,
+      itineraries: [mk("oasa:040", base, 1500), mk("oasa:Α2", base + 180, 1560)],
+    });
+    expect(parsed?.itineraries).toHaveLength(2);
+  });
+
+  it("formats grouped altLines in planSummary", () => {
+    const base = 1791185400;
+    const it040 = mk("oasa:040", base, 1500, { alt_lines: ["oasa:Ε90"] });
+    const grouped = rankPlans([it040, mk("oasa:Α2", base + 180, 1620), mk("oasa:Β2", base + 420, 1740)]);
+    // Original input must not be mutated.
+    expect(it040.legs[0].alt_lines).toEqual(["oasa:Ε90"]);
+
+    const resp: PlanResponse = { ...plan, itineraries: grouped, lines: corridorLines };
+    const summary = planSummary(grouped[0], resp, base - 60);
+    expect(summary.rides[0].altLines).toEqual([
+      { label: "Ε90", bg: "#00897b", fg: "#ffffff" },
+      { label: "Α2", bg: "#1e88e5", fg: "#ffffff" },
+      { label: "Β2", bg: "#3949ab", fg: "#ffffff" },
+    ]);
+    expect(summary.altLines).toEqual(summary.rides[0].altLines);
+  });
+
+  it("never merges two departures of the exact same line", () => {
+    const base = 1791185400;
+    const first = mk("oasa:040", base, 1500);
+    const second = mk("oasa:040", base + 300, 1500);
+    const grouped = groupCorridorPlans([first, second]);
+    expect(grouped).toHaveLength(2);
+    expect(grouped[0].legs[0].alt_lines).toBeUndefined();
+    expect(grouped[1].legs[0].alt_lines).toBeUndefined();
+  });
+
+  it("keeps different corridor departures separate when beyond time, duration, mode or stop distance thresholds", () => {
+    const base = 1791185400;
+    const primary = mk("oasa:040", base, 1500);
+    const tooLate = mk("oasa:Α2", base + 901, 1500);
+    const tooSlow = mk("oasa:Β2", base + 120, 1801);
+    const farStop = mk("oasa:Ε90", base + 120, 1500, { fromStop: "oasa:5555", fromLat: 37.945 });
+    const diffMode = mk("oasa:Α2", base + 120, 1500, { mode: "trolley" });
+    expect(groupCorridorPlans([primary, tooLate, tooSlow, farStop, diffMode])).toHaveLength(5);
+  });
+
+  it("keeps a second departure of an already-merged alt line separate", () => {
+    const base = 1791185400;
+    const it040 = mk("oasa:040", base, 1500);
+    const itA2First = mk("oasa:Α2", base + 180, 1500);
+    const itA2Second = mk("oasa:Α2", base + 600, 1500);
+    const grouped = groupCorridorPlans([it040, itA2First, itA2Second]);
+    expect(grouped).toHaveLength(2);
+    expect(grouped[0].legs[0].line).toBe("oasa:040");
+    expect(grouped[0].legs[0].alt_lines).toEqual(["oasa:Α2"]);
+    expect(grouped[1].legs[0].line).toBe("oasa:Α2");
+    expect(grouped[1].depart_at).toBe(base + 600);
   });
 });
 

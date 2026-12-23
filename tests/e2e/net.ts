@@ -75,7 +75,7 @@ export const test = base.extend<{ net: Net }>({
           rec.answers[url] = { status: res.status(), type, body: text ? buf.toString("utf8") : buf.toString("base64"), ...(text ? {} : { base64: true }) };
         } catch { /* no answer: not recorded */ }
       }
-      const recorded = rec.answers[url];
+      const recorded = rec.answers[url] ?? rec.answers[url.replace(/([?&])n=5(?=&|$)/, "$1n=3")];
       const rule = [...rules].reverse().find(x => x.match.test(url)); // the last rule a spec added wins
       if (rule) return rule.run(r, recorded);
       if (recorded) return fulfill(r, recorded);

@@ -33,10 +33,15 @@ test.describe("line card", () => {
     net.answer(/transit\.haroldpoi\.dev\/v2\/alerts$/, { alerts: [{ id: "t1", title: "Εκτροπή της γραμμής 040", url: "https://www.oasa.gr/news/1",
       published: 1796752119, from: null, until: null, lines: ["oasa:040"], stops: [], modes: ["bus"], urgent: false, source: "oasa" }] });
     await page.goto("/athens/line/oasa-040");
-    const row = page.getByRole("link", { name: /Εκτροπή της γραμμής 040/ });
-    await expect(row).toBeVisible();
-    await expect(row.locator("svg.icon")).toHaveCount(1);
-    expect(await row.innerText()).not.toMatch(/[\u2600-\u27BF]/u);
+    const notice = page.locator("ul.dis summary").filter({ hasText: "Εκτροπή" });
+    await expect(notice).toBeVisible();
+    await expect(notice.locator("svg.icon")).toHaveCount(1);
+    expect(await notice.innerText()).not.toMatch(/[\u2600-\u27BF]/u);
+    await notice.click();
+    const link = page.locator("ul.dis").getByRole("link", { name: /ΟΑΣΑ/ });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", "https://www.oasa.gr/news/1");
+    await expect(page.locator("ul.dis details p")).toContainText("Εκτροπή της γραμμής 040");
   });
 
   test("with no network, the card says the line did not load", async ({ page, net }) => {

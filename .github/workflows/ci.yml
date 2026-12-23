@@ -1,0 +1,39 @@
+name: PR Checks (Unit + E2E)
+
+# Run the exact same unit, typecheck, build, and Playwright E2E suite as deploy.yml
+# on every Pull Request so regressions block merge instead of failing silently after push to main.
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md', 'LICENSE']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    env:
+      VITE_GEOCODE_URL: https://geocode.haroldpoi.dev/api
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run test
+      - run: bun run check
+      - run: bun run build
+        env:
+          VITE_FEEDBACK_URL: ${{ vars.VITE_FEEDBACK_URL }}
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
+      - run: bunx playwright install --with-deps chromium
+      - run: bunx playwright test --workers=1
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7

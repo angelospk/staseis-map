@@ -134,9 +134,9 @@ describe("evening rides home (web#108)", () => {
     expect(walkOnlyS(p)).toBeNull();
 
     expect(planUrl("https://x.dev", [37.975512, 23.734849], [38.07419, 23.81051], 121, true))
-      .toBe("https://x.dev/v2/plan?from=37.97625,23.73375&to=38.07375,23.81125&n=3&after=120&last=true");
+      .toBe("https://x.dev/v2/plan?from=37.97625,23.73375&to=38.07375,23.81125&n=5&after=120&last=true");
     expect(planUrl("https://x.dev", [37.975512, 23.734849], [38.07419, 23.81051]))
-      .toBe("https://x.dev/v2/plan?from=37.97625,23.73375&to=38.07375,23.81125&n=3");
+      .toBe("https://x.dev/v2/plan?from=37.97625,23.73375&to=38.07375,23.81125&n=5");
   });
 
   it("runs 19:00–03:00 Athens time and only when at least 500 m from Home", () => {

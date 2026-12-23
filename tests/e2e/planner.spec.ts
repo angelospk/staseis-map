@@ -183,7 +183,9 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
       return { location: { set href(v: string) { w.__open.push(String(v)); } } } as unknown as Window;
     };
   });
-  await page.getByRole("button", { name: "Στείλε το στο Telegram" }).click();
+  const tgBtn = page.getByRole("button", { name: "Στείλε το στο Telegram" });
+  await tgBtn.click();
+  await expect(tgBtn).toHaveAttribute("data-via", /share|bot/);
   const opened = new URL(await page.evaluate(() => (window as unknown as { __open: string[] }).__open.at(-1)!));
   expect(opened.origin + opened.pathname).toBe("https://t.me/share/url");
   const text = opened.searchParams.get("text")!;

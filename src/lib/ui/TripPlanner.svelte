@@ -781,7 +781,7 @@
 <svelte:document onpointerdown={e => { if (openField && !(e.target as Element).closest?.(".ends")) openField = null; }} />
 
 {#snippet ride(r: PlanRide)}
-  <span class="mode" style:--c={r.color} style:--t={r.text}><Icon name={stepIcon(r)} size={14} />{r.label}</span>
+  <span class="mode" style:--c={r.color} style:--t={r.text}><Icon name={stepIcon(r)} size={14} />{r.label}</span>{#if r.altLines?.length}{#each r.altLines.slice(0, 2) as alt (alt.label)}<span class="mode alt" style:--c={alt.bg} style:--t={alt.fg}>{alt.label}</span>{/each}{/if}
 {/snippet}
 
 {#snippet via(ex: { exit: NamedMetroExit; entry: boolean }, label: string)}
@@ -869,8 +869,8 @@
       {#each steps as st, k (k)}
         {#if st.kind === "station"}
           {@const ex = st.entry || st.exit ? exitFor(k) : null}
-          <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
-          <li class="st station" class:preview={app.tripPreviewLeg === k} style:--c={stationColor(k)} role="button" tabindex="0" onclick={() => app.setTripPreviewLeg(k)} onkeydown={e => { if (e.key === "Enter" || e.key === " ") app.setTripPreviewLeg(k); }}>
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+          <li class="st station" class:preview={app.tripPreviewLeg === k} style:--c={stationColor(k)} onclick={() => app.setTripPreviewLeg(k)}>
             <span class="body">
               <button type="button" class="stile" title="Γραμμές που περνούν από τον σταθμό" aria-expanded={openInline === `${k}:station`} onclick={() => toggleStepStop(`${k}:station`, stationStopId(k), st.station, st.at)}>
                 <Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span><span class="caret" class:open={openInline === `${k}:station`} aria-hidden="true"></span>
@@ -882,10 +882,10 @@
             {/if}
           </li>
         {:else if st.kind === "walk"}
-          <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
-          <li class="st walk" class:preview={app.tripPreviewLeg === k} role="button" tabindex="0" onclick={() => app.setTripPreviewLeg(k)} onkeydown={e => { if (e.key === "Enter" || e.key === " ") app.setTripPreviewLeg(k); }}>
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+          <li class="st walk" class:preview={app.tripPreviewLeg === k} onclick={() => app.setTripPreviewLeg(k)}>
             <span class="body">
-              <span class="wline"><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</span>
+              <button type="button" class="wline" onclick={() => app.setTripPreviewLeg(k)}><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</button>
               {#if st.toName && walkStopId(k) && walkStopId(k) !== nextRideStop(k)}
                 <button type="button" class="sname inline" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:walk`} onclick={() => toggleStepStop(`${k}:walk`, walkStopId(k), st.toName!, st.to)}>ως {st.toName} <span class="caret" class:open={openInline === `${k}:walk`} aria-hidden="true"></span></button>
               {:else}
@@ -901,13 +901,13 @@
         {:else}
           {@const ex = exitFor(k)}
           {#if st.change}<li class="st xfer"><span class="body"><Icon name="swap" size={14} /> {changeKind(k)} · αναμονή {st.wait}′</span></li>{/if}
-          <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
-          <li class="st ride" class:preview={app.tripPreviewLeg === k} style:--c={st.ride.color} role="button" tabindex="0" onclick={() => app.setTripPreviewLeg(k)} onkeydown={e => { if (e.key === "Enter" || e.key === " ") app.setTripPreviewLeg(k); }}>
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+          <li class="st ride" class:preview={app.tripPreviewLeg === k} style:--c={st.ride.color} onclick={() => app.setTripPreviewLeg(k)}>
             <span class="sl"><span class="t tnum">{st.depart}</span><i class="node" aria-hidden="true"></i>
               <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from} <span class="caret" class:open={openInline === `${k}:from`} aria-hidden="true"></span></button></span>
             <span class="body">
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
-              <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′ <span class="arrival">Πρόγρ. {st.depart}</span></small>
+              <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′{#if st.ride.altLines?.length} · όποιο έρθει πρώτο{/if} <span class="arrival">Πρόγρ. {st.depart}</span></small>
               {#if ex}{@render via(ex, "Έξοδος")}{/if}
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
@@ -1339,7 +1339,7 @@
   .ride .body { padding-top: 4px; padding-bottom: 4px; }
   .rline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .hs { font-size: 13px; overflow-wrap: anywhere; }
-  .wline { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); font-size: 13px; }
+  .wline { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
   .st.walk .body { padding-top: 10px; padding-bottom: 10px; }
   .dir { align-self: flex-start; color: var(--accent); font-size: 12.5px; font-weight: 600; }
   .xfer .body { flex-direction: row; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
