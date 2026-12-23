@@ -642,6 +642,40 @@ describe("AppState map-tap framing", () => {
     expect(app.frameSelection).toBe(false);
   });
 
+  it("autoFrame toggle restores framing for card opens and is stored as a parameter", () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, v),
+      removeItem: (k: string) => void mem.delete(k),
+    });
+    const app = new AppState();
+    expect(app.autoFrame).toBe(false);
+    app.open(routeCard("ZL1", "v1"), { frame: false });
+    expect(app.frameSelection).toBe(false);
+
+    app.setAutoFrame(true);
+    expect(JSON.parse(mem.get("autoFrame")!)).toBe(true);
+    app.open(routeCard("ZL1", "v1"), { frame: false });
+    expect(app.frameSelection).toBe(true);
+    app.push(routeCard("ZL2", "v1"), { frame: false });
+    expect(app.frameSelection).toBe(true);
+    app.replaceTop(routeCard("ZL2", "v2"), { frame: false });
+    expect(app.frameSelection).toBe(true);
+    app.back();
+    expect(app.frameSelection).toBe(true);
+
+    app.setAutoFrame(false);
+    app.push(routeCard("ZL3", "v1"));
+    expect(app.frameSelection).toBe(false);
+
+    app.setAutoFrame(true);
+    const reloaded = new AppState();
+    expect(reloaded.autoFrame).toBe(true);
+    reloaded.setAutoFrame(false);
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
+  });
+
   it("clears card focus and restores a trip focus when cards close", () => {
     const app = new AppState();
     app.setFocus("ZL1", ["trip"]);
