@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadSavedPlaces, savePlace, savedPlacesKey, savedSuggestions } from '../src/lib/savedPlaces';
+import { loadSavedPlaces, savePlace, savedPlaceEmoji, savedPlaceLabel, savedPlacesKey, savedSuggestions } from '../src/lib/savedPlaces';
 import type { Place } from '../src/lib/geo';
 const place = (label: string, lat = 37.98): Place => ({ label, pts: [[lat, 23.73]], lines: [], kind: 'street' });
 
@@ -25,5 +25,12 @@ describe('saved addresses', () => {
     const saved = savePlace([], place('Σταδίου 150'), 'home');
     expect(savedSuggestions(saved, 'Σταδίου 15')).toEqual([]);
     expect(savedSuggestions(saved, 'σταδιου 150')[0]?.address).toBe('unconfirmed');
+  });
+  it('keeps custom names and emoji while loading old entries', () => {
+    const saved = savePlace([], place('Αλεξάνδρας 10'), 'other', 'Το γραφείο μου', '☕');
+    expect(savedPlaceLabel(saved[0])).toBe('Το γραφείο μου');
+    expect(savedPlaceEmoji(saved[0])).toBe('☕');
+    expect(savedSuggestions(saved, 'γραφειο')[0]?.label).toBe('Το γραφείο μου');
+    expect(loadSavedPlaces([{ kind: 'home', place: { label: 'Αθηνάς', pts: [[37.98, 23.73]] } }])[0]).toMatchObject({ kind: 'home', place: { label: 'Αθηνάς' } });
   });
 });

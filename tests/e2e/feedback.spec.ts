@@ -16,6 +16,7 @@ test('a searched address saves as home, survives reload and stays in its city', 
   await page.getByRole('button', { name: /Πλατεία Κολωνακίου/ }).first().click();
   await page.getByRole('button', { name: 'Αποθήκευση μέρους' }).click();
   await page.getByRole('button', { name: 'Σπίτι', exact: true }).click();
+  await page.getByRole('button', { name: 'Αποθήκευση', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Αφαίρεση αποθηκευμένου μέρους' })).toBeVisible();
   await page.reload();
   await search(page);
@@ -24,6 +25,7 @@ test('a searched address saves as home, survives reload and stays in its city', 
   await page.getByRole('button', { name: 'Αφαίρεση αποθηκευμένου μέρους' }).click();
   await page.getByRole('button', { name: 'Αποθήκευση μέρους' }).click();
   await page.getByRole('button', { name: 'Σπίτι', exact: true }).click();
+  await page.getByRole('button', { name: 'Αποθήκευση', exact: true }).click();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('places.v1.athens')!)[0].place.hint)).toBe('Αθήνα');
   await page.getByRole('button', { name: 'Διαδρομή προς εδώ' }).click();
   await expect(page.getByRole('combobox', { name: 'Προς' })).toHaveValue('Πλατεία Κολωνακίου');

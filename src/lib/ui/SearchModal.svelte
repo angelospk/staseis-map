@@ -10,7 +10,8 @@
   import { recentKey } from "../cityBases";
   import { fetchV2Lines, fetchV2Stops } from "../api";
   import { placeSearch, type PlaceAnswer } from "../placeSearch";
-  import { savedSuggestions } from "../savedPlaces";
+  import { needsAddressPin } from "../geo";
+  import { savedPlaceEmoji, savedPlaceOf, savedSuggestions } from "../savedPlaces";
   import { geocode } from "../geocode";
   import type { Place } from "../geo";
   import { towardsOfId } from "../towards";
@@ -35,29 +36,32 @@
   let recent = $state.raw<Recent[]>([]);
   let input: HTMLInputElement | undefined = $state();
   let dialog: HTMLDialogElement | undefined = $state();
+  let resultsEl: HTMLDivElement | undefined = $state();
   let opener: Element | null = null;
   let shown = $state(PAGE);   // rows of one group, with the kind filter on it: «Περισσότερα» adds a page
 
   const kind = $derived(app.finder ?? "all");
   const isOpen = $derived(!!app.finder);
+  const saveHomeMode = $derived(kind === "saveHome");
   const byId = $derived(new Map(lines.map(l => [l.id, l])));
   const stopById = $derived(new Map(stops.map(s => [s[0], s])));
   // A searched city name suggests switching city (other cities only); the search comes back in the new city.
-  const cityHits = $derived(query.trim() ? findCities(query).filter(id => id !== app.cityId) : []);
-  const foundLines = $derived(kind === "stops" || kind === "places" ? [] : findLines(lines, query, chips));
-  const foundStops = $derived(kind === "lines" || kind === "places" ? [] : findStops(stops, query, chips));
+  const cityHits = $derived(!saveHomeMode && query.trim() ? findCities(query).filter(id => id !== app.cityId) : []);
+  const foundLines = $derived(saveHomeMode || kind === "stops" || kind === "places" ? [] : findLines(lines, query, chips));
+  const foundStops = $derived(saveHomeMode || kind === "lines" || kind === "places" ? [] : findStops(stops, query, chips));
   // «Δημοτικά», while the layer is on: municipal lines (also by municipality, «Χολαργός») and named stops. Buses.
   const muniOn = $derived(app.municipalOn && !!app.municipal && (!chips.length || chips.includes("bus")));
-  const foundMuniLines = $derived(!muniOn || kind === "stops" || kind === "places" ? [] : findMuniLines(app.muniCards, query));
-  const foundMuniStops = $derived(!muniOn || kind === "lines" || kind === "places" || !app.municipal ? []
+  const foundMuniLines = $derived(saveHomeMode || !muniOn || kind === "stops" || kind === "places" ? [] : findMuniLines(app.muniCards, query));
+  const foundMuniStops = $derived(saveHomeMode || !muniOn || kind === "lines" || kind === "places" || !app.municipal ? []
     : findMuniStops(app.municipal.stops, app.municipal.routes, query));
   // Places: no mode, so a mode chip hides them. Near the user when the map knows where they are.
   let geo = $state.raw<PlaceAnswer>({ q: "", places: [], busy: false });
   const places = placeSearch((q, signal) => geocode(q, signal, app.myPos ?? undefined), a => (geo = a));
-  const wantPlaces = $derived(isOpen && (kind === "all" || kind === "places") && !chips.length);
+  const wantPlaces = $derived(isOpen && (kind === "all" || kind === "places" || saveHomeMode) && !chips.length);
   $effect(() => { if (wantPlaces) places.set(query); else places.stop(); });
   $effect(() => () => places.stop());
-  const saved = $derived(geo.q === query.trim() && geo.places[0]?.address ? [] : savedSuggestions(app.savedPlaces, query));
+  const saved = $derived(geo.q === query.trim() && geo.places[0]?.address ? []
+    : savedSuggestions(saveHomeMode ? app.savedPlaces.filter(s => s.kind === "home") : app.savedPlaces, query));
   const foundPlaces = $derived(wantPlaces ? [...saved, ...(geo.q === query.trim() ? geo.places : [])]
     .filter((p, i, all) => all.findIndex(x => x.pts[0]?.join() === p.pts[0]?.join()) === i) : []);
   const placesBusy = $derived(wantPlaces && geo.busy && geo.q === query.trim());
@@ -84,7 +88,15 @@
   });
   $effect(() => { void app.finder; void query; void chips; shown = PAGE; });
   // Closed from anywhere (Escape, backdrop, a city picker): the next open starts clean.
-  $effect(() => { if (!isOpen && query) query = ""; });
+  $effect(() => {
+    if (!isOpen) {
+      query = "";
+      swipeY = null;
+      dragY = null;
+      dragDelta = 0;
+      dragFromResults = false;
+    }
+  });
 
   async function load() {
     if (lines.length && stops.length) return;
@@ -97,6 +109,10 @@
 
   // refocus: back to the button that opened the modal; not when the focus goes on, to the trip planner.
   function close(refocus = true) {
+    dragY = null;
+    dragDelta = 0;
+    dragFromResults = false;
+    swipeY = null;
     if (dialog?.open) dialog.close();
     app.finder = null;
     query = "";
@@ -121,10 +137,23 @@
     close();
     app.open({ kind: "line", id, title: label });
     // A bus line frames its route once the route loads (showRoute); the other modes frame their stops.
-    if (!isBusId(id)) app.fitPoints(lineStopPoints(stops, id));
+    if (!isBusId(id) && !app.zoomLocked) app.fitPoints(lineStopPoints(stops, id));
   }
   // A searched place: centre and pin it on the map with «Διαδρομή προς εδώ» and nearby stops (PlaceCard).
   function openPlace(p: Place) {
+    if (saveHomeMode) {
+      if (needsAddressPin(p)) {
+        close(false);
+        app.openPlace(p);
+        app.saveHomeAfterPin = true;
+        return;
+      }
+      const existing = savedPlaceOf(app.savedPlaces, p);
+      app.savePlace(p, "home", existing?.name, existing?.emoji?.trim() || "🏠");
+      close(false);
+      app.openPlace(p);
+      return;
+    }
     close(false);
     app.openPlace(p);
   }
@@ -160,10 +189,64 @@
   const stopModes = (s: StopEntry) => [...new Set(s[4].map(chipOf).filter((c): c is Chip => !!c))];
 
 
-  // Swipe down on the head of the modal (not the list) closes it, as Escape does.
+  // Swipe down on the head of the modal (or from .results when scrolled to top) closes it, as Escape does.
   let swipeY: number | null = null;
-  const swipeStart = (e: PointerEvent) => { swipeY = (e.target as Element).closest("input, .results") ? null : e.clientY; };
+  let dragY: number | null = null;
+  let dragDelta = $state(0);
+  let dragFromResults = false;
+  const swipeStart = (e: PointerEvent) => {
+    const t = e.target as Element;
+    if (t.closest("input")) { swipeY = null; return; }
+    if (t.closest(".results")) {
+      swipeY = e.pointerType === "touch" && resultsEl && resultsEl.scrollTop <= 0 ? e.clientY : null;
+      return;
+    }
+    swipeY = e.clientY;
+  };
   const swipeEnd = (e: PointerEvent) => { if (swipeY != null && e.clientY - swipeY > 80) close(); swipeY = null; };
+  function bindResultsDrag(el: HTMLDivElement) {
+    const onStart = (e: TouchEvent) => {
+      if (el.scrollTop <= 0 && e.touches.length === 1) {
+        dragY = e.touches[0].clientY;
+        dragFromResults = true;
+        dragDelta = 0;
+      } else {
+        dragY = null;
+        dragFromResults = false;
+      }
+    };
+    const onMove = (e: TouchEvent) => {
+      if (dragY == null || !dragFromResults || e.touches.length !== 1) return;
+      const dy = e.touches[0].clientY - dragY;
+      if (el.scrollTop > 0 || dy < 0) {
+        dragY = null;
+        dragDelta = 0;
+        dragFromResults = false;
+        return;
+      }
+      if (dy > 8) {
+        dragDelta = dy;
+        if (e.cancelable) e.preventDefault();
+      }
+    };
+    const onEnd = () => {
+      const shouldClose = dragFromResults && dragDelta > 80;
+      dragY = null;
+      dragDelta = 0;
+      dragFromResults = false;
+      if (shouldClose) close();
+    };
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", onEnd, { passive: true });
+    el.addEventListener("touchcancel", onEnd, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", onEnd);
+      el.removeEventListener("touchcancel", onEnd);
+    };
+  }
 
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
@@ -211,12 +294,13 @@
 {/snippet}
 
 {#snippet placeRow(p: Place)}
+  {@const sp = savedPlaceOf(app.savedPlaces, p)}
   <li class="row">
     <button type="button" class="pick" onclick={() => openPlace(p)}>
-      <span class="modes"><Icon name={p.kind === "area" || p.kind === "street" ? p.kind : "pin"} /></span>
+      <span class="modes">{#if sp}<span class="emoji" aria-hidden="true">{savedPlaceEmoji(sp)}</span>{:else}<Icon name={p.kind === "area" || p.kind === "street" ? p.kind : "pin"} />{/if}</span>
       <span class="name">{p.label}{#if p.hint}<small>{p.hint}</small>{/if}</span>
     </button>
-    {#if !p.address || p.address === "matched"}
+    {#if !saveHomeMode && (!p.address || p.address === "matched")}
       <button type="button" class="go-btn" onclick={() => planTo(p)} title="Διαδρομή προς εδώ" aria-label="Διαδρομή προς {p.label}{p.hint ? `, ${p.hint}` : ''}">
         <Icon name="directions" size={18} />
       </button>
@@ -229,18 +313,28 @@
 <dialog bind:this={dialog} aria-label="Αναζήτηση" {onkeydown} oncancel={e => { e.preventDefault(); close(); }}
   onclick={e => { if (e.target === e.currentTarget) close(); }} onpointerdown={swipeStart} onpointerup={swipeEnd} onpointercancel={() => (swipeY = null)}>
   {#if app.finder}
-    <div class="modal">
+    <div class="modal" class:dragging={dragDelta > 0} style:transform={dragDelta ? `translateY(${dragDelta}px)` : undefined}>
+      <div class="handle" aria-hidden="true"><i></i></div>
       <div class="top">
-        <input bind:this={input} bind:value={query} type="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
-          placeholder="Στάση, γραμμή ή μέρος, π.χ. Σύνταγμα, 040" aria-label="Αναζήτηση γραμμής, στάσης ή μέρους" />
+        <div class="field" class:has-q={!!query}>
+          <input bind:this={input} bind:value={query} type="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
+            placeholder={saveHomeMode ? "Γράψε διεύθυνση ή περιοχή" : "Στάση, γραμμή ή μέρος, π.χ. Σύνταγμα, 040"}
+            aria-label={saveHomeMode ? "Αναζήτηση σπιτιού" : "Αναζήτηση γραμμής, στάσης ή μέρους"} />
+          {#if query}
+            <button type="button" class="clear" aria-label="Καθαρισμός αναζήτησης"
+              onclick={() => { query = ""; input?.focus(); }}>×</button>
+          {/if}
+        </div>
         <button type="button" class="x" aria-label="Κλείσιμο" onclick={() => close()}>×</button>
       </div>
-      <div class="seg" role="group" aria-label="Τι ψάχνω">
-        {#each KINDS as [k, t] (k)}
-          <button type="button" aria-pressed={kind === k} onclick={() => (app.finder = k)}>{t}</button>
-        {/each}
-      </div>
-      {#if app.cityInfo.rail}<!-- one mode only (buses) elsewhere: no chips -->
+      {#if !saveHomeMode}
+        <div class="seg" role="group" aria-label="Τι ψάχνω">
+          {#each KINDS as [k, t] (k)}
+            <button type="button" aria-pressed={kind === k} onclick={() => (app.finder = k)}>{t}</button>
+          {/each}
+        </div>
+      {:else}<p class="save-prompt">Πού είναι το σπίτι σου; Διάλεξε ένα αποτέλεσμα για να το αποθηκεύσω.</p>{/if}
+      {#if app.cityInfo.rail && !saveHomeMode}<!-- one mode only (buses) elsewhere: no chips -->
       <div class="chips" role="group" aria-label="Μέσο">
         <button type="button" class="chip" aria-pressed={!chips.length} onclick={() => (chips = [])}>Όλα</button>
         {#each CHIPS as [c, t] (c)}
@@ -248,10 +342,10 @@
         {/each}
       </div>
       {/if}
-      <div class="results" aria-live="polite">
-        {#if failed}
+      <div class="results" aria-live="polite" bind:this={resultsEl} {@attach bindResultsDrag}>
+        {#if failed && !saveHomeMode}
           <p class="muted">Δεν φόρτωσε η λίστα. <button type="button" class="link" onclick={load}>Δοκίμασε ξανά</button></p>
-        {:else if loading && !empty}
+        {:else if !saveHomeMode && loading && !empty}
           <p class="muted">Φόρτωση…</p>
         {/if}
 
@@ -268,30 +362,32 @@
         {/if}
 
         {#if empty}
-          {#if app.savedPlaces.length && (kind === "all" || kind === "places") && !chips.length}
-            <h3>Αποθηκευμένα μέρη</h3>
+          {#if saved.length && (kind === "all" || kind === "places" || saveHomeMode) && !chips.length}
+            <h3>{saveHomeMode ? "Αποθηκευμένο σπίτι" : "Αποθηκευμένα μέρη"}</h3>
             <ul>{#each saved as p}{@render placeRow(p)}{/each}</ul>
           {/if}
-          {@const favLines = app.favs.lines.filter(l => chipOk([byId.get(l.id)?.mode ?? ""]))}
-          {@const favStops = app.favs.stops.filter(s => chipOk(stopById.get(s.id)?.[4] ?? []))}
-          {#if favLines.length && (kind === "all" || kind === "lines")}
-            <h3>Αγαπημένες γραμμές</h3>
-            <ul>{#each favLines as l (l.id)}{@render lineRow(l.id, l.label, byId.get(l.id)?.name)}{/each}</ul>
+          {#if !saveHomeMode}
+            {@const favLines = app.favs.lines.filter(l => chipOk([byId.get(l.id)?.mode ?? ""]))}
+            {@const favStops = app.favs.stops.filter(s => chipOk(stopById.get(s.id)?.[4] ?? []))}
+            {#if favLines.length && (kind === "all" || kind === "lines")}
+              <h3>Αγαπημένες γραμμές</h3>
+              <ul>{#each favLines as l (l.id)}{@render lineRow(l.id, l.label, byId.get(l.id)?.name)}{/each}</ul>
+            {/if}
+            {#if favStops.length && (kind === "all" || kind === "stops")}
+              <h3>Αγαπημένες στάσεις</h3>
+              <ul>{#each favStops as s (s.id)}{@render stopRow(stopById.get(s.id) ?? [s.id, s.name, s.lat, s.lon, [], []])}{/each}</ul>
+            {/if}
+            {@const rec = recent.filter(r => (kind === "all" || kind === (r.kind === "line" ? "lines" : "stops"))
+              && chipOk(r.kind === "line" ? [byId.get(r.id)?.mode ?? ""] : stopById.get(r.id)?.[4] ?? []))}
+            {#if rec.length}
+              <h3>Πρόσφατα</h3>
+              <ul>{#each rec as r (r.kind + r.id)}
+                {#if r.kind === "line"}{@render lineRow(r.id, r.label, byId.get(r.id)?.name)}
+                {:else}{@render stopRow(stopById.get(r.id) ?? [r.id, r.label, 0, 0, [], []])}{/if}
+              {/each}</ul>
+            {/if}
           {/if}
-          {#if favStops.length && (kind === "all" || kind === "stops")}
-            <h3>Αγαπημένες στάσεις</h3>
-            <ul>{#each favStops as s (s.id)}{@render stopRow(stopById.get(s.id) ?? [s.id, s.name, s.lat, s.lon, [], []])}{/each}</ul>
-          {/if}
-          {@const rec = recent.filter(r => (kind === "all" || kind === (r.kind === "line" ? "lines" : "stops"))
-            && chipOk(r.kind === "line" ? [byId.get(r.id)?.mode ?? ""] : stopById.get(r.id)?.[4] ?? []))}
-          {#if rec.length}
-            <h3>Πρόσφατα</h3>
-            <ul>{#each rec as r (r.kind + r.id)}
-              {#if r.kind === "line"}{@render lineRow(r.id, r.label, byId.get(r.id)?.name)}
-              {:else}{@render stopRow(stopById.get(r.id) ?? [r.id, r.label, 0, 0, [], []])}{/if}
-            {/each}</ul>
-          {/if}
-        {:else if !loading}
+        {:else if !loading || saveHomeMode}
           {#if foundLines.length}
             <h3>Γραμμές</h3>
             <ul>{#each foundLines.slice(0, cap) as l (l.id)}{@render lineRow(l.id, lineLabel(l), l.name)}{/each}</ul>
@@ -333,8 +429,8 @@
           {#if placesBusy}
             <p class="muted">Αναζήτηση μερών…</p>
           {:else if !foundLines.length && !foundStops.length && !foundPlaces.length && !foundMuniLines.length && !foundMuniStops.length}
-            {@const short = query.trim().length < (kind === "places" ? 3 : 2)}
-            <p class="muted">{short && (kind === "all" || kind === "places") ? "Γράψε λίγο ακόμα." : kind === "places" && chips.length ? "Τα μέρη δεν έχουν μέσο: πάτα «Όλα»." : `Τίποτα για «${query.trim()}».`}</p>
+            {@const short = query.trim().length < (kind === "places" || saveHomeMode ? 3 : 2)}
+            <p class="muted">{short && (kind === "all" || kind === "places" || saveHomeMode) ? "Γράψε λίγο ακόμα." : kind === "places" && chips.length ? "Τα μέρη δεν έχουν μέσο: πάτα «Όλα»." : `Τίποτα για «${query.trim()}».`}</p>
           {/if}
         {/if}
       </div>
@@ -346,12 +442,20 @@
   dialog { width: 560px; max-width: calc(100% - 24px); max-height: 80vh; margin: calc(10vh + env(safe-area-inset-top)) auto 0; padding: 0;
     border: 0; border-radius: 14px; background: var(--bg); color: var(--fg); box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
   dialog::backdrop { background: rgba(0, 0, 0, .35); }
-  .modal { display: flex; flex-direction: column; max-height: 80vh; padding: 12px; }
+  .modal { display: flex; flex-direction: column; max-height: 80vh; padding: 12px; transition: transform .18s ease-out; }
+  .modal.dragging { transition: none; }
+  .handle { display: none; }
   .top { display: flex; gap: 6px; align-items: center; }
   .top, .seg, .chips { touch-action: none; }   /* the head is for the swipe down, not for panning */
-  input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid transparent; border-radius: 10px;
+  .field { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+  input { flex: 1; width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid transparent; border-radius: 10px;
     background: var(--control); color: var(--fg); font: inherit; font-size: 16px; /* 16px stops iOS zooming on focus */ }
+  .field.has-q input { padding-right: 42px; }
+  input::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
   input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  .clear { position: absolute; right: 2px; width: 38px; height: 38px; display: grid; place-items: center;
+    border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+  .clear:hover { background: var(--control-hover); color: var(--fg); }
   .x { flex: none; width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 24px; cursor: pointer; }
   .x:hover { background: var(--control); }
   .seg { display: flex; gap: 2px; margin-top: 10px; padding: 2px; border-radius: 10px; background: var(--control); }
@@ -387,16 +491,20 @@
     border: 0; border-radius: 8px; background: none; color: var(--accent); cursor: pointer; }
   .go-btn:hover { background: var(--control); }
   .modes { flex: none; display: inline-flex; gap: 2px; min-width: 40px; color: var(--muted); }
+  .emoji { display: inline-grid; place-items: center; width: 30px; height: 30px; font-size: 21px; }
   .star { flex: none; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
   .star.on { color: var(--star); }
   .star:hover { background: var(--control); }
   .more, .link { min-height: 40px; padding: 0 6px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
   .link { min-height: 0; padding: 0; }
   .muted { margin: 8px 6px; color: var(--muted); font-size: 13px; }
+  .save-prompt { margin: 8px 2px 0; color: var(--muted); font-size: 13px; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (max-width: 719px) {
     dialog { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border-radius: 0; }
     .modal { height: 100%; max-height: none; box-sizing: border-box;
-      padding: calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom)); }
+      padding: calc(8px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom)); }
+    .handle { display: flex; justify-content: center; padding: 0 0 8px; touch-action: none; }
+    .handle i { width: 36px; height: 4px; border-radius: 2px; background: var(--border); }
   }
 </style>

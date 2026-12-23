@@ -32,10 +32,11 @@ export function pickSmart(o: { nowS: number; me: Pt | null; home: Pt | null; wor
   if (!o.home) return o.hasFav ? "nextFav" : "askHome";
   const w = athensClock(o.nowS);
   const hour = w.getUTCHours(), day = w.getUTCDay(); // 0 = Sunday
-  if (distM(o.me, o.home) >= HOME_NEAR_M) {
+  const atHome = distM(o.me, o.home) < HOME_NEAR_M;
+  if (!atHome) {
     return hour >= 19 || hour < 3 ? "eveningHome" : "goHome";
   }
-  if (o.work && day >= 1 && day <= 5 && hour >= 6 && hour < 10) return "toWork";
+  if (o.work && day >= 1 && day <= 5 && hour >= 6 && hour < 16) return "toWork";
   return rest;
 }
 

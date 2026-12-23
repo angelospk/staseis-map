@@ -27,13 +27,19 @@ const STASY_CANONICAL: Record<string, string> = {
   "νεοσ κοσμοσ": "stasy:νεοσ-κοσμοσ-tram",
   "φιξ": "stasy:φιξ-tram",
   "συνταγμα (κεντρο)": "stasy:συνταγμα-(κεντρο)-tram",
+  "σεφ (νεο φαληρο)": "stasy:σεφ-(νεο-φαληρο)-tram",
 };
+
+// Canonical STASY stop id matching backend v2_stasy.go: folded words joined by '-'.
+export const stasyKey = (name: string, mode: "metro" | "tram"): string =>
+  `stasy:${fold(name).split(/[\s/-]+/).filter(Boolean).join("-")}-${mode}`;
 
 export const stationCard = (name: string, lines: string[]): Card => {
   const folded = fold(name).replace(/\s+/g, " ").trim();
+  const mode = lines.some(l => l.startsWith("M")) ? "metro" : "tram";
   return {
     kind: "stop", ref: name, title: name,
-    id: STASY_CANONICAL[folded] ?? `stasy:${folded}-${lines.some(l => l.startsWith("M")) ? "metro" : "tram"}`,
+    id: STASY_CANONICAL[folded] ?? stasyKey(name, mode),
   };
 };
 export const railStationCard = (id: string, name: string): Card => ({ kind: "stop", id: `proastiakos:${id}`, title: name });
@@ -61,7 +67,7 @@ export type Legacy =
   | { kind: "bus-vehicle"; line: string; id: string }
   | { kind: "route"; line: string; variant?: string; dir?: 0 | 1 }
   | { kind: "bus-stop"; code: string }
-  | { kind: "station"; name?: string; folded: string }
+  | { kind: "station"; name?: string; folded: string; mode?: "metro" | "tram" }
   | { kind: "rail-station"; id: string }
   | { kind: "train"; sel: TrainSel }
   | { kind: "rail-line"; line: RailLine };
@@ -75,7 +81,11 @@ export function legacyOf(c: Card): Legacy | null {
     if (ns === "proastiakos") return { kind: "train", sel: { kind: "suburban", id: native(c.id) } };
   } else if (c.kind === "stop") {
     if (isBusId(c.id)) return { kind: "bus-stop", code: native(c.id) };
-    if (ns === "stasy") return { kind: "station", name: c.ref, folded: native(c.id).replace(/-(metro|tram)$/, "") };
+    if (ns === "stasy") {
+      const raw = native(c.id);
+      const m = raw.match(/^(.*)-(metro|tram)$/);
+      return { kind: "station", name: c.ref, folded: m ? m[1] : raw, ...(m ? { mode: m[2] as "metro" | "tram" } : {}) };
+    }
     if (ns === "proastiakos") return { kind: "rail-station", id: native(c.id) };
   } else {
     if (isBusId(c.id)) return { kind: "route", line: native(c.id), ...(c.pattern ? { variant: native(c.pattern) } : {}),

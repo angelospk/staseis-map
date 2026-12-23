@@ -1,7 +1,10 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PALETTE } from "../src/lib/lineColors";
 import { AppState } from "../src/lib/state.svelte";
-import { busStopCard, routeCard } from "../src/lib/legacy";
+import { busStopCard, routeCard, stationCard } from "../src/lib/legacy";
+import type { MetroData } from "../src/lib/metro";
 
 vi.stubGlobal("history", { state: null, replaceState: () => {} });
 vi.stubGlobal("location", { pathname: "/", search: "", hash: "" });
@@ -522,6 +525,8 @@ describe("AppState other vehicles while one is selected", () => {
 });
 
 describe("AppState canonical station links", () => {
+  const metro = JSON.parse(readFileSync(resolve(process.cwd(), "public/metro.json"), "utf8")) as MetroData;
+
   it("resolves a canonical transfer id from a shared link", () => {
     const app = new AppState();
     app.metro = {
@@ -535,6 +540,96 @@ describe("AppState canonical station links", () => {
     (app as unknown as { show(c: unknown): void }).show(c);
     expect(app.metroStation).toBe("Νέος Κόσμος");
     expect(back).not.toHaveBeenCalled();
+  });
+
+  it("resolves multi-word/hyphenated STASY stations and all 4 mode collisions without not-found", () => {
+    const app = new AppState();
+    app.metro = metro;
+    const back = vi.spyOn(app, "back").mockImplementation(() => {});
+    const show = (id: string) => {
+      app.notice = null;
+      const c = { kind: "stop", id } as const;
+      app.stack = [c];
+      (app as unknown as { show(c: unknown): void }).show(c);
+    };
+
+    // Specific user-reported stations
+    show("stasy:δ.-πλακεντιασ-metro");
+    expect(app.metroStation).toBe("Δ. ΠΛΑΚΕΝΤΙΑΣ");
+    expect(app.notice).toBeNull();
+    show("stasy:μηδειασ-μυκαλησ-tram");
+    expect(app.metroStation).toBe("Μηδείας - Μυκάλης");
+    expect(app.notice).toBeNull();
+
+    // All 4 metro/tram name collisions resolve to their exact mode's station
+    const collisions: [string, string, string][] = [
+      ["ελληνικο", "ΕΛΛΗΝΙΚΟ", "Ελληνικό"],
+      ["αγια-παρασκευη", "ΑΓΙΑ ΠΑΡΑΣΚΕΥΗ", "Αγία Παρασκευή"],
+      ["μοσχατο", "ΜΟΣΧΑΤΟ", "Μοσχάτο"],
+      ["καλλιθεα", "ΚΑΛΛΙΘΕΑ", "Καλλιθέα"],
+    ];
+    for (const [base, metroName, tramName] of collisions) {
+      show(`stasy:${base}-metro`);
+      expect(app.metroStation).toBe(metroName);
+      expect(app.notice).toBeNull();
+      show(`stasy:${base}-tram`);
+      expect(app.metroStation).toBe(tramName);
+      expect(app.notice).toBeNull();
+    }
+
+    // All 126 STASY stops from backend stasy_stops.json (when available), else all metro.json stations
+    const rtPath = resolve(process.cwd(), "../athens-transit-rt/internal/railgeo/stasy_stops.json");
+    const ids = existsSync(rtPath)
+      ? Object.keys((JSON.parse(readFileSync(rtPath, "utf8")) as { stops: Record<string, unknown> }).stops)
+      : metro.stations.map(s => stationCard(s.name, s.lines).id);
+    if (existsSync(rtPath)) expect(ids).toHaveLength(126);
+    for (const id of ids) {
+      show(id);
+      expect(app.metroStation, id).not.toBeNull();
+      expect(app.notice, id).toBeNull();
+    }
+    expect(back).not.toHaveBeenCalled();
+  });
+});
+
+describe("AppState zoomLocked", () => {
+  it("skips selection-originated fit() calls while keeping selections and planner fit()", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(JSON.stringify({ line: "ZL1", variants: { v1: { stops: [] } }, stops: {} }))));
+    const app = new AppState();
+    const fits: string[][] = [];
+    app.fit = ids => fits.push(ids);
+    expect(app.zoomLocked).toBe(false);
+
+    app.toggleZoomLock();
+    expect(app.zoomLocked).toBe(true);
+
+    // Line route card opens and sets selection, but does not call fit().
+    const c = routeCard("ZL1", "v1");
+    app.stack = [c];
+    (app as unknown as { show(c: unknown): void }).show(c);
+    await new Promise(r => setTimeout(r, 0));
+    expect(app.selection).toEqual({ kind: "route", line: "ZL1", variant: "v1" });
+    expect(fits).toEqual([]);
+
+    // Picking a line adds it, but does not call fit().
+    app.toggleLine("ZL2");
+    await new Promise(r => setTimeout(r, 0));
+    expect(app.selected).toContain("ZL2");
+    expect(fits).toEqual([]);
+
+    // Planner preview still frames the map.
+    app.showTrip([{ id: "ZL3", variants: ["v1"] }]);
+    await new Promise(r => setTimeout(r, 0));
+    expect(fits).toEqual([["ZL3"]]);
+
+    // Unlocking resumes normal selection fit().
+    app.toggleZoomLock();
+    expect(app.zoomLocked).toBe(false);
+    app.toggleLine("ZL4");
+    await new Promise(r => setTimeout(r, 0));
+    expect(fits).toEqual([["ZL3"], ["ZL4"]]);
+
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
   });
 });
 

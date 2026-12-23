@@ -7,13 +7,13 @@
 </script>
 
 <script lang="ts">
-  import { savedSuggestions } from "../savedPlaces";
+  import { savedPlaceEmoji, savedPlaceOf, savedSuggestions } from "../savedPlaces";
   import { tick, untrack } from "svelte";
-  import { fetchLines, getJSON } from "../api";
+  import { fetchLines, fetchV2Stop, getJSON } from "../api";
   import { API_BASE } from "../config";
   import { loadAccents, titleCase } from "../nearby";
-  import { PLAN_RETRY_MS, changesText, departAfter, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
-    planChangeWait, planSteps, planStops, planSummary, planTight, planUrl, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
+  import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
+    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, rideKind, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
   import { needsAddressPin } from "../geo";
@@ -334,6 +334,41 @@
       const s = planSummary(it, plan!.r, nowS);
       return { at: itKey(it), ...s, tight: planTight(it, s) };
     });
+  });
+  type BoardArrival = { line: string; at: number; source: string; run?: string | null };
+  let boardArrivals = $state.raw<Record<string, BoardArrival[]>>({});
+  let boardGen = 0;
+  // The stop API has a shared 15-second cache and request de-duplication. One batch per
+  // planner response keeps the visible cards live without a request per card or per clock tick.
+  $effect(() => {
+    const current = plan;
+    if (!current || departure != null) { boardArrivals = {}; return; }
+    const g = ++boardGen;
+    const waits = new Map<string, Promise<unknown>>();
+    for (const it of current.r.itineraries) {
+      const first = firstRideLeg(it);
+      const mode = first ? rideKind(first.mode ?? current.r.lines[first.line ?? ""]?.mode ?? "") : undefined;
+      if (!first || mode === "metro" || mode === "tram" || !first.from.stop) continue;
+      if (!waits.has(first.from.stop)) waits.set(first.from.stop, fetchV2Stop(first.from.stop));
+    }
+    void Promise.all([...waits.entries()].map(async ([stop, request]) => [stop, (await request) as { status?: number; body?: unknown }] as const)).then(results => {
+      if (g !== boardGen || plan !== current) return;
+      boardArrivals = Object.fromEntries(results.map(([stop, response]) => [stop,
+        response.status === 200 && response.body && typeof response.body === "object" && Array.isArray((response.body as { arrivals?: unknown[] }).arrivals)
+          ? (response.body as { arrivals: BoardArrival[] }).arrivals : []]));
+    });
+  });
+  const boardInfo = $derived.by(() => {
+    void nowS;
+    if (!plan || departure != null) return {} as Record<string, ReturnType<typeof plannerBoardInfo>>;
+    const next: Record<string, ReturnType<typeof plannerBoardInfo>> = {};
+    for (const it of plan.r.itineraries) {
+      const first = firstRideLeg(it);
+      const arrivals = first?.from.stop ? boardArrivals[first.from.stop] ?? [] : [];
+      const info = plannerBoardInfo(it, plan.r, nowS, arrivals);
+      if (info) next[itKey(it)] = info;
+    }
+    return next;
   });
   $effect(() => {
     if (departure == null && plan && !planRows.length && !detail && plan.r.itineraries.length && plan.r.after < nowS - 60) untrack(() => { plan = null; planGen++; });   // one request, not one a second
@@ -934,7 +969,8 @@
                   onpointerdown={ev => ev.preventDefault()} onclick={() => choose(f, o)}>
                   {#if o.me}<span><Icon name="pin" /> {ME}</span>
                   {:else if o.place}
-                    <span><Icon name={icon(o.place)} /> {tc(o.place.label)}</span>
+                    {@const saved = savedPlaceOf(app.savedPlaces, o.place)}
+                    <span>{#if saved}<span class="saved-emoji" aria-hidden="true">{savedPlaceEmoji(saved)}</span>{:else}<Icon name={icon(o.place)} />{/if} {tc(o.place.label)}</span>
                     <small>{o.place.kind === "metro-any" ? "η γραμμή που σε πάει πιο γρήγορα σε σταθμό" : o.place.lines.length ? o.place.lines.slice(0, 6).join(" · ") + (o.place.lines.length > 6 ? " …" : "") : o.place.hint ?? ""}</small>
                   {/if}
                 </li>
@@ -988,6 +1024,7 @@
       <ol class="cards">
         {#each planRows as p (p.at)}
           {@const leave = leaveText(p.leaveIn)}
+          {@const board = boardInfo[p.at]}
           <li>
             <button type="button" class="card" class:on={planOn === p.at} aria-pressed={planOn === p.at} onclick={() => openDetail(p.at)}>
               <span class="top">
@@ -996,6 +1033,16 @@
                 {#if p.tight}<span class="warnbadge" title={p.tight}>Οριακά</span>{/if}
                 {#if leave}<span class="leave" class:now={!p.leaveIn}>{leave}</span>{/if}
               </span>
+              {#if departure == null}
+                {#if board?.kind === "live" && board.arrivalAt != null}
+                  <span class="departure live-departure">σε {Math.max(0, Math.round((board.arrivalAt - nowS) / 60))}′ · live</span>
+                {:else if board?.kind === "estimate" && board.arrivalAt != null}
+                  <span class="departure estimate-departure"><Icon name="clock" size={14} /> ~{Math.max(1, Math.ceil((board.arrivalAt - nowS) / 60))}′ εκτ.</span>
+                {:else if board?.kind === "scheduled"}
+                  <span class="departure scheduled-departure"><Icon name="clock" size={14} /> {p.depart} · πρόγραμμα</span>
+                {/if}
+                {#if board?.warning}<small class="walking-warning">{board.warning}</small>{/if}
+              {/if}
               <span class="chain">
                 {#each p.chain as c, j (j)}
                   {#if j}<span class="sep" aria-hidden="true">›</span>{/if}
@@ -1188,6 +1235,7 @@
   .list { margin: 2px -36px 6px 0; max-height: min(320px, 45dvh); overflow-y: auto; padding: 4px; list-style: none;
     background: var(--control); border-radius: 10px; }
   .list li { display: flex; flex-direction: column; padding: 8px; border-radius: 7px; cursor: pointer; }
+  .saved-emoji { display: inline-block; width: 20px; text-align: center; font-size: 17px; vertical-align: -1px; }
   .list li small { padding-left: 1.6em; color: var(--muted); font-size: 11px; }
   .list li.active, .list li:hover { background: var(--panel); }
   .list li.empty { cursor: default; color: var(--muted); font-size: 12px; background: none; }
@@ -1301,6 +1349,10 @@
     border: 0; border-radius: 8px; background: none; color: var(--fg); font-size: 13px; text-align: left; cursor: pointer; }
   .pick:hover, .picked .pick { background: var(--control); }
   .pick b { font-variant-numeric: tabular-nums; }
+  .departure { display: inline-flex; align-items: center; gap: 4px; width: fit-content; margin-top: 2px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .live-departure { padding: 2px 7px; border-radius: 7px; background: var(--board); color: var(--board-digit); font-weight: 750; }
+  .estimate-departure, .scheduled-departure { color: var(--muted); }
+  .walking-warning { display: block; color: var(--late-text, var(--muted)); font-size: 11.5px; font-weight: 650; }
   .maps { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin: -3px -4px 0 0; border-radius: 8px; color: var(--muted); }
   .maps:hover { background: var(--control); color: var(--fg); }
   .maps svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }

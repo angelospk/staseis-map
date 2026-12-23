@@ -19,11 +19,12 @@ const arr = (line: string, at: number): V2Arrival => ({
 });
 
 describe('pickSmart (app lib/core/home_sheet.dart)', () => {
-  it('goes to work on a weekday 06:00-10:00 at home (under 500 m) with saved Work', () => {
+  it('goes to work on a weekday 06:00-16:00 at home (under 500 m) with saved Work', () => {
     const base = { me: near, home, work, hasFav: false };
     expect(pickSmart({ ...base, nowS: athens(9, 8) })).toBe('toWork');
     expect(pickSmart({ ...base, nowS: athens(9, 6) })).toBe('toWork');      // inclusive start
-    expect(pickSmart({ ...base, nowS: athens(9, 10) })).toBe('none');       // exclusive end
+    expect(pickSmart({ ...base, nowS: athens(9, 10) })).toBe('toWork');
+    expect(pickSmart({ ...base, nowS: athens(9, 16) })).toBe('none');       // exclusive end
     expect(pickSmart({ ...base, nowS: athens(9, 5, 59) })).toBe('none');
     expect(pickSmart({ ...base, nowS: athens(12, 8) })).toBe('none');       // Saturday
     expect(pickSmart({ ...base, nowS: athens(13, 8) })).toBe('none');       // Sunday
@@ -40,12 +41,16 @@ describe('pickSmart (app lib/core/home_sheet.dart)', () => {
     expect(pickSmart({ ...base, nowS: athens(10, 3) })).toBe('goHome');
   });
 
+  it('suggests Home when the fix is at saved Work', () => {
+    expect(pickSmart({ me: work, home, work, hasFav: false, nowS: athens(9, 12) })).toBe('goHome');
+  });
+
   it('falls back to a favourite or asks for home, and without a fix only uses favourites', () => {
     expect(pickSmart({ nowS: athens(9, 14), me: near, home: null, work: null, hasFav: false })).toBe('askHome');
     expect(pickSmart({ nowS: athens(9, 14), me: near, home: null, work: null, hasFav: true })).toBe('nextFav');
     expect(pickSmart({ nowS: athens(9, 14), me: null, home: null, work: null, hasFav: false })).toBe('none');
     expect(pickSmart({ nowS: athens(9, 14), me: null, home: null, work: null, hasFav: true })).toBe('nextFav');
-    expect(pickSmart({ nowS: athens(9, 14), me: near, home, work, hasFav: true })).toBe('nextFav');
+    expect(pickSmart({ nowS: athens(9, 16), me: near, home, work, hasFav: true })).toBe('nextFav');
   });
 });
 

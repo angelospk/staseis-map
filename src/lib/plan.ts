@@ -83,6 +83,59 @@ export interface PlanSummary {
   chain: ChainItem[];
 }
 
+export interface PlannerBoardInfo {
+  kind: "live" | "estimate" | "scheduled";
+  arrivalAt?: number;
+  warning?: string;
+}
+
+type PlannerArrival = { line: string; at: number; source: string; run?: string | null };
+const BOARD_MATCH_WINDOW_S = 10 * 60;
+
+/** The first transit leg is the one whose boarding stop determines the visible departure label. */
+export function firstRideLeg(it: Itinerary): PlanLeg | null {
+  return it.legs.find(l => l.kind === "ride") ?? null;
+}
+
+/** Classify the first boarding departure with an optional cached stop board. */
+export function plannerBoardInfo(it: Itinerary, r: PlanResponse, nowS: number, arrivals: PlannerArrival[] = []): PlannerBoardInfo | null {
+  const leg = firstRideLeg(it);
+  if (!leg) return null;
+  const mode = rideKind(leg.mode ?? r.lines[leg.line ?? ""]?.mode ?? "");
+  if (mode === "metro" || mode === "tram") {
+    return { kind: "estimate", arrivalAt: leg.depart_at };
+  }
+  const liveArrivals = arrivals.filter(a => {
+    if (a.source !== "live" || a.line !== leg.line || a.at < nowS - 60) return false;
+    // A run id is the strongest match. Older boards can omit it, so use the
+    // planned boarding time as a bounded fallback instead of sharing a later
+    // arrival with every itinerary at this stop and line.
+    return leg.run && a.run ? leg.run === a.run : Math.abs(a.at - leg.depart_at) <= BOARD_MATCH_WINDOW_S;
+  }).sort((a, b) => a.at - b.at);
+  if (!liveArrivals.length) return { kind: "scheduled" };
+  const walk = it.legs.find(l => l.kind === "walk" && l.to.stop === leg.from.stop);
+  const walkS = walk ? Math.max(0, walk.arrive_at - walk.depart_at) : 0;
+  // Keep the first bus that can be reached. If the first live run is too tight, retain its
+  // short warning while showing the later catchable run on the card.
+  const live = liveArrivals.find(a => !walkS || a.at - nowS >= walkS) ?? liveArrivals[0];
+  const missed = liveArrivals.find(a => walkS > 0 && a.at - nowS < walkS && a.at - nowS >= walkS - 180);
+  const warning = missed ? justMissedWalkingWarning(nowS, walkS, missed.at) : undefined;
+  return {
+    kind: "live",
+    arrivalAt: live.at,
+    ...(warning ? { warning } : {}),
+  };
+}
+
+/** A live bus that is just before the walking time remains useful feedback even when it is not catchable. */
+export function justMissedWalkingWarning(nowS: number, walkS: number, arrivalAt: number): string | null {
+  const etaS = arrivalAt - nowS;
+  if (walkS <= 0 || etaS >= walkS || etaS < walkS - 180) return null;
+  const etaMin = Math.max(1, Math.ceil(etaS / 60));
+  const walkMin = Math.max(1, Math.ceil(walkS / 60));
+  return etaMin >= walkMin ? "οριακά · δεν προλαβαίνεις" : `σε ${etaMin}′ · θέλει ${walkMin}′ περπάτημα`;
+}
+
 // One step of the route view. A walk: metres, minutes, and where it ends (a stop's name; null for the trip's end).
 // A station: the minutes down to the platform (entry), the way out (exit) or a change inside the station (change).
 // A ride: its line, times, stops, and for a change (change: true) the minutes waited at the stop.

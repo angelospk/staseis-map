@@ -41,6 +41,7 @@
   import { STOP_ZOOM, VEHICLE_ZOOM, focusZoom, sheetReserve, stopPin } from "../focus";
   import type { Card } from "../cards";
   import { busStopCard, busVehicleCard, railStationCard, routeCard, stationCard } from "../legacy";
+  import { savedPlaceEmoji, savedPlaceLabel } from "../savedPlaces";
   // Rail stations show from these zooms, small like the bus stops (from STOPS_ZOOM); there are fewer of them.
   const RAIL_ZOOM = 13, SUBURBAN_ZOOM = 12;
   const TRACK_SHIFT = 3;   // a moving train off its line's centre, in its image's pixels (B5)
@@ -1031,7 +1032,7 @@
     });
     m.touchZoomRotate.disableRotation();
     m.addControl(new NavigationControl({ showCompass: false }), "top-right");
-    m.addControl({ onAdd: () => locateCtl, onRemove: () => locateCtl.remove() }, "top-right");
+    m.addControl({ onAdd: () => locateRow, onRemove: () => locateRow.remove() }, "top-right");
     // MapLibre shows the credits open until the first drag: on a phone they cover the map. They fold after a few
     // seconds instead, to a © mark (app.css); a tap on the © opens them again (#34: they must be seen first).
     // A tap on the © before then is the user's choice: the timer stops.
@@ -1040,7 +1041,29 @@
         node.querySelector(".maplibregl-ctrl-attrib.maplibregl-compact-show")?.classList.remove("maplibregl-compact-show"), CREDITS_MS);
       node.querySelector(".maplibregl-ctrl-attrib-button")?.addEventListener("click", () => clearTimeout(t), { once: true });
     });
-    m.on("dragstart", () => { follow = false; app.setTripFollowCamera(false); });   // only user gestures fire it
+    const EMPTY_TAP_DELAY_MS = 300;
+    let pendingPinTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastTouchEndAt = -Infinity;
+    let lastDblClickAt = -Infinity;
+    let lastMultiTouchAt = -Infinity;
+    const cancelPendingPin = () => {
+      if (pendingPinTimer !== undefined) {
+        clearTimeout(pendingPinTimer);
+        pendingPinTimer = undefined;
+      }
+    };
+    const onTouchStart = (ev: TouchEvent) => {
+      cancelPendingPin();
+      if (ev.touches.length > 1) lastMultiTouchAt = performance.now();
+    };
+    const onTouchEnd = () => { lastTouchEndAt = performance.now(); };
+    node.addEventListener("touchstart", onTouchStart, { passive: true, capture: true });
+    node.addEventListener("touchend", onTouchEnd, { passive: true, capture: true });
+    m.on("dblclick", () => {
+      lastDblClickAt = performance.now();
+      cancelPendingPin();
+    });
+    m.on("dragstart", () => { cancelPendingPin(); follow = false; app.setTripFollowCamera(false); });   // only user gestures fire it
     // The city layer loads the tiles of the view: at first, and 300 ms after the map stops moving (never during a move).
     const reportView = () => {
       if (m.getZoom() >= STOPS_ZOOM - 0.5 && !app.stopIx) loadStops();
@@ -1111,6 +1134,7 @@
     // vehicles, under a picked line's stops) → city vehicle → stop → station near the finger → route → municipal route or
     // stop → speed segment → empty map.
     m.on("click", e => {
+      cancelPendingPin();
       if (!loaded) return;   // the style is being replaced: our layers are not there to hit
       // «Λάθος θέση;»: a tap puts the blue pin there (a tap on the pin itself does nothing); nothing else opens.
       if (app.stopFix) {
@@ -1205,8 +1229,26 @@
         popup.setLngLat(e.lngLat).setDOMContent(segInfo(p, kmh)).addTo(m);
         return;
       }
-      if (document.querySelector(".popwrap.planner")) app.closeCards();
-      else app.pinNearby([e.lngLat.lat, e.lngLat.lng]);
+      const ev = e.originalEvent as PointerEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } };
+      const now = performance.now();
+      if (ev?.detail >= 2 || now - lastDblClickAt < 350 || now - lastMultiTouchAt < 350) return;
+      const isTouch = ev?.pointerType === "touch"
+        || ev?.sourceCapabilities?.firesTouchEvents === true
+        || now - lastTouchEndAt < 500;
+      const at: [number, number] = [e.lngLat.lat, e.lngLat.lng];
+      const runEmpty = () => {
+        if (disposed || app.stopFix || app.addressPin || Boolean(app.finder)) return;
+        if (document.querySelector(".popwrap.planner")) app.closeCards();
+        else app.pinNearby(at);
+      };
+      if (isTouch) {
+        pendingPinTimer = setTimeout(() => {
+          pendingPinTimer = undefined;
+          runEmpty();
+        }, EMPTY_TAP_DELAY_MS);
+      } else {
+        runEmpty();
+      }
     });
     for (const layer of ["route-halo", "routes-hit", "stops", "city-dot", "metro-station", "suburban-station", "speed", "train-dot", "municipal-hit", "municipal-stop"]) {
       m.on("mouseenter", layer, () => (m.getCanvas().style.cursor = "pointer"));
@@ -1276,6 +1318,9 @@
       fixPin.remove();
       addrPin.remove();
       disposed = true;
+      cancelPendingPin();
+      node.removeEventListener("touchstart", onTouchStart, true);
+      node.removeEventListener("touchend", onTouchEnd, true);
       clearTimeout(timer);
       node.removeEventListener("webglcontextcreationerror", onNoWebGL, true);
       mapAlive = false;
@@ -1625,6 +1670,25 @@
     return () => pins.forEach(p => p.remove());
   });
 
+  // Saved places stay visible as small emoji pins. They are DOM markers so a tap opens the
+  // same PlaceCard as a searched place, while the base map remains fully interactive around them.
+  $effect(() => {
+    if (!loaded || !map) return;
+    const markers = app.savedPlaces.map(sp => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "saved-place-marker";
+      el.textContent = savedPlaceEmoji(sp);
+      el.title = savedPlaceLabel(sp);
+      el.setAttribute("aria-label", savedPlaceLabel(sp));
+      el.addEventListener("click", e => { e.stopPropagation(); if (!app.stopFix) app.openPlace(sp.place); });
+      const at = sp.place.pts[0];
+      return new Marker({ element: el, anchor: "center", subpixelPositioning: true })
+        .setLngLat([at[1], at[0]]).addTo(map!);
+    });
+    return () => markers.forEach(marker => marker.remove());
+  });
+
   // New city data, or a change of the lines drawn in detail: hand the vehicles to the fleet.
   $effect(() => {
     const city = app.city, on = app.cityOn, own = app.cityExclude;
@@ -1698,7 +1762,8 @@
     pinEl.classList.remove("drop");
     void pinEl.offsetWidth;   // restart the drop animation
     pinEl.classList.add("drop");
-    untrack(() => focusOn(at, STOP_ZOOM));
+    const isSelectionPin = !point && !app.selectedPlace;
+    untrack(() => { if (!isSelectionPin || !app.zoomLocked) focusOn(at, STOP_ZOOM); });
   });
 
   // «Λάθος θέση;»: a blue pin the user drags to where the pole stands, from the stop's map position (the red
@@ -1760,7 +1825,7 @@
     const at: LngLat | null = e ? e.mover.pos ?? e.pos : c ? [c.lon, c.lat] : null;
     if (!at) return;
     focusKey = key;
-    untrack(() => focusOn(at, VEHICLE_ZOOM));
+    untrack(() => { if (!app.zoomLocked) focusOn(at, VEHICLE_ZOOM); });
   });
 
   $effect(() => {
@@ -1819,15 +1884,35 @@
     }
   });
 
-  // The locate button (a MapLibre control under the zoom buttons).
+  // The locate button and explore/zoom-lock toggle (a MapLibre control row under the zoom buttons).
+  const locateRow = document.createElement("div");
+  locateRow.className = "maplibregl-ctrl locate-row";
+  const zoomLockCtl = document.createElement("div");
+  zoomLockCtl.className = "maplibregl-ctrl-group zoom-lock-ctl";
+  const zoomLockBtn = document.createElement("button");
+  zoomLockBtn.type = "button";
+  zoomLockBtn.className = "zoom-lock";
+  zoomLockBtn.onclick = () => app.toggleZoomLock();
+  zoomLockCtl.append(zoomLockBtn);
   const locateCtl = document.createElement("div");
-  locateCtl.className = "maplibregl-ctrl maplibregl-ctrl-group";
+  locateCtl.className = "maplibregl-ctrl-group";
   const locateBtn = document.createElement("button");
   locateBtn.type = "button";
   locateBtn.className = "locate";
   locateBtn.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="5.2"/><circle class="core" cx="10" cy="10" r="2"/><path d="M10 1.5v2.8M10 15.7v2.8M1.5 10h2.8M15.7 10h2.8"/></svg>';
   locateBtn.onclick = locateClick;
   locateCtl.append(locateBtn);
+  locateRow.append(zoomLockCtl, locateCtl);
+  const LOCK_SVG_CLOSED = '<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M6.8 9V6.5a3.2 3.2 0 0 1 6.4 0V9"/></svg>';
+  const LOCK_SVG_OPEN = '<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M6.8 9V6.5a3.2 3.2 0 0 1 6.2-1"/></svg>';
+  $effect(() => {
+    const locked = app.zoomLocked;
+    const label = locked ? "Ξεκλείδωμα ζουμ (αυτόματη εστίαση στην επιλογή)" : "Κλείδωμα ζουμ (να μην μετακινείται ο χάρτης στην επιλογή)";
+    zoomLockBtn.innerHTML = locked ? LOCK_SVG_CLOSED : LOCK_SVG_OPEN;
+    zoomLockBtn.title = label;
+    zoomLockBtn.setAttribute("aria-label", label);
+    zoomLockBtn.setAttribute("aria-pressed", String(locked));
+  });
   $effect(() => {
     const s = locState, f = follow;
     locateBtn.dataset.state = s === "on" && f ? "follow" : s;
@@ -1885,6 +1970,12 @@
   .map { position: absolute; inset: 0; }
   :global(.fix-pin), :global(.address-pin) { cursor: grab; touch-action: none; filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.4)); }
   :global(.stop-pin) { pointer-events: none; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35)); }
+  :global(.saved-place-marker) { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 2px solid var(--surface, #fff);
+    border-radius: 50%; background: var(--surface, #fff); color: var(--fg, #111); font: inherit; font-size: 21px; line-height: 1;
+    box-shadow: 0 2px 7px rgb(0 0 0 / 0.28); cursor: pointer; }
+  :global(.saved-place-marker:hover) { transform: scale(1.08); }
+  :global(.saved-place-marker:focus-visible) { outline: 2px solid var(--accent, #06c); outline-offset: 2px; }
+  @media (pointer: coarse) { :global(.saved-place-marker) { width: 44px; height: 44px; } }
   :global(.stop-pin.drop svg) { animation: pin-drop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both; transform-origin: 50% 100%; }
   @keyframes pin-drop { from { transform: translateY(-18px) scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { :global(.stop-pin.drop svg) { animation: none; } }

@@ -173,7 +173,7 @@
     {/if}
   </button>
 {:else if kind === "askHome"}
-  <button type="button" class="smart" data-kind="askHome" onclick={() => (app.finder = "places")}>
+  <button type="button" class="smart" data-kind="askHome" onclick={() => (app.finder = "saveHome")}>
     <span class="body">
       <span class="kick">ΓΥΡΝΑΣ ΣΠΙΤΙ</span>
       <span class="title">Πού είναι το σπίτι σου;</span>

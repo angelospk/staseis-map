@@ -66,7 +66,7 @@
     if (k === framed) return;
     framed = k;
     const pts = stitch(route.shape).map(([lat, lon]) => [lon, lat] as [number, number]);
-    untrack(() => app.fitPoints(pts));
+    untrack(() => { if (!app.zoomLocked) app.fitPoints(pts); });
   });
 
   let showTimes = $state(true);
@@ -106,7 +106,7 @@
         {#if sims.length}
           <ul class="runs" aria-label="Οχήματα κατά το ωράριο">
             {#each sims as v (v.id)}
-              <li><button type="button" onclick={() => app.flyTo([v.lon, v.lat])}>
+              <li><button type="button" onclick={() => { if (!app.zoomLocked) app.flyTo([v.lon, v.lat]); }}>
                 <span class="lab">≈</span>
                 <span class="next">Αναχώρησε {v.dep}{v.at ? ` από ${v.at}` : ""}</span>
                 <span aria-hidden="true" class="chev">›</span>

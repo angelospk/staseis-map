@@ -100,6 +100,12 @@ button, input { font: inherit; color: inherit; }
     box-shadow: 0 -2px 10px rgba(0, 0, 0, .18), inset 0 1px var(--border), inset 1px 0 var(--border), inset -1px 0 var(--border); }
   .maplibregl-ctrl-top-right .maplibregl-ctrl-group button.locate { border-radius: 22px 22px 0 0; color: var(--fg); }
   .maplibregl-ctrl-top-right .maplibregl-ctrl-group button.locate:hover { background: none; }
+  .maplibregl-ctrl-top-right .maplibregl-ctrl-group.zoom-lock-ctl { border-radius: 22px; background: var(--panel);
+    -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .18), inset 0 0 0 1px var(--border); }
+  .maplibregl-ctrl-top-right .maplibregl-ctrl-group button.zoom-lock { border-radius: 22px; color: var(--fg); }
+  .maplibregl-ctrl-top-right .maplibregl-ctrl-group button.zoom-lock[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent) !important; }
+  .maplibregl-ctrl-top-right .maplibregl-ctrl-group button.zoom-lock[aria-pressed="true"]:hover { background: var(--accent-soft); }
 }
 /* A phone: the map's credits above the bar at its foot (BottomBar), so they stay readable. */
 @media (max-width: 719px) { .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: calc(82px + env(safe-area-inset-bottom)); } }
@@ -147,6 +153,11 @@ button, input { font: inherit; color: inherit; }
 .maplibregl-ctrl-attrib-button { background-image: none; }
 .maplibregl-ctrl-attrib-button::before { content: "©"; display: block; color: #333; font: 700 15px/24px system-ui, sans-serif;
   text-align: center; }
+.maplibregl-ctrl.locate-row { display: flex; flex-direction: row; align-items: flex-start; gap: 6px; background: none; box-shadow: none; }
+.maplibregl-ctrl.locate-row > .maplibregl-ctrl-group { margin: 0; }
+.maplibregl-ctrl-group button.zoom-lock { display: grid; place-items: center; color: #333; }
+.maplibregl-ctrl-group button.zoom-lock[aria-pressed="true"] { background: #e7eefb; color: #1a56c4 !important; }
+.maplibregl-ctrl-group button.zoom-lock[aria-pressed="true"]:hover { background: #d6e4fa; }
 .maplibregl-ctrl-group button.locate { display: grid; place-items: center; color: #333; }
 .locate .core { fill: none; }
 .locate[data-state="searching"] { animation: locating 1s ease-in-out infinite alternate; }

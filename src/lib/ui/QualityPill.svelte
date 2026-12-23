@@ -40,12 +40,12 @@
 
 <div class="quality">
   <button type="button" class="q" aria-expanded={open} aria-controls="quality-more" onclick={() => (open = !open)}>
-    <span class="txt"><span class="k">{word} ·</span> <b>{q.parts[0]}<span class={LVT[q.level]}>{q.parts[1]}</span>{q.parts[2]}</b><span class="sr">, {LVW[q.level]}</span></span>
-    <span class="chev" class:up={open} aria-hidden="true">›</span>
+    Ποιότητα γραμμής <svg viewBox="0 0 12 8" width="9" height="6" aria-hidden="true" class={{ up: open }}><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
   </button>
 
   {#if open}
     <div id="quality-more" class="more" role="region" aria-label="Λεπτομέρειες ποιότητας" transition:slide={{ duration: reduce.current ? 0 : 200 }}>
+      <p class="summary"><span class="k">{word} ·</span> <b>{q.parts[0]}<span class={LVT[q.level]}>{q.parts[1]}</span>{q.parts[2]}</b><span class="sr">, {LVW[q.level]}</span></p>
       {#if q.kind === "otp"}
         {@const o = q.o}
         <p class="h">{word}, αναχώρηση από την αφετηρία ({o.measured} δρομολόγια)</p>
@@ -97,30 +97,30 @@
 </div>
 
 <style>
-  /* The level shows in the colour of the number only (app.css .lvt-*, 4.5:1); the other words stay --fg or --muted. */
-  .quality { margin: 0 0 8px; border-radius: 10px; background: var(--control); font-variant-numeric: tabular-nums; }
-  .q { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 8px 12px; border: 0; border-radius: 10px;
-    background: none; color: var(--fg); font: inherit; font-size: 13px; line-height: 1.35; text-align: left; cursor: pointer; }
-  .q:hover { box-shadow: inset 0 0 0 1px var(--border); }   /* not --control-hover: --muted on it is under 4.5:1 */
-  .q:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .txt { flex: 1; min-width: 0; }
+  /* Collapsed: a minimal disclosure matching button.times; display: contents keeps the button on the action row when .more expands below. */
+  .quality { display: contents; }
+  .q { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0; border: 0;
+    background: none; color: var(--accent); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .q:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .q svg { transition: transform .15s; }
+  .q svg.up { transform: rotate(180deg); }
+  .more { flex-basis: 100%; width: 100%; margin: 2px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--control); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .summary { margin: 0 0 8px; color: var(--fg); font-size: 13px; line-height: 1.35; }
   .k { color: var(--muted); }
-  .txt b { font-weight: 650; }
+  .summary b { font-weight: 650; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .chev { flex: none; color: var(--muted); font-size: 16px; transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
-  .chev.up { transform: rotate(90deg); }
-  .more { padding: 0 12px 10px; font-size: 12px; }
   .h { margin: 6px 0 4px; font-weight: 600; color: var(--muted); }
   .keys + .h { margin-top: 12px; }
   .stack { display: flex; gap: 2px; height: 14px; border-radius: 3px; overflow: hidden; }
   .keys { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 5px 0 0; color: var(--muted); }
   .keys span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 2px; background: var(--c); }
   svg { display: block; width: 100%; height: auto; margin-top: 4px; overflow: visible; }
+  .q svg { width: 9px; height: 6px; margin-top: 0; flex: none; }
   svg text { fill: var(--muted); font-size: 11px; }
   svg text.val { fill: var(--fg); }
   svg text.last { font-weight: 700; }
   .ref { stroke: var(--fg); stroke-dasharray: 3 3; opacity: .55; }
   .base { stroke: var(--border); }
   .note { margin: 8px 0 0; color: var(--muted); line-height: 1.4; }
-  @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .q svg { transition: none; } }
 </style>

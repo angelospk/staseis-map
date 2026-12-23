@@ -152,7 +152,7 @@
       app.push(busVehicleCard(nativeLine, native(v.id)));   // the map moves to the bus (MapView)
     } else {
       app.push({ kind: "vehicle", id: v.id, line: card!.id, title: `${label} → ${headsignName(v.headsign, detail?.stops)}` });
-      app.flyTo([v.position.lon, v.position.lat]);
+      if (!app.zoomLocked) app.flyTo([v.position.lon, v.position.lat]);
     }
   }
   // A bus line's map shows the chosen direction only (as a line opened from a stop does).
@@ -179,9 +179,6 @@
     {:else if !detail}
       <p class="muted">Φόρτωση…</p>
     {:else}
-      {#if quality && qShown}
-        {#key card.id}<QualityPill q={quality} word={qShown.word} date={qShown.date} line={qLine} dir={qDir} limits={qDay?.origin_otp} />{/key}
-      {/if}
       <div class="dirs" role="group" aria-label="Κατεύθυνση">
         {#each labels as l, d (d)}
           {#if l !== null}
@@ -224,9 +221,14 @@
       <!-- frequency summary slot (option B, frequent.html): phase 3/4 -->
 
       {#if isBus}
-        <button type="button" class="times" aria-expanded={showTimes} aria-controls="card-times" onclick={() => (showTimes = !showTimes)}>
-          Δρομολόγια σήμερα <svg viewBox="0 0 12 8" width="9" height="6" aria-hidden="true" class={{ up: showTimes }}><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
-        </button>
+        <div class="foot-actions">
+          <button type="button" class="times" aria-expanded={showTimes} aria-controls="card-times" onclick={() => (showTimes = !showTimes)}>
+            Δρομολόγια σήμερα <svg viewBox="0 0 12 8" width="9" height="6" aria-hidden="true" class={{ up: showTimes }}><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+          {#if quality && qShown}
+            {#key card.id}<QualityPill q={quality} word={qShown.word} date={qShown.date} line={qLine} dir={qDir} limits={qDay?.origin_otp} />{/key}
+          {/if}
+        </div>
         {#if showTimes}
           <div id="card-times"><Timetable line={nativeLine} headsign={dirHeadsign} now={app.serverMinute} /></div>
         {/if}
@@ -256,7 +258,8 @@
   .delay { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .lvq { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; }   /* colour: the level (app.css .lvt-*) */
   .chev { flex: none; color: var(--muted); }
-  .times { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 8px; padding: 0;
+  .foot-actions { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; margin-top: 8px; }
+  .times { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0;
     border: 0; background: none; color: var(--accent); font-size: 13px; cursor: pointer; }
   .times svg { transition: transform .15s; }
   .times svg.up { transform: rotate(180deg); }

@@ -174,7 +174,7 @@ export class AppState {
   // the page loaded right after a hand pick of the city (setCity with fly): no «Κοντά σου» on open
   cityPicked = false;
   // The search modal (B8): closed, or open on a kind filter.
-  finder = $state<"all" | "lines" | "stops" | "places" | null>(null);
+  finder = $state<"all" | "lines" | "stops" | "places" | "saveHome" | null>(null);
   // A trip start reminder (TripPlanner): armed at a unix second, announced once then cleared. Kept in localStorage.
   tripRemind = $state.raw<TripRemind | null>(null);
   tripReminded = $state.raw<{ key: string; text: string } | null>(null);
@@ -190,26 +190,33 @@ export class AppState {
   selectedPlace = $state.raw<Place | null>(null);
   // Map-pin confirmation for an unconfirmed number or ambiguous address (PlaceCard): the place and the chosen point [lat, lon].
   addressPin = $state.raw<{ place: Place; at: [number, number] } | null>(null);
+  // Set only by the direct «save home» search flow. The confirmed map point is saved after the user picks it.
+  saveHomeAfterPin = $state(false);
   startAddressPin(place: Place) {
     if (place.pts.length) this.addressPin = { place, at: place.pts[0] };
   }
   moveAddressPin(at: [number, number]) {
     if (this.addressPin) this.addressPin = { ...this.addressPin, at };
   }
-  cancelAddressPin() { this.addressPin = null; }
+  cancelAddressPin() { this.addressPin = null; this.saveHomeAfterPin = false; }
   confirmAddressPin() {
     const pin = this.addressPin;
     if (!pin) return;
     this.addressPin = null;
-    this.selectedPlace = confirmPlacePin(pin.place, pin.at);
+    const confirmed = confirmPlacePin(pin.place, pin.at);
+    this.selectedPlace = confirmed;
+    if (this.saveHomeAfterPin) {
+      this.savePlace(confirmed, "home", undefined, "🏠");
+      this.saveHomeAfterPin = false;
+    }
   }
   savedPlaces = $state.raw(loadSavedPlaces(stored(savedPlacesKey(this.cityId), [], Array.isArray)));
   // The evening card's leave reminder (evening.ts): one trip and its leave time, in this city's storage.
   eveningReminder = $state.raw<LeaveReminder | null>(loadLeaveReminder(stored(eveningReminderKey(this.cityId), null, () => true)));
   eveningReminderRev = 0;
   private eveningReminderTimer: ReturnType<typeof setTimeout> | undefined;
-  savePlace(place: Place, kind: PlaceKind) {
-    this.savedPlaces = savePlace(this.savedPlaces, place, kind);
+  savePlace(place: Place, kind: PlaceKind, name?: string, emoji?: string) {
+    this.savedPlaces = savePlace(this.savedPlaces, place, kind, name, emoji);
     store(savedPlacesKey(this.cityId), this.savedPlaces);
   }
   removePlace(place: Place) {
@@ -243,6 +250,10 @@ export class AppState {
   muniStop = $state.raw<[number, number] | null>(null);   // the open municipal stop, [lon, lat] (MuniStopCard)
   muniFocus = $state.raw<{ route: MunicipalRoute; vehicles: SimVehicle[] } | null>(null);
   muniReport = $state.raw<{ stop: string | null; items: { table: MuniTimetable; line: MuniLine; shown: string[] }[] } | null>(null);
+  // Session-local explore mode: when true, selecting a line or vehicle highlights it and opens its card
+  // without moving/zooming the camera. Explicit actions (locate, stop-fix, address confirmation, planner) still move it.
+  zoomLocked = $state(false);
+  toggleZoomLock() { this.zoomLocked = !this.zoomLocked; }
   // Map filters; the selected vehicle is always shown.
   only = $state.raw<Only>(stored("only", { fresh: false, onTime: false },
     v => !!v && isBool((v as Only).fresh) && isBool((v as Only).onTime)));
@@ -498,7 +509,7 @@ export class AppState {
     this.writeUrl();
     if (next.includes(id)) {
       this.startLine(id);
-      void fetchLineStatic(id).then(() => this.fit([id]), () => {});
+      void fetchLineStatic(id).then(() => { if (!this.zoomLocked) this.fit([id]); }, () => {});
     } else {
       if (this.selection?.line === id) this.selection = null;
       this.closeLine(id);
@@ -590,7 +601,7 @@ export class AppState {
         return;
       case "station":
         if (l.name) this.metroStation = l.name;
-        else { this.pendingStation = l.folded; this.findStation(); }
+        else { this.pendingStation = { folded: l.folded, mode: l.mode }; this.findStation(); }
         return;
       case "rail-station": {
         this.railStation = l.id;
@@ -604,17 +615,19 @@ export class AppState {
     }
   }
 
-  // A station from a link knows only its folded name: found once the metro data is in.
-  private pendingStation = $state<string | null>(null);
-  // Shared station links may carry the canonical hyphenated STASY id; resolve them through stationCard.
+  // A station from a link knows only its folded id (and mode): found once the metro data is in.
+  private pendingStation = $state<{ folded: string; mode?: "metro" | "tram" } | null>(null);
+  // Shared station links carry the canonical hyphenated STASY id and mode; resolve them through stationCard.
   private findStation() {
     const want = this.pendingStation;
     if (!want || !this.metro) return;
-    const s = this.metro.stations.find(s =>
-      fold(s.name).replace(/\s+/g, " ").trim() === want ||
-      stationCard(s.name, s.lines).id === "stasy:" + want + "-metro" ||
-      stationCard(s.name, s.lines).id === "stasy:" + want + "-tram",
-    );
+    const wantKey = fold(want.folded).split(/[\s/-]+/).filter(Boolean).join("-");
+    const wantId = want.mode ? `stasy:${wantKey}-${want.mode}` : null;
+    const s = this.metro.stations.find(st => {
+      const id = stationCard(st.name, st.lines).id;
+      if (wantId) return id === wantId;
+      return id === `stasy:${wantKey}-metro` || id === `stasy:${wantKey}-tram`;
+    });
     this.pendingStation = null;
     if (s) { this.metroStation = s.name; this.retitle(s.name); }
     else this.notFound("Ο σταθμός δεν βρέθηκε.");   // pending: its card is still the top one (show() clears it)
@@ -630,12 +643,12 @@ export class AppState {
     if (variant) {
       // From a vehicle's card too: the map steps back to the whole line, with its other vehicles.
       this.selection = { kind: "route", line, variant };
-      void fetchLineStatic(line).then(() => { if (this.isTop(c)) this.fit([line]); }, () => {});
+      void fetchLineStatic(line).then(() => { if (this.isTop(c) && !this.zoomLocked) this.fit([line]); }, () => {});
       return;
     }
     void fetchLineStatic(line).then(st => {
       const v = directionGroups(st)[dir ?? 0]?.variants[0] ?? Object.keys(st.variants)[0];
-      if (v && this.isTop(c)) { this.selection = { kind: "route", line, variant: v }; this.fit([line]); }
+      if (v && this.isTop(c)) { this.selection = { kind: "route", line, variant: v }; if (!this.zoomLocked) this.fit([line]); }
     }, (e: { status?: number }) => { if (e?.status === 404 && this.isTop(c)) this.notFound(`Άγνωστη γραμμή: ${line}.`); });
   }
 
@@ -716,6 +729,7 @@ export class AppState {
     this.favsOpen = false;
     this.nearOpen = false;
     this.addressPin = null;
+    this.saveHomeAfterPin = false;
     // Search suggestions add the category to the hint; retain the stored address itself.
     this.selectedPlace = this.savedPlaces.find(s => placeKey(s.place) === placeKey(p))?.place ?? p;
     void this.loadStops();
@@ -794,7 +808,7 @@ export class AppState {
     this.selected = [...kept, ...add];
     this.writeUrl();
     for (const id of add) this.startLine(id);
-    if (add.length) void Promise.allSettled(add.map(fetchLineStatic)).then(() => this.fit(add));
+    if (add.length) void Promise.allSettled(add.map(fetchLineStatic)).then(() => { if (!this.zoomLocked) this.fit(add); });
     if (known.length > want.length)
       this.say(`Έως ${MAX_LINES} γραμμές ταυτόχρονα: έδειξα ${want.length} από τις ${known.length} αγαπημένες.`);
   }
@@ -808,7 +822,7 @@ export class AppState {
       this.selected = [...this.selected, ...fit];
       this.writeUrl();
       for (const id of fit) this.startLine(id);
-      void Promise.allSettled(fit.map(fetchLineStatic)).then(() => this.fit(fit));
+      void Promise.allSettled(fit.map(fetchLineStatic)).then(() => { if (!this.zoomLocked) this.fit(fit); });
     }
     if (fit.length < add.length)
       this.say(`Έως ${MAX_LINES} γραμμές ταυτόχρονα: έδειξα ${fit.length} από τις ${add.length} αγαπημένες.`);

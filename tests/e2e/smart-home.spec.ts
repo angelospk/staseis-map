@@ -59,6 +59,10 @@ test("weekday morning at Home with Work shows «ΠΑΜΕ ΔΟΥΛΕΙΑ» with t
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ latitude: 37.9802, longitude: 23.7301 });   // ~25 m from Home
   net.answer(PLAN, plan(now));
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)s1(?:\?|$)/, {
+    stop: { id: "oasa:s1", name: "Ομόνοια", lat: 37.98, lon: 23.73, modes: ["bus"], lines: ["oasa:122"], source: "oasa" },
+    lines: [], arrivals: [],
+  });
   const asked: string[] = [];
   page.on("request", r => { if (PLAN.test(r.url())) asked.push(r.url()); });
   await page.goto("/athens/");
@@ -121,6 +125,10 @@ test("away from Home in the afternoon shows «ΓΥΡΝΑΣ ΣΠΙΤΙ» with the
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ latitude: 37.9902, longitude: 23.7301 });   // ~1.1 km from Home
   net.answer(PLAN, plan(now));
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)s1(?:\?|$)/, {
+    stop: { id: "oasa:s1", name: "Ομόνοια", lat: 37.98, lon: 23.73, modes: ["bus"], lines: ["oasa:122"], source: "oasa" },
+    lines: [], arrivals: [],
+  });
   await page.goto("/athens/");
 
   const card = page.getByRole("button", { name: /ΓΥΡΝΑΣ ΣΠΙΤΙ/ });
@@ -149,7 +157,8 @@ test("without Home and favourites the card asks where home is and opens the plac
   await card.click();
   const dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Μέρη", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog).toContainText("Πού είναι το σπίτι σου; Διάλεξε ένα αποτέλεσμα για να το αποθηκεύσω.");
+  await expect(dialog.getByRole("searchbox", { name: "Αναζήτηση σπιτιού" })).toBeVisible();
   expect(net.missing.filter(u => PLAN.test(u))).toEqual([]);
   expect(net.errors).toEqual([]);
 });

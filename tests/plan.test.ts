@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planChangeWait, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, rideKind, walkText,
+import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planChangeWait, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, plannerBoardInfo, justMissedWalkingWarning, rideKind, walkText,
   type Itinerary, type PlanResponse, type PlanSummary } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
@@ -247,6 +247,44 @@ describe("texts of a row", () => {
   });
   it("says when to leave, only within the hour", () => {
     expect([0, 4, 60, 61].map(leaveText)).toEqual(["φύγε τώρα", "φύγε σε 4′", "φύγε σε 60′", null]);
+  });
+});
+
+describe("planner departure clarity", () => {
+  it("marks a live bus from its boarding stop", () => {
+    const it = plan.itineraries[0];
+    const first = it.legs.find(l => l.kind === "ride");
+    expect(first?.kind).toBe("ride");
+    const info = plannerBoardInfo(it, plan, 1791185350, [{ line: first!.line!, at: 1791185415, source: "live" }]);
+    expect(info?.kind).toBe("live");
+    expect(info?.arrivalAt).toBe(1791185415);
+  });
+  it("distinguishes rail estimates and scheduled buses", () => {
+    expect(plannerBoardInfo(twoRides.itineraries[0], twoRides, 1791185350)?.kind).toBe("estimate");
+    expect(plannerBoardInfo(plan.itineraries[0], plan, 1791185350)?.kind).toBe("scheduled");
+  });
+  it("reports a bus that arrives just before the walk is complete", () => {
+    const it = plan.itineraries[0];
+    const first = it.legs.find(l => l.kind === "ride")!;
+    const info = plannerBoardInfo(it, plan, 1791185350, [{ line: first.line!, at: 1791185370, source: "live" }]);
+    expect(info?.warning).toBe("οριακά · δεν προλαβαίνεις");
+    expect(justMissedWalkingWarning(1000, 240, 1060)).toBe("σε 1′ · θέλει 4′ περπάτημα");
+    expect(justMissedWalkingWarning(1000, 240, 1250)).toBeNull();
+  });
+  it("shows the next catchable live run after a tight one", () => {
+    const it = plan.itineraries[0];
+    const first = it.legs.find(l => l.kind === "ride")!;
+    const info = plannerBoardInfo(it, plan, 1791185350, [
+      { line: first.line!, at: 1791185370, source: "live" },
+      { line: first.line!, at: 1791185420, source: "live" },
+    ]);
+    expect(info).toMatchObject({ kind: "live", arrivalAt: 1791185420, warning: "οριακά · δεν προλαβαίνεις" });
+  });
+  it("does not share a live run with a later itinerary", () => {
+    const first = plan.itineraries[0].legs.find(l => l.kind === "ride")!;
+    expect(plannerBoardInfo(plan.itineraries[1], plan, 1791185350, [{
+      line: first.line!, at: 1791185415, source: "live", run: first.run,
+    }])?.kind).toBe("scheduled");
   });
 });
 
