@@ -9,6 +9,11 @@ const TAG: Record<Service, string | null> = { live: null, partial: "λίγα liv
 // The city picker's small tag next to the name; none for live.
 export const serviceTag = (s: Service) => TAG[s];
 
+/** Short capability labels used in city pickers before a city switch. */
+export function cityCapabilities(city: { rail: boolean; service: Service }): string[] {
+  return [city.service === "timetable" ? "Μόνο Πρόγραμμα" : "Live GPS", ...(city.rail ? ["Μετρό"] : [])];
+}
+
 // The info line when the city is open; inName is «στη Δράμα».
 export function serviceNote(s: Service, inName: string): string | null {
   const at = inName.charAt(0).toUpperCase() + inName.slice(1);

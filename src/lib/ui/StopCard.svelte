@@ -269,10 +269,12 @@
             {@const t = g.times[0]}
             {@const note = arrivalNote(t, app.cityInfo.gtfsHost === "citybus.gr")}
             {@const d = destOf(g)}
+            {@const tier = fromCache || failed ? "estimate" : note.tone !== "muted" ? "live" : "scheduled"}
+            {@const estMin = tier === "estimate" && t.min != null && t.min >= 2 ? t.min : null}
             <li><button type="button" class="row" onclick={() => app.openLineAt(g.line, g.variant ? [g.variant] : variantsOf(g.line), t.vehicle)}>
               {@render chip(g.line)}
               <span class="mid"><span class="to" title={g.headsign}>→ {d.to}{#if d.back}{" "}<span class="back">(επιστροφή)</span>{/if}</span><small class={note.tone}>{note.text}</small></span>
-              <span class="when"><Eta text={big(t)} live={note.tone !== "muted"} xl />{#if g.times.length > 1}<small>μετά {g.times.slice(1).map(timeText).join(", ")}</small>{/if}</span>
+              <span class="when"><Eta text={big(t)} {tier} low={estMin != null ? Math.max(1, estMin - 1) : undefined} high={estMin != null ? estMin + 2 : undefined} xl />{#if g.times.length > 1}<small>μετά {g.times.slice(1).map(timeText).join(", ")}</small>{/if}</span>
             </button>{#if alertLines.some(l => l.line === g.line)}<button type="button" class="bell" class:on={alertFor?.line === g.line}
               title="Ειδοποίηση για το {g.line}" aria-label="Ειδοποίηση άφιξης για το {g.line} στη στάση {name}" onclick={() => bell(g)}><Bell /></button>{/if}</li>
           {/each}
@@ -330,7 +332,8 @@
         <p class="src" class:stale={failed} title="Ανανεώνεται μόνο του κάθε 20″, από το GPS των λεωφορείων">{#if failed}Η τελευταία ενημέρωση απέτυχε{#if updated}{` · ${hhmmss(updated)}`}{/if}{:else if updated}τελ. ενημέρωση: {hhmmss(updated)}{/if}</p>
       {/if}
     {:else if failed}
-      <p>{id ? "Δεν φόρτωσαν οι αφίξεις. Ξαναδοκιμάζω σε 20″." : "Οι αφίξεις δεν είναι διαθέσιμες. Ανανέωσε τη σελίδα."}</p>
+      <p>{id ? "Δεν φόρτωσαν οι αφίξεις. Ξαναδοκιμάζω σε 20″." : "Οι αφίξεις δεν είναι διαθέσιμες."}
+        <button type="button" class="link" onclick={() => location.reload()}>Ξαναδοκίμασε</button></p>
     {:else}
       <Loading label="Φόρτωση αφίξεων" />
     {/if}

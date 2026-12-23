@@ -35,13 +35,15 @@
   const ref = $derived(q.kind === "wait" ? q.h.mean_headway_s / 2 / 60 : 0.8);
   const max = $derived(q.kind === "otp" ? 1 : Math.max(ref, ...(bars ?? []).map(b => b?.value ?? 0)) * 1.15);
   const fmt = (v: number) => (q.kind === "wait" ? `${halfMin(v)}′` : `${Math.round(v * 100)}%`);
+  const inline = $derived(q.kind === "wait" ? `~${halfMin(q.h.wait_min)}′` : `${Math.round((q.o.share ?? 0) * 100)}%`);
   const y = (v: number) => H - (v / max) * H;
 </script>
 
 <div class="quality">
   <button type="button" class="q" aria-expanded={open} aria-controls="quality-more" onclick={() => (open = !open)}>
-    Ποιότητα γραμμής <svg viewBox="0 0 12 8" width="9" height="6" aria-hidden="true" class={{ up: open }}><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+    Ποιότητα γραμμής <b class="inline">{inline}</b> <svg viewBox="0 0 12 8" width="9" height="6" aria-hidden="true" class={{ up: open }}><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
   </button>
+  <button type="button" class="stats-link" onclick={() => dispatchEvent(new CustomEvent("openinfo", { detail: "stats" }))}>Στατιστικά</button>
 
   {#if open}
     <div id="quality-more" class="more" role="region" aria-label="Λεπτομέρειες ποιότητας" transition:slide={{ duration: reduce.current ? 0 : 200 }}>
@@ -104,6 +106,8 @@
   .q:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
   .q svg { transition: transform .15s; }
   .q svg.up { transform: rotate(180deg); }
+  .inline { font-variant-numeric: tabular-nums; }
+  .stats-link { margin-left: 8px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
   .more { flex-basis: 100%; width: 100%; margin: 2px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--control); font-size: 12px; font-variant-numeric: tabular-nums; }
   .summary { margin: 0 0 8px; color: var(--fg); font-size: 13px; line-height: 1.35; }
   .k { color: var(--muted); }

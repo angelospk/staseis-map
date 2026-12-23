@@ -238,7 +238,7 @@
               <button type="button" class="row" onclick={() => openRow(r)}>
                 <span class="pill" style:--c={bd.bg} style:--t={bd.fg}>{bd.label}</span>
                 <span class="dest"><b>→ {titleCase(toward(r.headsign))}</b><small class={n.tone}>{n.text}</small></span>
-                <span class="when"><Eta text={whenText(r.times[0].at, app.serverTick)} live={r.times[0].live} />{#if r.times[1]}<small>μετά {whenText(r.times[1].at, app.serverTick)}</small>{/if}</span>
+                <span class="when"><Eta text={whenText(r.times[0].at, app.serverTick)} tier={r.times[0].live ? "live" : "scheduled"} />{#if r.times[1]}<small>μετά {whenText(r.times[1].at, app.serverTick)}</small>{/if}</span>
               </button>
             {/each}
             {#if open && b?.quiet.length}

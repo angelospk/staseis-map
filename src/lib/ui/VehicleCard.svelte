@@ -171,10 +171,13 @@
     {#snippet header()}
       {@render label(line, app.lineColor(line).bg, app.lineColor(line).fg, () => app.push(bus?.v.variant ? routeCard(line, bus.v.variant) : { kind: "line", id: card.line, title: line }, { frame: false }))}
       <h2 class="wrap">{busDest ? `→ ${busDest}` : tc(app.lineInfo.get(line)?.name ?? "")}</h2>
-      {#if bus}<span class="fresh" class:warn={busAge > 90}>{ageLabel(busAge)}</span>{/if}
+      {#if bus && busAge > 90}<span class="fresh warn">{ageLabel(busAge)}</span>{/if}
     {/snippet}
     {#if bus}
-      <p class="meta">{busMeta}{#if !citybus}<span class="no">{` · #${bus.v.id}`}</span>{/if}</p>
+      <p class="meta">{busMeta}</p>
+      <details class="vehicle-details"><summary>Λεπτομέρειες οχήματος</summary>
+        <p class="meta">{#if !citybus}<span class="no">#{bus.v.id}</span> · {/if}{ageLabel(busAge)} · θέση GPS</p>
+      </details>
       {#if ahead.length}
         <div class="stops">
         <div class="bar">

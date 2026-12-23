@@ -17,6 +17,7 @@
   import { towardsOfId } from "../towards";
   import Toward from "./Toward.svelte";
   import { chipOf, findLines, findMuniLines, findMuniStops, findStops, lineStopPoints, pushRecent, stepActiveIndex, toggleChip, type Chip, type MuniStopHit, type Recent, type StopEntry } from "../finder";
+  import { cityCapabilities } from "../service";
   import type { MuniCard } from "../muniLine";
   import type { V2Line } from "../v2";
   import type { AppState } from "../state.svelte";
@@ -50,7 +51,7 @@
   // A searched city name suggests switching city (other cities only); the search comes back in the new city.
   const cityHits = $derived(!saveHomeMode && query.trim() ? findCities(query).filter(id => id !== app.cityId) : []);
   const foundLines = $derived(saveHomeMode || kind === "stops" || kind === "places" ? [] : findLines(lines, query, chips));
-  const foundStops = $derived(saveHomeMode || kind === "lines" || kind === "places" ? [] : findStops(stops, query, chips));
+  const foundStops = $derived(saveHomeMode || kind === "lines" || kind === "places" ? [] : findStops(stops, query, chips, app.myPos ? { position: app.myPos } : {}));
   // «Δημοτικά», while the layer is on: municipal lines (also by municipality, «Χολαργός») and named stops. Buses.
   const muniOn = $derived(app.municipalOn && !!app.municipal && (!chips.length || chips.includes("bus")));
   const foundMuniLines = $derived(saveHomeMode || !muniOn || kind === "stops" || kind === "places" ? [] : findMuniLines(app.muniCards, query));
@@ -59,7 +60,7 @@
   // Places: no mode, so a mode chip hides them. Near the user when the map knows where they are.
   let geo = $state.raw<PlaceAnswer>({ q: "", places: [], busy: false });
   const places = placeSearch((q, signal) => geocode(q, signal, app.myPos ?? undefined), a => (geo = a));
-  const wantPlaces = $derived(isOpen && (kind === "all" || kind === "places" || saveHomeMode) && !chips.length);
+  const wantPlaces = $derived(isOpen && (kind === "all" || kind === "places" || saveHomeMode));
   $effect(() => { if (wantPlaces) places.set(query); else places.stop(); });
   $effect(() => () => places.stop());
   const saved = $derived(geo.q === query.trim() && geo.places[0]?.address ? []
@@ -395,7 +396,7 @@
             {#each cityHits.slice(0, 3) as id (id)}
               <button type="button" class="cityhit" onclick={() => changeCity(id)} aria-label="Αλλαγή πόλης: {CITIES[id].name}">
                 <span class="cityico"><Icon name="pin" size={22} /></span>
-                <span class="citytxt"><small>Πόλη · πάτα για αλλαγή πόλης</small><b>{CITIES[id].name}</b></span>
+                <span class="citytxt"><small>Πόλη · πάτα για αλλαγή πόλης</small><b>{CITIES[id].name}</b><span class="caps">{cityCapabilities(CITIES[id]).join(" · ")}</span></span>
                 <span class="chev" aria-hidden="true">›</span>
               </button>
             {/each}
@@ -514,6 +515,7 @@
   .citytxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .citytxt small { color: var(--accent); font-size: 12px; font-weight: 600; }
   .citytxt b { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
+  .caps { color: var(--muted); font-size: 11px; }
   .cityhit .chev { color: var(--accent); font-size: 24px; line-height: 1; }
   .chip { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px; border: 1px solid var(--border);
     border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }

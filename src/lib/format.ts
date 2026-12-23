@@ -19,6 +19,11 @@ export function fmtDelay(s: number): string {
 
 export const delayText = (s: number | null) => (s == null ? "χωρίς δρομολόγιο" : fmtDelay(s));
 
+/** Shared arrival delay policy. The thresholds are in seconds. */
+export type ArrivalDelayTone = "early" | "on-time" | "late";
+export const arrivalDelayTone = (s: number | null | undefined): ArrivalDelayTone =>
+  s == null ? "on-time" : s >= 120 ? "late" : s <= -60 ? "early" : "on-time";
+
 // Age of a vehicle position on its marker: "24″", then "2′".
 export const STALE_POS_S = 90;
 export const isStalePos = (sec: number) => sec > STALE_POS_S;
