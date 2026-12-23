@@ -120,14 +120,15 @@
   });
   const rowsOf = (s: FavStop): StopRow[] => rowsByStop[s.id] ?? [];
   const timetableOnly = $derived(app.cityInfo.service === "timetable");
-  // Whether the board's next arrival is fresh live: the earliest row's source and fix age (the app's hasFreshLive).
+  // Whether the board's next shown arrival is fresh live: the exact departure stopRows() displays (not a
+  // hidden schedule or expired row), with its fix age (the app's hasFreshLive).
   function nextFresh(b: Board | undefined, nowS: number): boolean {
     if (!b) return false;
     if (b.bus) {
-      const a = [...b.bus.arrivals].sort((x, y) => x.at - y.at)[0];
-      return !!a && a.source !== "schedule" && routineFreshLive(a.position_at, nowS, timetableOnly);
+      const a = b.bus.arrivals.filter(x => x.source !== "schedule" && x.at >= nowS - 60).sort((x, y) => x.at - y.at)[0];
+      return !!a && routineFreshLive(a.position_at, nowS, timetableOnly);
     }
-    const a = [...b.arrivals].sort((x, y) => x.at - y.at)[0];
+    const a = b.arrivals.filter(x => x.at >= nowS - 60).sort((x, y) => x.at - y.at)[0];
     // V2 arrivals carry no GPS fix timestamp: without a real age the badge stays conservative (Πρόγραμμα).
     return !!a && a.source === "live" && routineFreshLive(null, nowS, timetableOnly);
   }
@@ -141,7 +142,7 @@
     const hasFreshLive = !!first && nextFresh(favStop ? boards[favStop.id] : undefined, app.serverTick / 1000);
     return {
       place, title: place === "home" ? "Σπίτι" : "Δουλειά", saved, favStop, first,
-      subtitle: routineSubtitle({ stopName: favStop?.name, line: first?.line, headsign: first?.headsign, savedPlace: saved }),
+      subtitle: routineSubtitle({ stopName: favStop?.name, line: first ? badge(first.line).label : undefined, headsign: first?.headsign, savedPlace: saved }),
       live: routineLive(favStop, hasFreshLive, timetableOnly),
       set: !!favStop || !!saved,
     };

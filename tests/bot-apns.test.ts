@@ -1047,6 +1047,55 @@ describe("Bot APNs alerts: the app's rule", () => {
     expect(t.alerts()).toHaveLength(2);
   });
 
+  it("leave with a Live Activity keeps the alert and card while the locked bus is still seen coming", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns({ la: LA }), rule: { mode: "minutes", n: 10, kind: "leave" } });
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000, { delay_s: 0 })];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);
+    expect(t.cards()).toHaveLength(1);
+    for (let k = 0; k < 7; k++) {
+      t.live.vehicles = [bus("s3", 2.5, t.now() + 35_000, { delay_s: 0 })];
+      await t.poll();
+    }
+    expect(t.saved()?.alerts).toHaveLength(1);
+    expect(t.cards().some(p => (p.payload as Aps).aps.event === "end")).toBe(false);
+  });
+
+  it("leave with lateMin warns once before leave now, then locks and stops warning", async () => {
+    const t = setup();
+    await t.post({ p: payload, apns: apns(), rule: { mode: "minutes", n: 10, kind: "leave", lateMin: 3 } });
+    t.live.vehicles = [bus("s1", 0.5, T0 + 35_000)];   // ~19 min away, 3 min late
+    await t.poll();
+    expect(t.alerts().map(msg)).toEqual([{ title: "622 αργεί 3′", body: "Για τη στάση ΣΤΑΣΗ 4: φτάνει σε ~19′ (4 στάσεις)." }]);
+    expect(t.saved()?.alerts[0].leaveSent).toBeUndefined();
+    // The warning is once per bus, not once per poll.
+    t.live.vehicles = [bus("s1", 0.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(1);
+    // Within the leave window the bus fires leave now and locks; no repeated late warning, and none after.
+    t.live.vehicles = [bus("s3", 2.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.alerts().map(msg).at(-1)).toEqual({ title: "Φύγε τώρα για το 622", body: "Για να είσαι στη στάση ΣΤΑΣΗ 4 πριν έρθει (σε ~8′)." });
+    expect(t.saved()?.alerts[0].leaveSent).toMatchObject({ vehicleId: "v1" });
+    t.live.vehicles = [v2("s2", 1.5, t.now() + 35_000, { delay_s: 600 })];
+    await t.poll();
+    expect(t.alerts()).toHaveLength(2);
+  });
+
+  it("leave on web push with lateMin sends the app's delay wording before leave now", async () => {
+    const t = setup();
+    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } };
+    const rule = { mode: "minutes", n: 10, kind: "leave", marginMin: 3, fallbackWalkMin: 6, dynamicWalk: true, lateMin: 3 };
+    expect((await t.post({ p: payload, sub, rule })).status).toBe(201);
+    t.live.vehicles = [bus("s1", 0.5, T0 + 35_000)];
+    await t.poll();
+    expect(t.pushed.map(p => [p.data.title, p.data.body])).toEqual([["622 αργεί 3′", "Για τη στάση ΣΤΑΣΗ 4: φτάνει σε ~19′ (4 στάσεις)."]]);
+    t.live.vehicles = [bus("s3", 2.5, t.now() + 35_000)];
+    await t.poll();
+    expect(t.pushed.map(p => p.data.title)).toEqual(["622 αργεί 3′", "Φύγε τώρα για το 622"]);
+  });
+
   it("leave: says leave now, in Greek and in English", async () => {
     for (const [lang, want] of [
       ["el", { title: "Φύγε τώρα για το 622", body: "Για να είσαι στη στάση ΣΤΑΣΗ 4 πριν έρθει (σε ~8′)." }],

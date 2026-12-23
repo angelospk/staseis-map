@@ -93,6 +93,18 @@ test("leave alert takes the walk from the location, shows countdown and margin, 
   await sheet.getByRole("button", { name: "Ένα λεπτό λιγότερο" }).click();
   await expect(sheet.locator(".countdown")).toHaveText("Φύγε σε 3′");
 
+  // The countdown ticks with the server clock, then follows a refreshed prediction while the sheet stays open.
+  await page.clock.fastForward(60_000);
+  await expect(sheet.locator(".countdown")).toHaveText("Φύγε σε 2′");
+  net.answer(/\/v1\/stops\/10179(?:\?|$)/, {
+    stop: { id: "10179", name: "ΙΠΠΟΚΡΑΤΟΥΣ", lat: STOP[0], lon: STOP[1], code: "10179" },
+    lines: ["040"],
+    arrivals: [{ line: "040", headsign: "ΠΕΙΡΑΙΑΣ", variant: "a", vehicle: "42", at: now + 900, eta_s: 900, delay_s: 0, position_at: now }],
+    updated_at: now,
+  });
+  await page.clock.fastForward(20_000);
+  await expect(sheet.locator(".countdown")).toHaveText("Φύγε σε 7′");
+
   const tg = sheet.getByRole("link", { name: "ή στο Telegram" });
   await expect(tg).toHaveAttribute("href", /^https:\/\/t\.me\/oasa_bus_bot\?start=5/);
 

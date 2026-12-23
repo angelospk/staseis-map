@@ -288,11 +288,11 @@ export function timetableLeaveEta(
 }
 
 // The live leave estimate of an alert (the app's evaluateDynamicLeave on the nearest bus of its lines),
-// with today's timetable as fallback, for the alert's wording: «Φύγε σε 3–6′» or «Φύγε τώρα».
+// with today's timetable as fallback, for the alert's wording: «Φύγε σε 3–6′» or «Φύγε τώρα». The walk is
+// the alert's chosen/saved walk, as the page and bot watchers use for their n = walk + margin.
 export function leaveEstimateForAlert(
   spec: AlertSpec, live: Record<string, LineLive>, statics: Record<string, LineStatic>,
-  nowS: number, me?: [number, number] | null, useSpeed = false,
-  schedules?: Record<string, Schedule | null>,
+  nowS: number, schedules?: Record<string, Schedule | null>,
 ): DynamicLeaveEstimate | null {
   if (spec.kind !== "leave") return null;
   let best: { etaS: number; positionAt: number; delayS: number | null } | null = null;
@@ -306,7 +306,7 @@ export function leaveEstimateForAlert(
       if (!at || !variant || !stops) continue;
       if (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name) continue;
       if (pastStop(st, stops, at.i, v)) continue;
-      const up = upcomingStops(variant, st.stops, v, useSpeed).find(x => x.i === at.i);
+      const up = upcomingStops(variant, st.stops, v).find(x => x.i === at.i);
       if (!up) continue;
       const etaS = Math.max(0, up.at - nowS);
       if (!best || etaS < best.etaS) best = { etaS, positionAt: v.position_at, delayS: v.delay_s };
@@ -315,8 +315,8 @@ export function leaveEstimateForAlert(
   const timetableEtaS = best ? null : timetableLeaveEta(spec, statics, schedules, nowS);
   if (!best && timetableEtaS == null) return null;
   return evaluateDynamicLeave({
-    rule: { n: spec.n, marginMin: spec.marginMin ?? 3, fallbackWalkMin: spec.walkMin ?? null, dynamicWalk: true },
-    nowS, me: me ?? null, stopPt: spec.at ?? null,
+    rule: { n: spec.n, marginMin: spec.marginMin ?? 3, fallbackWalkMin: spec.walkMin ?? null, dynamicWalk: false },
+    nowS,
     vehicleEtaS: best?.etaS ?? null, vehiclePositionAt: best?.positionAt ?? null,
     timetableEtaS, observedDelayS: best?.delayS ?? null,
   });

@@ -325,7 +325,7 @@ export class AppState {
   alertLeave = $derived.by(() => {
     const a = this.alert;
     return a?.kind === "leave"
-      ? leaveEstimateForAlert(a, this.live, this.statics, this.serverTick / 1000, this.myPos, false, this.alertSchedules)
+      ? leaveEstimateForAlert(a, this.live, this.statics, this.serverTick / 1000, this.alertSchedules)
       : null;
   });
   hits = $state.raw<ShownHit[]>([]);

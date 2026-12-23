@@ -7,7 +7,7 @@
   import type { Snippet } from "svelte";
   import { fetchLines } from "../api";
   import { distM, type Pt } from "../geo";
-  import { leaveInMinutes, walkMinutes } from "../leave";
+  import { walkMinutes } from "../leave";
   import { titleCase } from "../nearby";
   import { MAX_LINES } from "../selection";
   import { canPush, startPush, stopPush, type PushRule } from "../push";
@@ -22,11 +22,11 @@
   // minutes there before the bus), which lines, then "Ειδοποίησέ με" (web push when the browser has it,
   // else in the page) or "Στο Telegram"; a weekly repeat goes to web push or Telegram. lines: the lines that
   // can be watched, each with its variants and the boarding stop in each (indexes of public/trips.json);
-  // ticked: the lines ticked at first (all when not given). label: the boarding stop's name. etaS: the bus
-  // it was opened from, in seconds (for the leave countdown now). extra: fields the caller adds on top.
-  let { app, lines, label, ticked, etaS, extra, onstarted }: {
+  // ticked: the lines ticked at first (all when not given). label: the boarding stop's name. etaAt: the bus it
+  // was opened from, as a Unix time in seconds (for the leave countdown now). extra: fields the caller adds on top.
+  let { app, lines, label, ticked, etaAt, extra, onstarted }: {
     app: AppState; lines: { line: string; variants: BoardAt[] }[]; label: string; ticked?: string[];
-    etaS?: number | null; extra?: Snippet; onstarted?: () => void;
+    etaAt?: number | null; extra?: Snippet; onstarted?: () => void;
   } = $props();
 
   const ALERT_S = 2 * 3600;
@@ -114,17 +114,19 @@
     return names.size === 1 ? [...names][0] : null;
   });
   const stopsText = (k: number) => (k === 1 ? "1 στάση πριν" : `${k} στάσεις πριν`);
-  const inMin = $derived(walk != null && etaS != null ? leaveInMinutes(etaS, walk, margin) : null);
+  // The countdown ticks with the server clock; whole minutes, rounded as the stop row shows them.
+  const leftS = $derived(etaAt != null ? etaAt - app.serverNow / 1000 : null);
+  const inMin = $derived(walk != null && leftS != null ? Math.round(leftS / 60) - walk - margin : null);
   const clockIn = (mins: number) => {
     const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-      .formatToParts(new Date(Date.now() + mins * 60_000)).map(x => [x.type, x.value]));
+      .formatToParts(new Date(app.serverNow + mins * 60_000)).map(x => [x.type, x.value]));
     return `${p.hour}:${p.minute}`;
   };
 
   // Athens time, as the bot reads it.
   const nextFive = () => {
     const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-      .formatToParts(Date.now() + 5 * 60_000).map(x => [x.type, x.value]));
+      .formatToParts(app.serverNow + 5 * 60_000).map(x => [x.type, x.value]));
     return `${p.hour}:${String(Math.floor(+p.minute / 5) * 5).padStart(2, "0")}`;
   };
   let repDays = $state(0);

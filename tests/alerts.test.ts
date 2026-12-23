@@ -333,30 +333,38 @@ describe("leaveEstimateForAlert", () => {
 
   it("uses a stale GPS fix of up to 300 s for a widened range", () => {
     const v = { ...veh({ id: "v1", variant: "A", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1] }), position_at: T - 200 };
-    const est = leaveEstimateForAlert(spec, liveAt([v], T), { "040": st }, T, null, false, { "040": sched });
+    const est = leaveEstimateForAlert(spec, liveAt([v], T), { "040": st }, T, { "040": sched });
     expect(est).not.toBeNull();
     expect(est!.confidence).toBe("estimated");
     expect(est!.highS - est!.lowS).toBeGreaterThan(120);
   });
 
   it("falls back to today's timetable when no live vehicle is usable", () => {
-    const est = leaveEstimateForAlert({ ...spec, at: [at(4)[0], at(4)[1]] }, {}, { "040": st }, T, null, false, { "040": sched });
+    const est = leaveEstimateForAlert({ ...spec, at: [at(4)[0], at(4)[1]] }, {}, { "040": st }, T, { "040": sched });
     expect(est).not.toBeNull();
     expect(est!.confidence).toBe("scheduled");
     expect(est!.midS).toBeGreaterThan(0);
     expect(est!.highS - est!.lowS).toBe(240);
     // The next run may be over an hour away: no 3600 s horizon cutoff.
     const late: Schedule = { ...sched, directions: [{ ...sched.directions[0], departures: [{ t: "12:30", trip: "" }] }] };
-    const far = leaveEstimateForAlert({ ...spec, at: [at(4)[0], at(4)[1]] }, {}, { "040": st }, T, null, false, { "040": late });
+    const far = leaveEstimateForAlert({ ...spec, at: [at(4)[0], at(4)[1]] }, {}, { "040": st }, T, { "040": late });
     expect(far?.confidence).toBe("scheduled");
     expect(far!.midS).toBeGreaterThan(3600);
-    expect(leaveEstimateForAlert(spec, {}, { "040": st }, T, null, false, {})).toBeNull();
+    expect(leaveEstimateForAlert(spec, {}, { "040": st }, T, {})).toBeNull();
+  });
+
+  it("uses the alert's saved walk and margin, as its watchers do", () => {
+    const saved = { ...spec, n: 15, walkMin: 10, marginMin: 3 };
+    const v = veh({ id: "v1", variant: "A", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1] });
+    const est = leaveEstimateForAlert(saved, liveAt([v], T), { "040": st }, T, { "040": sched });
+    expect(est?.walkMin).toBe(10);
+    expect(est?.marginMin).toBe(3);
   });
 
   it("reads 24:xx departures on the schedule's service day past midnight", () => {
     const late: Schedule = { ...sched, directions: [{ ...sched.directions[0], departures: [{ t: "24:10", trip: "" }] }] };
     const midnight = Date.UTC(2026, 9, 8, 21, 5, 0) / 1000;   // Fri 2026-10-09 00:05 Athens (UTC+3)
-    const est = leaveEstimateForAlert({ ...spec, at: [at(4)[0], at(4)[1]] }, {}, { "040": st }, midnight, null, false, { "040": late });
+    const est = leaveEstimateForAlert({ ...spec, at: [at(4)[0], at(4)[1]] }, {}, { "040": st }, midnight, { "040": late });
     expect(est?.confidence).toBe("scheduled");
     expect(est!.midS).toBeGreaterThan(0);
     expect(est!.midS).toBeLessThan(3600);

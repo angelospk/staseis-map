@@ -51,7 +51,8 @@ test("Ρουτίνες stands first with Home and Work rows, next departure, Liv
   await expect(work).toBeVisible();
   await expect(home.locator(".rtitle")).toHaveText("Σπίτι");
   await expect(work.locator(".rtitle")).toHaveText("Δουλειά");
-  await expect(home.locator(".rsub")).toContainText("040 → ");
+  await expect(home.locator(".rsub")).toHaveText(/^040 → /);
+  await expect(home.locator(".rsub")).not.toContainText("oasa:");
   await expect(home.locator(".rsub")).toContainText(/Ομόνοια|ΟΜΟΝΟΙΑ/);
   await expect(home.locator(".etachip")).toHaveText(/\d+′|τώρα/);
   await expect(home.locator(".conf")).toHaveText("Live");
@@ -76,7 +77,7 @@ test("Ρουτίνες stands first with Home and Work rows, next departure, Liv
   expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
 });
 
-test("an earliest timetable row keeps the routine on Πρόγραμμα even with a later fresh live bus", async ({ page, net }) => {
+test("the departure shown decides the routine's Live badge, not a hidden timetable or expired row", async ({ page, net }) => {
   await net.replay("athens-line");
   const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
   await page.route("**/trips.json", r => r.fulfill({ json: { v: "2026-11-18",
@@ -92,6 +93,8 @@ test("an earliest timetable row keeps the routine on Πρόγραμμα even wit
   net.answer(/\/v1\/stops\/9001(?:\?|$)/, {
     stop: { id: "9001", name: "ΟΜΟΝΟΙΑ", lat: 37.981, lon: 23.73 }, lines: ["040"],
     arrivals: [
+      // Expired with a stale fix and hidden from the rows, as is the timetable run: the shown bus is the live one.
+      { line: "040", headsign: "ΠΕΙΡΑΙΑΣ", variant: "a", vehicle: "41", at: now - 120, eta_s: -120, delay_s: 0, position_at: now - 200, source: "live" },
       { line: "040", headsign: "ΠΕΙΡΑΙΑΣ", variant: "a", vehicle: "42", at: now + 120, eta_s: 120, delay_s: 0, position_at: now, source: "schedule" },
       { line: "040", headsign: "ΠΕΙΡΑΙΑΣ", variant: "a", vehicle: "43", at: now + 420, eta_s: 420, delay_s: 0, position_at: now, source: "live" },
     ],
@@ -101,7 +104,40 @@ test("an earliest timetable row keeps the routine on Πρόγραμμα even wit
 
   const sheet = await openFavourites(page);
   const home = sheet.locator('button.routine[data-place="home"]');
-  await expect(home.locator(".rsub")).toContainText("040 → ");
+  await expect(home.locator(".rsub")).toHaveText(/^040 → /);
+  await expect(home.locator(".rsub")).not.toContainText("oasa:");
+  await expect(home.locator(".etachip")).toHaveText(/\d+′|τώρα/);
+  await expect(home.locator(".conf")).toHaveText("Live");
+  expect(net.missing.filter(u => !/fonts|vehicles\/tiles/.test(u))).toEqual([]);
+  expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
+});
+
+test("a rail stop shows its displayed timetable departure as Πρόγραμμα and its line label", async ({ page, net }) => {
+  await net.replay("athens-line");
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  await page.addInitScript(() => {
+    localStorage.setItem("places.v1.athens", JSON.stringify([
+      { kind: "home", place: { label: "Σύνταγμα", pts: [[37.991, 23.74]], lines: [] } },
+    ]));
+    localStorage.setItem("fav.v2", JSON.stringify({
+      stops: [{ id: "stasy:συνταγμα-metro", name: "ΣΥΝΤΑΓΜΑ", lat: 37.991, lon: 23.74 }], lines: [],
+    }));
+  });
+  const stop = { id: "stasy:συνταγμα-metro", name: "ΣΥΝΤΑΓΜΑ", name_en: "SYNTAGMA", lat: 37.991, lon: 23.74, modes: ["metro"], lines: [], source: "stasy" };
+  const line = { id: "stasy:M2", mode: "metro", label: "M2", name: "M2", name_en: "M2", color: "#1122AA", text_color: "#ffffff", source: "stasy" };
+  const arrival = (source: "timetable" | "live", inS: number) => ({
+    line: "stasy:M2", stop: stop.id, headsign: "ΠΡΟΣ ΑΝΘΟΥΠΟΛΗ", at: now + inS, scheduled_at: now + inS, delay_s: null,
+    source, run: source === "live" ? "r1" : null, vehicle: source === "live" ? "v1" : null, vehicle_label: null, platform: null, status: "",
+  });
+  net.answer(/\/v2\/stops\/stasy%3A[^/]*(?:\?|$)/i, {
+    stop, lines: [line], arrivals: [arrival("timetable", 120), arrival("live", 600)], updated_at: now,
+  });
+  await page.goto("/athens/");
+
+  const sheet = await openFavourites(page);
+  const home = sheet.locator('button.routine[data-place="home"]');
+  await expect(home.locator(".rsub")).toHaveText(/^M2 → /);
+  await expect(home.locator(".rsub")).not.toContainText("stasy:");
   await expect(home.locator(".conf")).toHaveText("Πρόγραμμα");
   expect(net.missing.filter(u => !/fonts|vehicles\/tiles/.test(u))).toEqual([]);
   expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);

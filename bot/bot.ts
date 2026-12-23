@@ -992,7 +992,7 @@ export class Bot {
         if (r.passed) { done.push({ a, passed: true }); continue; }
         for (const h of r.hits) {
           const stop = stat.stops[h.stop], name = stop?.name.trim() ?? a.label;
-          const w = alertHitWording(h, name);
+          const w = h.late ? ruleHitAlert(h, "leave", name, "el") : alertHitWording(h, name);
           out.push({ a, h, name, text: `🚌 ${hitText(h, name)}`, title: w.title, body: w.body, url: stop ? walkUrl([stop.lat, stop.lon]) : undefined });
         }
         if (a.apns?.la && a.leaveSent) cards.push(a);
@@ -1078,7 +1078,12 @@ export class Bot {
         } else {
           if (pastStop(stat, variant.stops, at.i, v!)) { delete a.leaveSent; return { hits: [], passed: true, changed: true }; }
           if (at.name != null && stat.stops[variant.stops[at.i]]?.name.trim() !== at.name) return none;
-          if (s.seenAt !== Math.floor(nowS)) { s.seenAt = Math.floor(nowS); changed = true; }
+          const seenSec = Math.floor(nowS);
+          if (s.seenAt !== seenSec) { s.seenAt = seenSec; changed = true; }
+          // The Live Activity's tracked bus is the same bus: keep its lost timer fresh too, or tick() ends it.
+          if (a.hit && a.hit.line === line && a.hit.seenAt !== Math.max(a.hit.seenAt, seenSec)) {
+            a.hit.seenAt = Math.max(a.hit.seenAt, seenSec); changed = true;
+          }
           const got = etaAt(v!, at, variant);
           if (!got) return { hits: [], passed: false, changed };
           const slip = leaveDelaySlipS({ initialEtaS: s.etaS, initialAtS: s.atS, currentEtaS: got.eta_s, nowS, alreadyNotified: s.delayedNotified });
@@ -1096,6 +1101,8 @@ export class Bot {
     const fired = new Map(a.watch.until === a.spec.until ? a.watch.fired : []);
     for (const [k, t] of fired) if (nowS - t > RULE_KEEP_S) fired.delete(k);
     const ready: { key: string; variant: string; hit: RuleHit }[] = [];
+    const late: RuleHit[] = [];
+    let lateChanged = false;
     for (const v of live.vehicles) {
       if (!(nowS - v.position_at <= MAX_FIX_AGE_S) || !v.variant) continue;
       const at = l.variants.find(x => x.id === v.variant), variant = at && stat.variants[at.id];
@@ -1103,15 +1110,24 @@ export class Bot {
       if (at.name != null && stat.stops[variant.stops[at.i]]?.name.trim() !== at.name) continue;
       if (pastStop(stat, variant.stops, at.i, v)) continue;
       const got = etaAt(v, at, variant);
-      if (!got || got.eta_s > n * 60) continue;
+      if (!got) continue;
       const key = alertKey(line, v, at.i), olds = legacyAlertKeys(line, v, at.i);
+      // The rule's separate delay warning (RuleWatcher.check in the app): before the lock only, once per bus.
+      const lateKey = `late|${key}`;
+      const lateMin = a.rule?.lateMin;
+      if (lateMin != null && got.eta_s <= 3600 && (v.delay_s ?? 0) >= lateMin * 60 && !fired.has(lateKey)) {
+        fired.set(lateKey, nowS);
+        late.push({ line, vehicle: v.id, left: got.left, stop: got.stop, delay_s: v.delay_s, eta_s: got.eta_s, late: true });
+        lateChanged = true;
+      }
+      if (got.eta_s > n * 60) continue;
       if (fired.has(key) || olds.some(k => fired.has(k))) continue;
       ready.push({ key, variant: v.variant, hit: { line, vehicle: v.id, left: got.left, stop: got.stop, delay_s: v.delay_s, eta_s: got.eta_s, leaveNow: true } });
     }
     const watchChanged = a.watch.until !== a.spec.until;
     if (!ready.length) {
-      if (watchChanged || changed) a.watch = { until: a.spec.until, fired: [...fired] };
-      return { hits: [], passed: false, changed: changed || watchChanged };
+      if (watchChanged || changed || lateChanged) a.watch = { until: a.spec.until, fired: [...fired] };
+      return { hits: late, passed: false, changed: changed || watchChanged || lateChanged };
     }
     const firstOnly = (!!a.push || !!a.apns) && !a.everyBus;
     if (firstOnly) {
@@ -1120,11 +1136,11 @@ export class Bot {
       a.watch = { until: a.spec.until, fired: [...fired] };
       a.leaveSent = { vehicleId: best.hit.vehicle, line, variant: best.variant, etaS: best.hit.eta_s!, atS: nowS, seenAt: Math.floor(nowS), delayedNotified: false };
       if (a.apns?.la) a.hit = { vehicle: best.hit.vehicle, line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
-      return { hits: [best.hit], passed: false, changed: true };
+      return { hits: [...late, best.hit], passed: false, changed: true };
     }
     for (const x of ready) fired.set(x.key, nowS);
     a.watch = { until: a.spec.until, fired: [...fired] };
-    return { hits: ready.map(x => x.hit), passed: false, changed: true };
+    return { hits: [...late, ...ready.map(x => x.hit)], passed: false, changed: true };
   }
 
   // The hits of an alert with the app's rule on a poll of its line (RuleWatcher.check in the app's rules.dart):
