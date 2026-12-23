@@ -3,7 +3,6 @@
 
 import type { FeatureCollection, LineString } from "geojson";
 import { clock } from "./format";
-import { distM } from "./geo";
 import { titleCase } from "./nearby";
 import type { V2Line, V2Stop } from "./v2";
 
@@ -175,13 +174,11 @@ export function planUrl(base: string, from: [number, number], to: [number, numbe
 
 const CORRIDOR_DEPART_S = 15 * 60;
 const CORRIDOR_DURATION_S = 5 * 60;
-const CORRIDOR_STOP_M = 100;
 
-const samePoint = (a: PlanPoint, b: PlanPoint): boolean => {
-  if (a.stop != null && b.stop != null && a.stop === b.stop) return true;
-  if (a.lat === 0 && a.lon === 0 && b.lat === 0 && b.lon === 0) return false;
-  return distM([a.lat, a.lon], [b.lat, b.lon]) < CORRIDOR_STOP_M;
-};
+// Interchangeable "όποιο έρθει πρώτο" options must share the exact same boarding & alighting stop IDs
+// so riders are never told to catch a bus that actually stops across the street.
+const sameStop = (a: PlanPoint, b: PlanPoint): boolean =>
+  a.stop != null && b.stop != null && a.stop === b.stop;
 
 const rideLegsOf = (it: Itinerary) => it.legs.filter(l => l.kind === "ride");
 
@@ -205,7 +202,11 @@ export function groupCorridorPlans<T extends Itinerary>(plans: readonly T[]): T[
       if (g.rides.length === 0 || g.rides.length !== cRides.length) return false;
       if (!sameModes(rep, cand, g.rides, cRides)) return false;
       for (let i = 0; i < g.rides.length; i++) {
-        if (!samePoint(g.rides[i].from, cRides[i].from) || !samePoint(g.rides[i].to, cRides[i].to)) return false;
+        if (!sameStop(g.rides[i].from, cRides[i].from) || !sameStop(g.rides[i].to, cRides[i].to)) return false;
+        // If a ride leg uses the same line, it must be the exact same departure (same run / depart_at)
+        // so a later run (e.g. A@08:05 → Y) is never folded into an earlier trip (A@08:00 → X).
+        const rl = g.rides[i], cl = cRides[i];
+        if ((rl.line ?? "") && (rl.line ?? "") === (cl.line ?? "") && rl.depart_at !== cl.depart_at) return false;
       }
       return g.rides.some((rl, i) => {
         const cl = cRides[i].line ?? "";
@@ -270,7 +271,9 @@ export function rankPlans<T extends Itinerary>(plans: readonly T[]): T[] {
 export function parsePlan(body: unknown): PlanResponse | null {
   if (!isRec(body) || !Array.isArray(body.itineraries) || !isRec(body.lines) || !isRec(body.stops)) return null;
   // An itinerary without legs or times would crash the planner's rows (or draw nothing): dropped, the others kept.
-  const itineraries = rankPlans(body.itineraries.filter(it => isRec(it) && Array.isArray(it.legs) && it.legs.length > 0 && Number.isFinite(it.depart_at) && Number.isFinite(it.arrive_at)) as unknown as Itinerary[]);
+  const valid = body.itineraries.filter(it => isRec(it) && Array.isArray(it.legs) && it.legs.length > 0 && Number.isFinite(it.depart_at) && Number.isFinite(it.arrive_at)) as unknown as Itinerary[];
+  // last=true (EveningCard / last-ride queries) must keep every unmerged departure intact.
+  const itineraries = body.last === true ? valid : rankPlans(valid);
   return { ...body, itineraries } as unknown as PlanResponse;
 }
 

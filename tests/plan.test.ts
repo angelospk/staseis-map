@@ -110,15 +110,45 @@ describe("groupCorridorPlans", () => {
     "oasa:Ε90": { id: "oasa:Ε90", mode: "bus", label: "Ε90", name: "Πειραιάς - Πανεπιστημιούπολη", name_en: null, color: "#00897b", text_color: "#ffffff", source: "oasa" },
   };
 
-  it("merges co-serving Athens 040/Α2/Β2 departures into one card and preserves backend alt_lines", () => {
+  it("merges co-serving Athens 040/Α2/Β2 departures at the exact same stops and preserves backend alt_lines", () => {
     const base = 1791185400;
     const it040 = mk("oasa:040", base, 1500, { alt_lines: ["oasa:Ε90"] });
-    const itA2 = mk("oasa:Α2", base + 180, 1620, { fromStop: "oasa:9999", fromLat: 37.9434 }); // ~45 m away
+    const itA2 = mk("oasa:Α2", base + 180, 1620);
     const itB2 = mk("oasa:Β2", base + 420, 1740);
-    const grouped = rankPlans([itA2, it040, itB2]);
-    expect(grouped).toHaveLength(1);
+    const itOtherStop = mk("oasa:550", base + 120, 1560, { fromStop: "oasa:9999", fromLat: 37.9434 }); // different stop across the road
+    const grouped = rankPlans([itA2, it040, itB2, itOtherStop]);
+    expect(grouped).toHaveLength(2);
     expect(grouped[0].legs[0].line).toBe("oasa:040");
     expect(grouped[0].legs[0].alt_lines).toEqual(["oasa:Ε90", "oasa:Α2", "oasa:Β2"]);
+    expect(grouped[1].legs[0].line).toBe("oasa:550");
+  });
+
+  it("never merges a later departure of a shared line (A@08:05 -> Y stays separate from A@08:00 -> X)", () => {
+    const base = 1791185400;
+    const mk2 = (dep: number, line2: string): Itinerary => ({
+      depart_at: dep, arrive_at: dep + 1800, duration_s: 1800, transfers: 1, walk_m: 100, modes: ["bus", "bus"],
+      legs: [
+        { kind: "ride", line: "oasa:A", mode: "bus", headsign: "X", from: { stop: "s1", lat: 37.9, lon: 23.7 }, to: { stop: "s2", lat: 37.91, lon: 23.71 }, depart_at: dep, arrive_at: dep + 800, hops: 4, shape: [] },
+        { kind: "ride", line: line2, mode: "bus", headsign: "Z", from: { stop: "s2", lat: 37.91, lon: 23.71 }, to: { stop: "s3", lat: 37.92, lon: 23.72 }, depart_at: dep + 1000, arrive_at: dep + 1800, hops: 4, shape: [] },
+      ],
+    });
+    expect(groupCorridorPlans([mk2(base, "oasa:X"), mk2(base + 300, "oasa:Y")])).toHaveLength(2);
+  });
+
+  it("keeps all unmerged departures intact in parsePlan when last=true", () => {
+    const base = 1791185400;
+    const parsed = parsePlan({
+      ...plan,
+      last: true,
+      itineraries: [mk("oasa:040", base, 1500), mk("oasa:Α2", base + 180, 1560)],
+    });
+    expect(parsed?.itineraries).toHaveLength(2);
+  });
+
+  it("formats grouped altLines in planSummary", () => {
+    const base = 1791185400;
+    const it040 = mk("oasa:040", base, 1500, { alt_lines: ["oasa:Ε90"] });
+    const grouped = rankPlans([it040, mk("oasa:Α2", base + 180, 1620), mk("oasa:Β2", base + 420, 1740)]);
     // Original input must not be mutated.
     expect(it040.legs[0].alt_lines).toEqual(["oasa:Ε90"]);
 

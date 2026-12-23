@@ -885,7 +885,7 @@
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <li class="st walk" class:preview={app.tripPreviewLeg === k} onclick={() => app.setTripPreviewLeg(k)}>
             <span class="body">
-              <span class="wline"><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</span>
+              <button type="button" class="wline" onclick={() => app.setTripPreviewLeg(k)}><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</button>
               {#if st.toName && walkStopId(k) && walkStopId(k) !== nextRideStop(k)}
                 <button type="button" class="sname inline" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:walk`} onclick={() => toggleStepStop(`${k}:walk`, walkStopId(k), st.toName!, st.to)}>ως {st.toName} <span class="caret" class:open={openInline === `${k}:walk`} aria-hidden="true"></span></button>
               {:else}
@@ -1339,7 +1339,7 @@
   .ride .body { padding-top: 4px; padding-bottom: 4px; }
   .rline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .hs { font-size: 13px; overflow-wrap: anywhere; }
-  .wline { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); font-size: 13px; }
+  .wline { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
   .st.walk .body { padding-top: 10px; padding-bottom: 10px; }
   .dir { align-self: flex-start; color: var(--accent); font-size: 12.5px; font-weight: 600; }
   .xfer .body { flex-direction: row; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
