@@ -1587,14 +1587,17 @@
     if (!src) return;
     const f = app.tripFollow;
     const following = !!f;
-    if (lastFollowMode !== following) {
+    const previewing = !following && app.tripPreviewLeg != null;
+    const activeMode = following || previewing;
+    if (lastFollowMode !== activeMode) {
       const dim: ExpressionSpecification = ["case", ["==", ["get", "active"], true], 1, 0.25];
       for (const id of ["trip-plan-casing", "trip-plan-ride", "trip-plan-walk"])
-        if (m.getLayer(id)) m.setPaintProperty(id, "line-opacity", following ? dim : 1);
-      lastFollowMode = following;
+        if (m.getLayer(id)) m.setPaintProperty(id, "line-opacity", activeMode ? dim : 1);
+      lastFollowMode = activeMode;
     }
     const shown = f ? f.preview ?? Math.min(f.active, Math.max(0, f.steps.length - 1)) : -1;
     const plan = app.tripPlan ?? EMPTY;
+    const previewPlan = !f && app.tripPreviewLeg != null ? { ...plan, features: plan.features.map(feature => ({ ...feature, properties: { ...feature.properties, active: feature.properties?.step === app.tripPreviewLeg } })) } : plan;
     if (f && !planFCFn) {
       if (!planFCLoading) {
         planFCLoading = true;
@@ -1602,9 +1605,9 @@
       }
       return;
     }
-    const key = f ? `follow:${f.itKey}:${shown}` : "base";
+    const key = f ? `follow:${f.itKey}:${shown}` : `preview:${app.tripPreviewLeg ?? "none"}`;
     if (key === lastPlanKey && (!f || plan === lastPlanData)) return;
-    src.setData(f && planFCFn ? planFCFn(f.it, f.r, { steps: f.steps, active: shown }) : plan);
+    src.setData(f && planFCFn ? planFCFn(f.it, f.r, { steps: f.steps, active: shown }) : previewPlan);
     lastPlanKey = key;
     lastPlanData = plan;
   });

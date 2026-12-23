@@ -228,9 +228,10 @@ test("a tight trip suggests an alternative with its time difference, and «Δε�
   await net.replay("athens-trip");
   await plan(page);
   const cards = page.locator(".cards .card");
-  // The second trip changes at Μοναστηράκι with 1′ to spare: marked tight.
-  await expect(cards.nth(1)).toContainText("Οριακά");
-  await cards.nth(1).click();
+  // The tight transfer at Μοναστηράκι (1′ to spare) is marked tight (ranked below direct trips).
+  const tightCard = cards.filter({ hasText: "Οριακά" }).first();
+  await expect(tightCard).toBeVisible();
+  await tightCard.click();
   const box = page.locator(".tightbox");
   await expect(box).toContainText("Οριακά");
   await expect(box).toContainText("Πιο άνετη επιλογή");
@@ -245,7 +246,7 @@ test("«Ακολούθησέ τη» walks a trip step by step with Next", async 
   await net.replay("athens-trip");
   await plan(page);
   await page.locator(".cards .card").first().click();
-  await page.getByRole("button", { name: "Ακολούθησέ τη" }).click();
+  await page.getByRole("button", { name: /Ακολούθησέ τη/ }).click();
   const box = page.locator(".follow-card");
   await expect(box).toBeVisible();
   await expect(box).toContainText("Βήμα 1 από");
@@ -267,7 +268,7 @@ test("the start reminder and the Telegram switch: «Πες μου πότε να 
   await net.replay("athens-trip");
   await plan(page);
   await page.locator(".cards .card").first().click();
-  await page.getByRole("button", { name: "Ακολούθησέ τη" }).click();
+  await page.getByRole("button", { name: /Ακολούθησέ τη/ }).click();
   await page.evaluate(() => {
     const w = window as unknown as { __open: string[] };
     w.__open = [];

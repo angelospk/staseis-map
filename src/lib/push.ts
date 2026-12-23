@@ -76,6 +76,7 @@ export interface TripShareSpec {
   transfers: number;
   rides: { line: string; from: string; to: string; headsign: string }[];
   url?: string;
+  city?: string;
 }
 
 // A trip in Telegram: the bot validates and keeps the trip for 15 minutes, then gives a start payload (t…) for
@@ -83,7 +84,7 @@ export interface TripShareSpec {
 export async function tripTelegram(trip: TripShareSpec): Promise<string | null> {
   try {
     const r = await fetch(`${PUSH_URL}/alerts`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ trip, tg: true }), signal: AbortSignal.timeout(15_000),
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ trip: { ...trip, city: trip.city }, tg: true }), signal: AbortSignal.timeout(15_000),
     });
     const p = r.status === 201 ? ((await r.json()) as { p?: unknown }).p : null;
     return typeof p === "string" && /^t[0-9a-f]{20}$/.test(p) ? p : null;

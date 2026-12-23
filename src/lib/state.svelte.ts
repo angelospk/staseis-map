@@ -323,6 +323,9 @@ export class AppState {
   tripStops = $state.raw<{ at: [number, number]; name: string }[]>([]);
   // The planner's timed trip (/v2/plan, plan.ts) on the map: rides in their line's colour, walks dotted.
   tripPlan = $state.raw<FeatureCollection<LineString> | null>(null);
+  // Previewed planner step, used to dim other trip legs before Follow mode starts.
+  tripPreviewLeg = $state<number | null>(null);
+  setTripPreviewLeg(n: number | null) { this.tripPreviewLeg = n; }
 
   // Set by MapView: frame the given lines once their shapes are loaded; bring a point ([lon, lat]) into view.
   fit: (ids: string[]) => void = () => {};
@@ -571,6 +574,7 @@ export class AppState {
   push(c: Card, opts?: { frame?: boolean }) { this.frameSelection = opts?.frame ?? false; this.nav?.push(c); }
   back() { this.frameSelection = false; this.nav?.back(); }
   closeCards() {
+    this.tripPreviewLeg = null;
     this.frameSelection = false;
     for (const line of [...this.cardFocus.keys()]) this.clearCardFocus(line);
     this.nav?.close();
@@ -891,6 +895,7 @@ export class AppState {
 
   // A timed trip from the planner replaces the picks: no line in detail, only the trip's own path.
   showPlan(fc: FeatureCollection<LineString>) {
+    this.tripPreviewLeg = null;
     this.setAlert(null);
     this.closeCards();
     this.metroStation = this.railStation = this.train = this.busStop = this.railLine = null;
@@ -1028,6 +1033,7 @@ export class AppState {
     this.tripFollow = { ...f, camera: on };
   }
   stopTripFollow() {
+    this.tripPreviewLeg = null;
     this.tripFollow = null;
   }
   // «Όλα τα βήματα» (TripFocusOverlay): back to the planner with this trip's steps open.

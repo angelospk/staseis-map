@@ -28,7 +28,7 @@ test('same-name platforms keep separate favourites and lines after reload', asyn
   await star.click();
   await expect(star).toHaveAttribute('aria-pressed', 'true');
 
-  await card.getByRole('button', { name: /Απέναντι στάση/ }).click();
+  await card.getByRole('button', { name: /Αντίθετη κατεύθυνση/ }).click();
   await expect(page).toHaveURL(/oasa-60071/);
   await expect(star).toHaveAttribute('aria-pressed', 'false');
   await expect(card.getByText('025', { exact: true })).toHaveCount(0);

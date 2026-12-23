@@ -47,7 +47,7 @@ describe('pickSmart (app lib/core/home_sheet.dart)', () => {
 
   it('falls back to a favourite or asks for home, and without a fix only uses favourites', () => {
     expect(pickSmart({ nowS: athens(9, 14), me: near, home: null, work: null, hasFav: false })).toBe('askHome');
-    expect(pickSmart({ nowS: athens(9, 14), me: near, home: null, work: null, hasFav: true })).toBe('nextFav');
+    expect(pickSmart({ nowS: athens(9, 14), me: near, home: null, work: null, hasFav: true })).toBe('askHome');
     expect(pickSmart({ nowS: athens(9, 14), me: null, home: null, work: null, hasFav: false })).toBe('none');
     expect(pickSmart({ nowS: athens(9, 14), me: null, home: null, work: null, hasFav: true })).toBe('nextFav');
     expect(pickSmart({ nowS: athens(9, 16), me: near, home, work, hasFav: true })).toBe('nextFav');

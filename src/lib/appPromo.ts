@@ -4,7 +4,7 @@
 export const APP_STORE = "https://apps.apple.com/gr/app/staseis-live-transit/id6834789305";
 export const PLAY_STORE = "https://play.google.com/store/apps/details?id=gr.staseis.app";
 export const SEEN = "appPromoSeen";
-export const DELAY_MS = 4000;
+export const DELAY_MS = 60_000;
 
 export type Store = "ios" | "android";
 

@@ -29,7 +29,7 @@ const athensClock = (nowS: number) => new Date(athensWall(nowS) * 1000); // read
 export function pickSmart(o: { nowS: number; me: Pt | null; home: Pt | null; work: Pt | null; hasFav: boolean }): SmartKind {
   const rest: SmartKind = o.hasFav ? "nextFav" : "none";
   if (!o.me) return rest;
-  if (!o.home) return o.hasFav ? "nextFav" : "askHome";
+  if (!o.home) return "askHome";
   const w = athensClock(o.nowS);
   const hour = w.getUTCHours(), day = w.getUTCDay(); // 0 = Sunday
   const atHome = distM(o.me, o.home) < HOME_NEAR_M;

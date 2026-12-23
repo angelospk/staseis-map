@@ -20,12 +20,20 @@
   import Eta from "./Eta.svelte";
   import { CITIES, findCities, MAIN_CITIES, nearestCity, type CityId } from "../cities";
   import { busId, isBusId } from "../busNs";
+  import { needsAddressPin } from "../geo";
+  import { savedPlaceOf } from "../savedPlaces";
   import { serviceTag } from "../service";
   import { firstEta } from "../etaPing";
   import EveningCard from "./EveningCard.svelte";
   import SmartHomeCard from "./SmartHomeCard.svelte";
 
   let { app }: { app: AppState } = $props();
+
+  function saveHome(place: PlaceAnswer["places"][number]) {
+    if (needsAddressPin(place)) { app.saveHomeAfterPin = true; app.startAddressPin(place); return; }
+    const existing = savedPlaceOf(app.savedPlaces, place);
+    app.savePlace(place, "home", existing?.name, existing?.emoji?.trim());
+  }
 
   function pickCity(c: CityId) {
     app.nearPin = null;
@@ -285,9 +293,12 @@
           <p class="muted">Αναζήτηση…</p>
         {:else}
           {#each results.places.slice(0, 6) as place}
-            <button type="button" class="more" onclick={() => { area = ""; app.pinNearby(place.pts[0], place.label); }}>
-              <Icon name="pin" size={16} />{place.label} {place.hint ?? ""}
-            </button>
+            <div class="area-row">
+              <button type="button" class="more" onclick={() => { area = ""; app.pinNearby(place.pts[0], place.label); }}>
+                <Icon name="pin" size={16} />{place.label} {place.hint ?? ""}
+              </button>
+              <button type="button" class="home-btn" aria-label="Αποθήκευση ως σπίτι" title="Αποθήκευση ως σπίτι" onclick={() => saveHome(place)}><Icon name="home" size={17} /></button>
+            </div>
           {:else}
             <p class="muted">{area.trim().length < 3 ? "Γράψε τουλάχιστον 3 χαρακτήρες." : "Δεν βρέθηκε περιοχή. Δοκίμασε ένα σημείο στον χάρτη."}</p>
           {/each}
@@ -295,6 +306,7 @@
       {:else}
         {#if app.nearPin}
           <div class="origin"><Icon name="pin" size={16} />{app.nearPin.label}
+            <button type="button" class="home-btn" aria-label="Αποθήκευση ως σπίτι" title="Αποθήκευση ως σπίτι" onclick={() => saveHome({ label: app.nearPin!.label, pts: [app.nearPin!.at], lines: [], kind: "area" })}><Icon name="home" size={17} /></button>
             <button type="button" class="reset" onclick={() => app.locate()}>Η θέση μου</button>
           </div>
         {:else}
@@ -328,6 +340,10 @@
   .muted.pad { margin: 6px 0 8px; }
   .use { min-height: 40px; margin: 4px 0 6px; padding: 0 14px; border: 1px solid var(--accent); border-radius: var(--r-md); background: none; color: var(--accent);
     font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .area-row { display: flex; align-items: center; gap: 4px; }
+  .area-row .more { flex: 1; }
+  .home-btn { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
+  .home-btn:hover { background: var(--control); color: var(--accent); }
   .origin, .use { display: flex; align-items: center; gap: 6px; }
   .origin { color: var(--fg); font-size: 14px; margin-bottom: 6px; }
   .reset { margin-left: auto; flex: none; color: var(--accent); background: none; border: 0; font: inherit; font-weight: 600; min-height: 36px; cursor: pointer; }

@@ -8,18 +8,21 @@
 
   let { app }: { app: AppState } = $props();
 
-  let due = $state(false), open = $state(false), done = false;
+  let due = $state(false), open = $state(false), done = false, engaged = $state(false);
   const stores = storesFor(typeof navigator === "undefined" ? null : storeFor(navigator.userAgent, navigator.maxTouchPoints));
   const LINK = { ios: { href: APP_STORE, label: "App Store", sub: "για iPhone" }, android: { href: PLAY_STORE, label: "Google Play", sub: "για Android" } };
 
   onMount(() => {
     if (seen()) return;
+    const engage = () => (engaged = true);
+    window.addEventListener("pointerdown", engage, { passive: true });
+    window.addEventListener("keydown", engage);
     const t = setTimeout(() => (due = true), DELAY_MS);
-    return () => clearTimeout(t);
+    return () => { clearTimeout(t); window.removeEventListener("pointerdown", engage); window.removeEventListener("keydown", engage); };
   });
   // Due, it waits for the bare map: never over a card, the search or a place the rider is reading.
   $effect(() => {
-    if (!due || done || app.stack.length || app.finder || app.selectedPlace) return;
+    if (!due || !engaged || done || app.stack.length || app.finder || app.selectedPlace || app.tripFollow || document.querySelector(".popwrap.planner, [role=dialog]")) return;
     done = true;
     open = true;
     markSeen();   // shown once: closed or followed, it does not come back

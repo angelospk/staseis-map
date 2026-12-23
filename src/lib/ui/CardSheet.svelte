@@ -54,7 +54,7 @@
       <Back {app} />
       <div class="hd">{@render header()}</div>
       {#if onfit}
-        <button type="button" class="fit" title="Όλη η γραμμή" aria-label="Όλη η γραμμή" onclick={onfit}><Icon name="route" size={19} /></button>
+        <button type="button" class="fit" title="Όλη η γραμμή" aria-label="Όλη η γραμμή" onclick={onfit}><Icon name="fit" size={19} /><span class="fit-label">Όλη η γραμμή</span></button>
       {/if}
       {#if onstar}
         <button type="button" class="star" class:on={starred} aria-pressed={starred} title={starLabel} aria-label={starLabel} onclick={onstar}><Icon name={starred ? "star-filled" : "star"} size={20} /></button>
@@ -97,8 +97,9 @@
     cursor: pointer; border-radius: 8px; }
   .star:hover { background: var(--control); }
   .star.on { color: var(--star); }
-  .fit { flex: none; width: 36px; height: 36px; margin: -8px -4px -8px 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+  .fit { flex: none; display: inline-flex; align-items: center; gap: 5px; width: auto; height: 36px; margin: -8px -4px -8px 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
   .fit:hover { background: var(--control); color: var(--accent); }
+  .fit-label { font-size: 12px; font-weight: 600; }
   @media (prefers-reduced-motion: reduce) { .card { transition: none !important; } }
   @media (max-width: 719px) {
     /* GreekCaptain's fork: it floats 8 px in, rounded all round; as tall as its content, at most the screen. */

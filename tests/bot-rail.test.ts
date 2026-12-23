@@ -293,7 +293,7 @@ describe("Bot rail alerts in Telegram", () => {
     await t.bot.handle([msg(`/start ${p}`)]);
     expect(t.saved()?.rails).toHaveLength(1);
     const r = await t.post({ rail, tg: true });
-    t.advance(16 * 60_000);
+    t.advance(2 * 60 * 60_000 + 1);
     t.sent.length = 0;
     await t.bot.handle([msg(`/start ${(r.body as { p: string }).p}`, 2), msg("/start r0123456789abcdef0123", 3)]);
     await t.bot.flush();
@@ -410,10 +410,10 @@ describe("Bot trip share in Telegram", () => {
     return { t, p };
   }
 
-  it("stores the trip for 15 minutes and /start sends a checked summary with a URL button", async () => {
+  it("stores the trip for 2 hours and /start sends a checked summary with a URL button", async () => {
     const { t } = await shared();
     expect(texts(t)).toEqual([
-      "🚇 Διαδρομή: Σύνταγμα → Κηφισιά\nΞεκίνα στις 21:27\n21:27 → 22:17 · 50′ · χωρίς αλλαγή\nΜ3 προς Δ. Πλακεντίας: Σύνταγμα → Κηφισιά",
+      "Διαδρομή: Σύνταγμα → Κηφισιά\n21:27 → 22:17 · 50′ · χωρίς αλλαγή\nΜ3 προς Δ. Πλακεντίας · τα δεδομένα μπορεί να έχουν καθυστέρηση",
     ]);
     expect(t.sent[0].body.reply_markup).toMatchObject({ inline_keyboard: [[{ text: "Άνοιξε τη διαδρομή", url: "https://staseis.gr/athens/" }]] });
   });
@@ -439,10 +439,10 @@ describe("Bot trip share in Telegram", () => {
     expect(texts(t)[0]).toBe("Ο σύνδεσμος έληξε. Πάτα πάλι «Στείλε το στο Telegram» στη διαδρομή.");
   });
 
-  it("expires after 15 minutes and is not saved as an alert", async () => {
+  it("expires after 2 hours and is not saved as an alert", async () => {
     const t = setup();
     const p = ((await t.post({ trip, tg: true })).body as { p: string }).p;
-    t.advance(16 * 60_000);
+    t.advance(2 * 60 * 60_000 + 1);
     await t.bot.handle([msg(`/start ${p}`)]);
     await t.bot.flush();
     expect(texts(t)[0]).toBe("Ο σύνδεσμος έληξε. Πάτα πάλι «Στείλε το στο Telegram» στη διαδρομή.");

@@ -13,7 +13,7 @@ test("desktop bar and map pin", async ({ page, net }) => {
   await expect(bar).toBeVisible();
   await expect(bar.getByRole("button")).toHaveCount(2);
   await expect(bar.getByRole("button", { name: /Αλλαγή πόλης/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Αλλαγή πόλης, Αθήνα" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Αλλαγή πόλης, Αθήνα" })).toHaveCount(0);
   const sheet = (await page.locator(".card.bar").boundingBox())!;
   expect((await bar.boundingBox())!.x).toBeGreaterThan(sheet.x + sheet.width);
   await page.waitForTimeout(1200);
@@ -27,11 +27,13 @@ test("desktop bar and map pin", async ({ page, net }) => {
   await expect(bar.getByText("Αγαπημένα").locator("..")).toHaveAttribute("aria-pressed", "true");
 });
 
-test("desktop city icon opens the picker; / opens search and the hint shows", async ({ page, net }) => {
+test("desktop settings opens the city picker; / opens search and the hint shows", async ({ page, net }) => {
   await net.replay("athens-search");
+  net.answer(/\/v2\/municipal/, { lines: [] });
   await page.goto("/athens/");
   await expect(page.locator(".find kbd")).toBeVisible();
-  await page.getByRole("button", { name: "Αλλαγή πόλης, Αθήνα" }).click();
+  await page.getByRole("button", { name: "Ρυθμίσεις", exact: true }).click();
+  await page.getByRole("button", { name: /Πόλη/ }).click();
   await expect(page.getByRole("heading", { name: "Αλλαγή πόλης" })).toBeVisible();
   await page.getByLabel("Βρες πόλη").fill("SKG");
   await expect(page.getByRole("button", { name: /Θεσσαλονίκη/ })).toBeVisible();

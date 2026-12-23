@@ -224,7 +224,7 @@
           <div class="dirline">
             {#if dir && (dir.towards.length || dir.bearing != null)}<p class="dir"><Toward {dir} /></p>{/if}
             {#if across}<p class="sub"><button type="button" class="across"
-              onclick={() => { const s = ix?.s[across.i]; if (s?.[3]) app.push(busStopCard(s[3], s[0]), { frame: false }); }}>Απέναντι · {across.m} μ</button></p>{/if}
+              onclick={() => { const s = ix?.s[across.i]; if (s?.[3]) app.push(busStopCard(s[3], s[0]), { frame: false }); }}>Αντίθετη κατεύθυνση · {across.m} μ</button></p>{/if}
           </div>
         {/if}
       </div>

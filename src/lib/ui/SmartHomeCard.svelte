@@ -177,7 +177,7 @@
     <span class="body">
       <span class="kick">ΓΥΡΝΑΣ ΣΠΙΤΙ</span>
       <span class="title">Πού είναι το σπίτι σου;</span>
-      <span class="sub">Αρκεί μια περιοχή. Μένει μόνο στο κινητό σου.</span>
+      <span class="sub">Αρκεί μια περιοχή. Μένει μόνο στη συσκευή σου.</span>
     </span>
   </button>
 {:else if kind === "nextFav" && fav && (rows === null || boardFailed || catchable !== null)}

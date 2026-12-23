@@ -388,7 +388,7 @@
     return it && plan ? planSummary(it, plan.r, nowS) : null;
   });
   function showPlanOnMap(at: string) {
-    const r = plan!.r, it = r.itineraries.find(x => itKey(x) === at)!, fc = planFC(it, r);
+    const r = plan!.r, it = r.itineraries.find(x => itKey(x) === at)!, fc = planFC(it, r, { steps: planSteps(it, r), active: -1 });
     app.showPlan(fc);
     app.tripStops = planStops(it, r);
     planSel = { key: plan!.key, at };
@@ -490,7 +490,7 @@
       from: from.label, to: to.label, depart: detailSum.depart, arrive: detailSum.arrive, mins: detailSum.mins,
       transfers: detailSum.transfers,
       rides: detailSum.rides.map(r => ({ line: r.line, from: r.from, to: r.to, headsign: r.headsign })),
-      url: location.href,
+      url: location.href, city: app.cityId,
     };
   }
   function changeKind(k: number): string {
@@ -499,6 +499,10 @@
     if (prev?.kind === "station" && prev.exit) return `αλλαγή μετά την έξοδο από ${prev.station}`;
     if (prev?.kind === "walk") return `αλλαγή σε άλλη στάση · περπάτημα ${prev.min}′`;
     return "αλλαγή στην ίδια στάση";
+  }
+  function nextRideStop(k: number): string | null {
+    const next = steps[k + 1];
+    return next?.kind === "ride" ? next.fromStop : null;
   }
   function nextRideLine(k: number): string | undefined {
     const r = steps.slice(k).find(x => x.kind === "ride");
@@ -848,11 +852,11 @@
       </div>
     {/if}
     <div class="acts">
-      <button type="button" class="share followstart" onclick={startFollow}>Ακολούθησέ τη</button>
+      <button type="button" class="share followstart" onclick={startFollow}>{s.leaveIn > 0 ? `Ξεκίνα στις ${s.depart} · Ακολούθησέ τη` : "Ακολούθησέ τη"}</button>
     </div>
     <div class="remind">
       <label class="rrow">
-        <span class="txt"><b>Πες μου πότε να ξεκινήσω</b><small>{remindCopy}</small></span>
+        <span class="txt"><b><Bell label="Υπενθύμιση" /> Πες μου πότε να ξεκινήσω</b><small>{remindCopy}</small></span>
         <input type="checkbox" class="tog" checked={remindOn} aria-label="Πες μου πότε να ξεκινήσω" onchange={e => toggleRemind(e.currentTarget.checked)} />
       </label>
       <div class="rrow tg">
@@ -865,7 +869,8 @@
       {#each steps as st, k (k)}
         {#if st.kind === "station"}
           {@const ex = st.entry || st.exit ? exitFor(k) : null}
-          <li class="st station" style:--c={stationColor(k)}>
+          <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
+          <li class="st station" class:preview={app.tripPreviewLeg === k} style:--c={stationColor(k)} role="button" tabindex="0" onclick={() => app.setTripPreviewLeg(k)} onkeydown={e => { if (e.key === "Enter" || e.key === " ") app.setTripPreviewLeg(k); }}>
             <span class="body">
               <button type="button" class="stile" title="Γραμμές που περνούν από τον σταθμό" aria-expanded={openInline === `${k}:station`} onclick={() => toggleStepStop(`${k}:station`, stationStopId(k), st.station, st.at)}>
                 <Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span><span class="caret" class:open={openInline === `${k}:station`} aria-hidden="true"></span>
@@ -877,10 +882,11 @@
             {/if}
           </li>
         {:else if st.kind === "walk"}
-          <li class="st walk">
+          <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
+          <li class="st walk" class:preview={app.tripPreviewLeg === k} role="button" tabindex="0" onclick={() => app.setTripPreviewLeg(k)} onkeydown={e => { if (e.key === "Enter" || e.key === " ") app.setTripPreviewLeg(k); }}>
             <span class="body">
               <span class="wline"><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</span>
-              {#if st.toName && walkStopId(k)}
+              {#if st.toName && walkStopId(k) && walkStopId(k) !== nextRideStop(k)}
                 <button type="button" class="sname inline" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:walk`} onclick={() => toggleStepStop(`${k}:walk`, walkStopId(k), st.toName!, st.to)}>ως {st.toName} <span class="caret" class:open={openInline === `${k}:walk`} aria-hidden="true"></span></button>
               {:else}
                 <small>{st.toName ? `ως ${st.toName}` : `ως ${to?.label ?? "τον προορισμό"}`}</small>
@@ -888,19 +894,20 @@
               <a class="dir" href={walkUrl(st.to, st.first ? startPt : st.from)} target="_blank" rel="noopener"
                 aria-label="Οδηγίες με τα πόδια {st.toName ? `ως ${st.toName}` : "ως τον προορισμό"}, στο Google Maps">Οδηγίες</a>
             </span>
-            {#if openInline === `${k}:walk` && walkStopId(k) && st.toName}
+            {#if openInline === `${k}:walk` && walkStopId(k) && st.toName && walkStopId(k) !== nextRideStop(k)}
               <div class="inline-board"><StopBoardMini {app} stopId={walkStopId(k)!} name={st.toName} line={nextRideLine(k)} oncard={() => openStopCard(walkStopId(k), st.toName!, st.to)} /></div>
             {/if}
           </li>
         {:else}
           {@const ex = exitFor(k)}
           {#if st.change}<li class="st xfer"><span class="body"><Icon name="swap" size={14} /> {changeKind(k)} · αναμονή {st.wait}′</span></li>{/if}
-          <li class="st ride" style:--c={st.ride.color}>
+          <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
+          <li class="st ride" class:preview={app.tripPreviewLeg === k} style:--c={st.ride.color} role="button" tabindex="0" onclick={() => app.setTripPreviewLeg(k)} onkeydown={e => { if (e.key === "Enter" || e.key === " ") app.setTripPreviewLeg(k); }}>
             <span class="sl"><span class="t tnum">{st.depart}</span><i class="node" aria-hidden="true"></i>
               <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from} <span class="caret" class:open={openInline === `${k}:from`} aria-hidden="true"></span></button></span>
             <span class="body">
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
-              <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′</small>
+              <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′ <span class="arrival">Πρόγρ. {st.depart}</span></small>
               {#if ex}{@render via(ex, "Έξοδος")}{/if}
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
@@ -1189,10 +1196,12 @@
   .tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { .tog, .tog::after { transition: none; } }
   .inline-board { padding: 0 0 8px; }
+  .arrival { display: inline-block; margin-left: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .caret { display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent;
     border-top: 5px solid var(--accent); vertical-align: middle; transition: transform .15s; }
   .caret.open { transform: rotate(180deg); }
   @media (prefers-reduced-motion: reduce) { .caret { transition: none; } }
+  .st.preview { background: var(--accent-soft); }
   .st.following { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 10px; background: var(--accent-soft); }
   .st.end.following { background: none; }
   .back { flex: 1; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 8px; margin-left: -6px; border: 0;

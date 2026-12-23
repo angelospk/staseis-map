@@ -169,10 +169,29 @@ export function planUrl(base: string, from: [number, number], to: [number, numbe
   return `${base}/v2/plan?from=${planKey(from)}&to=${planKey(to)}&n=3${after}${last ? "&last=true" : ""}`;
 }
 
+/** Rider-score ordering for alternatives. Transfers cost eight minutes. A short non-rail first ride
+ * is penalized when a direct option exists, and transfers that save less than eight minutes are demoted below direct. */
+export function riderScore(it: Itinerary, directDurationS?: number): number {
+  const first = firstRideLeg(it);
+  const shortFirst = !!first && (first.hops ?? 0) <= 2 && !RAIL_MODES.has(first.mode ?? "");
+  const smallSaving = directDurationS != null && it.transfers > 0 && it.duration_s >= directDurationS - 8 * 60;
+  return it.duration_s + it.transfers * 8 * 60
+    + (directDurationS != null && it.transfers > 0 && shortFirst ? 10 * 60 : 0)
+    + (smallSaving ? 8 * 60 : 0);
+}
+
+export function rankPlans<T extends Itinerary>(plans: readonly T[]): T[] {
+  const direct = plans.filter(p => p.transfers === 0).sort((a, b) => a.duration_s - b.duration_s)[0];
+  const directDuration = direct?.duration_s;
+  const ranked = plans.map((plan, index) => ({ plan, index, score: riderScore(plan, directDuration) }))
+    .sort((a, b) => a.score - b.score || a.plan.arrive_at - b.plan.arrive_at || a.plan.transfers - b.plan.transfers || a.index - b.index);
+  return ranked.map(x => x.plan);
+}
+
 export function parsePlan(body: unknown): PlanResponse | null {
   if (!isRec(body) || !Array.isArray(body.itineraries) || !isRec(body.lines) || !isRec(body.stops)) return null;
   // An itinerary without legs or times would crash the planner's rows (or draw nothing): dropped, the others kept.
-  const itineraries = body.itineraries.filter(it => isRec(it) && Array.isArray(it.legs) && it.legs.length > 0 && Number.isFinite(it.depart_at) && Number.isFinite(it.arrive_at));
+  const itineraries = rankPlans(body.itineraries.filter(it => isRec(it) && Array.isArray(it.legs) && it.legs.length > 0 && Number.isFinite(it.depart_at) && Number.isFinite(it.arrive_at)) as unknown as Itinerary[]);
   return { ...body, itineraries } as unknown as PlanResponse;
 }
 
@@ -365,11 +384,9 @@ export const walkText = (m: number) =>
 // «φύγε σε 4′» while the trip leaves within the hour; a later one shows only its clock.
 export const leaveText = (min: number) => (min > 60 ? null : min === 0 ? "φύγε τώρα" : `φύγε σε ${min}′`);
 
-// «Αργότερα»: the next page starts a minute after the last departure shown (null: nothing shown).
-export const laterAfter = (r: PlanResponse) => {
-  const last = r.itineraries.at(-1);
-  return last ? last.depart_at + 60 : null;
-};
+// «Αργότερα»: the next page starts a minute after the latest departure shown (null: nothing shown).
+export const laterAfter = (r: PlanResponse) =>
+  r.itineraries.length ? Math.max(...r.itineraries.map(it => it.depart_at)) + 60 : null;
 
 const itKeyOf = (it: Itinerary) => `${it.depart_at}-${it.arrive_at}-${it.transfers}`;
 // A later page added to the list: its new trips after, none twice, the lines and stops of both. A page with

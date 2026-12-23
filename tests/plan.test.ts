@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planChangeWait, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, plannerBoardInfo, justMissedWalkingWarning, rideKind, walkText,
+import { changesText, departAfter, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planChangeWait, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, plannerBoardInfo, justMissedWalkingWarning, rideKind, walkText, rankPlans, riderScore,
   type Itinerary, type PlanResponse, type PlanSummary } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
@@ -39,6 +39,23 @@ const twoRides: PlanResponse = {
     "oasa:330140": { id: "oasa:330140", name: "Πλατεία", name_en: null, lat: 37.8752, lon: 23.7531, modes: ["bus"], lines: [], source: "oasa" },
   },
 };
+
+
+describe("rankPlans", () => {
+  const leg = (mode: string, hops: number) => ({ kind: "ride" as const, mode, hops, line: "oasa:X", from: { stop: "a", lat: 0, lon: 0 }, to: { stop: "b", lat: 0, lon: 0 }, depart_at: 0, arrive_at: 600, shape: [] });
+  it("charges transfers and keeps a direct option ahead", () => {
+    const direct = { ...plan.itineraries[0], duration_s: 1800, transfers: 0 };
+    const transfer = { ...plan.itineraries[0], duration_s: 1500, transfers: 1, legs: [leg("bus", 4), leg("bus", 4)] };
+    expect(rankPlans([transfer, direct]).map(x => x.transfers)).toEqual([0, 1]);
+    expect(riderScore(transfer, direct.duration_s)).toBe(2460);
+  });
+  it("demotes a short first bus leg when a direct route exists", () => {
+    const direct = { ...plan.itineraries[0], duration_s: 2400, transfers: 0 };
+    const short = { ...plan.itineraries[0], duration_s: 2200, transfers: 1, legs: [leg("bus", 2), leg("bus", 5)] };
+    expect(rankPlans([short, direct]).map(x => x.transfers)).toEqual([0, 1]);
+    expect(riderScore(short, direct.duration_s)).toBe(3760);
+  });
+});
 
 describe("planUrl", () => {
   // The ends go as the middle of their ~250 m grid cell (as the app's approxPoint), never the exact GPS fix.
