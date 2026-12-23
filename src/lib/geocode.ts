@@ -4,7 +4,7 @@ import { CITIES, type CityId } from "./cities";
 import { PAGE_CITY } from "./config";
 import { matchStreet, normStreet, retryForQuery, sameLocality } from "./addressRules";
 import type { Place, Pt } from "./geo";
-import { fold } from "./search";
+import { buildGreeklishDict, fold, greeklishToGreekQuery, hasLatin } from "./search";
 
 // Compare structured fields, not display names or the rank of the first hit.
 // Keep suffixes/ranges literal: 30, 30Α and 30-32 are three different searches.
@@ -120,6 +120,13 @@ const GEOCODE_URL = import.meta.env.VITE_GEOCODE_URL || "https://geocode.haroldp
 const DECLARATION_HINTS = !GEOCODE_URL.includes("photon.komoot.io");
 const geocoded = new Map<string, Place[]>();
 export const clearGeocodeCache = () => geocoded.clear();
+
+let greeklishDictLoad: Promise<Map<string, string>> | null = null;
+const loadGreeklishDict = () =>
+  (greeklishDictLoad ??= import("./accents.json").then(
+    m => buildGreeklishDict(m.default as string[]),
+    () => { greeklishDictLoad = null; return new Map<string, string>(); },
+  ));
 export async function geocode(query: string, signal?: AbortSignal, near?: Pt, city: CityId = PAGE_CITY): Promise<Place[]> {
   // About 1 km: the point is sent as it is cached, so one answer serves the points near it.
   // Without a point, bias to the city's centre (as the app does).
@@ -148,6 +155,10 @@ export async function geocode(query: string, signal?: AbortSignal, near?: Pt, ci
   const address = addressOf(q);
   const numbered = !!address || numberedQuery(q);
   let found = await ask(q, numbered);
+  if (!numbered && !found.length && hasLatin(q)) {
+    const alt = greeklishToGreekQuery(q, await loadGreeklishDict());
+    if (alt) found = await ask(alt, false, q);
+  }
   if (numbered) {
     const matchesOf = (list: Place[]) => list.filter(p => p.address === "matched");
     const retry = address ? retryForQuery(address[1], address[2], address[3], city) : null;
@@ -157,6 +168,14 @@ export async function geocode(query: string, signal?: AbortSignal, near?: Pt, ci
       const alternate = await ask(retry.query, true, q);
       found = combineCandidates([found, alternate]);
       matches = matchesOf(found);
+    }
+    if (!found.length && hasLatin(q)) {
+      const alt = greeklishToGreekQuery(q, await loadGreeklishDict());
+      if (alt) {
+        const alternate = await ask(alt, true, q);
+        found = combineCandidates([found, alternate]);
+        matches = matchesOf(found);
+      }
     }
     if (!found.length) {
       // A miss in the address layer asks once more without a filter; keep that fallback preview-only.

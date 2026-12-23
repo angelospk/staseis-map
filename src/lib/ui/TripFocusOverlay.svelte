@@ -61,6 +61,11 @@
     if (notifyPerm === "denied") return `${at} Μόνο μέσα στη σελίδα: οι ειδοποιήσεις είναι κλειστές στον browser.`;
     return `${at} Μόνο μέσα στη σελίδα: δεν δόθηκε άδεια ειδοποιήσεων.`;
   });
+  $effect(() => {
+    app.myPos;
+    app.tripFollow;
+    app.checkTripOffRoute();
+  });
 
   // Look at another step while the trip runs on; the step now returns to following the camera.
   function browse(k: number) {
@@ -115,6 +120,7 @@
       tgSent = true;
     }
   }
+  async function reroute() { await app.rerouteTrip(); }
 </script>
 
 {#if f}
@@ -132,6 +138,11 @@
     </div>
     <b class="ftitle">{title}</b>
     <small class="fdetail">{detail}</small>
+    {#if app.tripRerouteBusy}<small class="fdetail" role="status">Εκτός διαδρομής · αναζήτηση νέας διαδρομής…</small>{/if}
+    {#if app.tripRerouteError}<small class="fdetail" role="alert">{app.tripRerouteError}</small>{/if}
+    {#if app.tripRerouteUndo}
+      <div class="reroute-undo" role="status"><span>Νέα διαδρομή από τη θέση σου</span><button type="button" class="link" onclick={() => app.undoTripReroute()}>Αναίρεση</button></div>
+    {/if}
     {#if showBack}
       <button type="button" class="fpill" onclick={backToNow}>Προεπισκόπηση · Επιστροφή στο τρέχον</button>
     {/if}
@@ -146,6 +157,7 @@
     {/if}
     {#if !arrived && f.preview == null}
       <button type="button" class="fgo" onclick={advance}>Επόμενο βήμα</button>
+      <button type="button" class="fbtn reroute" disabled={app.tripRerouteBusy || !app.myPos || !app.browserOnline} onclick={reroute}>Αναπροσαρμογή</button>
     {/if}
     <div class="factions">
       <label class="fremind">
@@ -195,6 +207,9 @@
   .fgo { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 38px; padding: 0 12px;
     border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 13px; font-weight: 700;
     cursor: pointer; }
+  .reroute { width: 100%; }
+  .reroute-undo { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); }
+  .reroute-undo span { flex: 1; }
   .factions { display: flex; flex-direction: column; margin-top: 2px; border: 1px solid var(--border); border-radius: 12px;
     background: var(--surface); overflow: hidden; }
   .fremind, .ftg { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 5px 10px; box-sizing: border-box; }

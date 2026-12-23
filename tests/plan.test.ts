@@ -218,9 +218,9 @@ describe("planSteps", () => {
     expect(steps[0]).toMatchObject({ kind: "ride", depart: "10:30", arrive: "10:46", hops: 10, min: 17, change: false,
       fromStop: "stasy:syn", toStop: "stasy:ell", fromAt: [37.97527, 23.73552], toAt: [37.8926, 23.7471] });
     expect(steps[0].kind === "ride" && steps[0].ride).toMatchObject({ label: "M2", kind: "metro", headsign: "Ελληνικό", from: "Σύνταγμα", to: "Ελληνικό" });
-    // The way out of Ελληνικό: 128 s of the 200 s walk above walking the 95 m; the 200 s walk is 4′ (ceil): 2′ out, 2′ street.
+    // The way out of Ελληνικό: 129 s of the 200 s walk above walking the 95 m (71 s -> 1′ street, 129 s -> 2′ out).
     expect(steps[1]).toEqual({ kind: "station", station: "Ελληνικό", at: [37.8926, 23.7471], min: 2, exit: true });
-    expect(steps[2]).toEqual({ kind: "walk", m: 95, min: 2, from: [37.8926, 23.7471], to: [37.8921, 23.748], toName: "Ελληνικό (λεωφ.)", first: false });
+    expect(steps[2]).toEqual({ kind: "walk", m: 95, min: 1, from: [37.8926, 23.7471], to: [37.8921, 23.748], toName: "Ελληνικό (λεωφ.)", first: false });
     // The change: 100 s between the walk's arrival and the bus → 2′ wait.
     expect(steps[3]).toMatchObject({ kind: "ride", change: true, wait: 2, depart: "10:51", arrive: "11:06", hops: 9, min: 15 });
     expect(steps[4]).toMatchObject({ kind: "walk", m: 515, min: 7, toName: null });
@@ -235,6 +235,27 @@ describe("planSteps", () => {
     const st = planSteps(same, twoRides);
     expect(st.map(s => s.kind)).toEqual(["ride", "ride", "walk"]);
     expect(st[1]).toMatchObject({ change: true, wait: 5 });
+  });
+  it("subtracts station entry seconds before rounding the street walk", () => {
+    // 600 m at 1.33 m/s = 451 s + 85 s station entry = 536 s -> 8′ walk, 1′ entry (not 11′ walk).
+    const r: PlanResponse = {
+      ...twoRides,
+      itineraries: [{
+        depart_at: 1000, arrive_at: 2136, duration_s: 1136, transfers: 0, walk_m: 600, modes: ["metro"],
+        legs: [
+          { kind: "walk", from: { stop: null, lat: 37.9, lon: 23.7 }, to: { stop: "stasy:ell", lat: 37.8926, lon: 23.7471 },
+            depart_at: 1000, arrive_at: 1536, distance_m: 600, shape: [] },
+          { kind: "ride", line: "stasy:M2", mode: "metro", headsign: "Σύνταγμα",
+            from: { stop: "stasy:ell", lat: 37.8926, lon: 23.7471 }, to: { stop: "stasy:syn", lat: 37.97527, lon: 23.73552 },
+            depart_at: 1536, arrive_at: 2136, hops: 5, shape: [] },
+        ],
+      }],
+    };
+    const st = planSteps(r.itineraries[0], r);
+    expect(st).toHaveLength(3);
+    expect(st[0]).toMatchObject({ kind: "walk", m: 600, min: 8 });
+    expect(st[1]).toMatchObject({ kind: "station", entry: true, min: 1 });
+    expect(st[2]).toMatchObject({ kind: "ride", min: 10 });
   });
 });
 

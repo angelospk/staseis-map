@@ -199,7 +199,7 @@ describe("planSteps station steps", () => {
     };
     const st = planSteps(change, plan);
     expect(st[0]).toMatchObject({ kind: "ride", change: false });
-    expect(st[1]).toMatchObject({ kind: "station", station: "Ευαγγελισμός", change: true, min: 4, line: "M3" });   // 200 s → 4′
+    expect(st[1]).toMatchObject({ kind: "station", station: "Ευαγγελισμός", change: true, min: 3, line: "M3" });   // 200 s → 3′
     expect(st[2]).toMatchObject({ kind: "ride", change: true, wait: 1 });
   });
 

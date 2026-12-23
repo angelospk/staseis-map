@@ -596,42 +596,37 @@ describe("AppState canonical station links", () => {
   });
 });
 
-describe("AppState zoomLocked", () => {
-  it("skips selection-originated fit() calls while keeping selections and planner fit()", async () => {
+describe("AppState map-tap framing", () => {
+  it("skips fit() for direct map taps (frame: false) while framing search, links, and planner", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response(JSON.stringify({ line: "ZL1", variants: { v1: { stops: [] } }, stops: {} }))));
     const app = new AppState();
     const fits: string[][] = [];
     app.fit = ids => fits.push(ids);
-    expect(app.zoomLocked).toBe(false);
+    expect(app.frameSelection).toBe(true);
 
-    app.toggleZoomLock();
-    expect(app.zoomLocked).toBe(true);
-
-    // Line route card opens and sets selection, but does not call fit().
+    // Direct map tap opens the route without hijacking the camera.
     const c = routeCard("ZL1", "v1");
+    app.open(c, { frame: false });
+    expect(app.frameSelection).toBe(false);
     app.stack = [c];
     (app as unknown as { show(c: unknown): void }).show(c);
     await new Promise(r => setTimeout(r, 0));
     expect(app.selection).toEqual({ kind: "route", line: "ZL1", variant: "v1" });
     expect(fits).toEqual([]);
 
-    // Picking a line adds it, but does not call fit().
-    app.toggleLine("ZL2");
+    // Opening from search/card/link restores normal framing.
+    const c2 = routeCard("ZL2", "v1");
+    app.open(c2);
+    expect(app.frameSelection).toBe(true);
+    app.stack = [c2];
+    (app as unknown as { show(c: unknown): void }).show(c2);
     await new Promise(r => setTimeout(r, 0));
-    expect(app.selected).toContain("ZL2");
-    expect(fits).toEqual([]);
+    expect(fits).toEqual([["ZL2"]]);
 
     // Planner preview still frames the map.
     app.showTrip([{ id: "ZL3", variants: ["v1"] }]);
     await new Promise(r => setTimeout(r, 0));
-    expect(fits).toEqual([["ZL3"]]);
-
-    // Unlocking resumes normal selection fit().
-    app.toggleZoomLock();
-    expect(app.zoomLocked).toBe(false);
-    app.toggleLine("ZL4");
-    await new Promise(r => setTimeout(r, 0));
-    expect(fits).toEqual([["ZL3"], ["ZL4"]]);
+    expect(fits).toEqual([["ZL2"], ["ZL3"]]);
 
     vi.stubGlobal("fetch", () => new Promise(() => {}));
   });

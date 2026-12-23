@@ -562,19 +562,28 @@
       layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ffffff", "line-width": 9 } }, under);
     m.addLayer({ id: "trip-plan-ride", type: "line", source: "trip-plan", filter: ride,
       layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 5 } }, under);
+    const walkColor = dark ? "#B8C4D4" : "#4A5568";
+    const walkCasing = dark ? "#1B1D21" : "#FFFFFF";
+    const walkDash = [2.2, 1.6];
+    m.addLayer({ id: "trip-plan-walk-casing", type: "line", source: "trip-plan", filter: ["==", ["get", "kind"], "walk"],
+      layout: { "line-join": "round", "line-cap": "butt" },
+      paint: { "line-color": walkCasing, "line-width": 6.5, "line-dasharray": walkDash } }, under);
     m.addLayer({ id: "trip-plan-walk", type: "line", source: "trip-plan", filter: ["==", ["get", "kind"], "walk"],
-      layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": "#5f6368", "line-width": 4, "line-dasharray": [0, 2] } }, under);
+      layout: { "line-join": "round", "line-cap": "butt" },
+      paint: { "line-color": walkColor, "line-width": 4.5, "line-dasharray": walkDash } }, under);
     // While following («Ακολούθησέ τη»): the active step is brighter and wider; its properties come from planFC.
     const on = ["==", ["get", "active"], true] as ["==", ["get", string], boolean];
     const walk = ["==", ["get", "kind"], "walk"] as ["==", ["get", string], string];
-    m.addLayer({ id: "trip-plan-active-casing", type: "line", source: "trip-plan", filter: on,
+    m.addLayer({ id: "trip-plan-active-casing", type: "line", source: "trip-plan", filter: ["all", ride, on] as FilterSpecification,
       layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ffffff", "line-width": 11 } }, under);
     m.addLayer({ id: "trip-plan-active-ride", type: "line", source: "trip-plan", filter: ["all", ride, on] as FilterSpecification,
       layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 7 } }, under);
+    m.addLayer({ id: "trip-plan-active-walk-casing", type: "line", source: "trip-plan", filter: ["all", walk, on] as FilterSpecification,
+      layout: { "line-join": "round", "line-cap": "butt" },
+      paint: { "line-color": walkCasing, "line-width": 9, "line-dasharray": walkDash } }, under);
     m.addLayer({ id: "trip-plan-active-walk", type: "line", source: "trip-plan", filter: ["all", walk, on] as FilterSpecification,
-      layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": "#5f6368", "line-width": 7, "line-dasharray": [0, 2] } }, under);
+      layout: { "line-join": "round", "line-cap": "butt" },
+      paint: { "line-color": walkColor, "line-width": 7, "line-dasharray": walkDash } }, under);
   }
 
   // The train under a click (finger margin r), the nearest if several.
@@ -588,7 +597,7 @@
     return hits.sort((a, b) => d(a) - d(b))[0] ?? null;
   }
   const openTrain = (f: MapGeoJSONFeature) =>
-    app.open(app.cardOfTrain({ kind: f.properties.kind === "metro" ? "metro" : "suburban", id: String(f.properties.id) }));
+    app.open(app.cardOfTrain({ kind: f.properties.kind === "metro" ? "metro" : "suburban", id: String(f.properties.id) }), { frame: false });
 
   // The metro or suburban station under a click, with a finger-sized margin r; the nearest if several.
   function nearestStation(m: MlMap, p: { x: number; y: number }, r = 10) {
@@ -601,7 +610,7 @@
   }
   const openStation = (f: MapGeoJSONFeature) =>
     app.open(f.layer.id === "suburban-station" ? railStationCard(String(f.properties.id), String(f.properties.name))
-      : stationCard(String(f.properties.name), String(f.properties.lines ?? "").split(" ")));
+      : stationCard(String(f.properties.name), String(f.properties.lines ?? "").split(" ")), { frame: false });
 
 
   // The bus stop under a click, with a finger-sized margin; the nearest if several.
@@ -921,7 +930,7 @@
     el.onclick = ev => {
       if (app.stopFix || app.addressPin) return;   // the map dispatcher puts the pin under the finger
       ev.stopPropagation();
-      app.open(busVehicleCard(e.line, e.id));
+      app.open(busVehicleCard(e.line, e.id), { frame: false });
     };
     // The same shape as a city vehicle (its mode's pictogram, the delay a dot on its shoulder), in the line's colour,
     // its line under it. In Athens and Thessaloniki the live level is a ring round it instead of the dot (app.css).
@@ -1032,7 +1041,7 @@
     });
     m.touchZoomRotate.disableRotation();
     m.addControl(new NavigationControl({ showCompass: false }), "top-right");
-    m.addControl({ onAdd: () => locateRow, onRemove: () => locateRow.remove() }, "top-right");
+    m.addControl({ onAdd: () => locateCtl, onRemove: () => locateCtl.remove() }, "top-right");
     // MapLibre shows the credits open until the first drag: on a phone they cover the map. They fold after a few
     // seconds instead, to a © mark (app.css); a tap on the © opens them again (#34: they must be seen first).
     // A tap on the © before then is the user's choice: the timer stops.
@@ -1163,7 +1172,7 @@
       const city = nearestCity(m, e.point);
       if (city) {
         popup.remove();
-        app.open(busVehicleCard(String(city.properties.line), String(city.properties.id)));
+        app.open(busVehicleCard(String(city.properties.line), String(city.properties.id)), { frame: false });
         return;
       }
       const stop = m.queryRenderedFeatures(e.point, { layers: ["stops"] })[0];
@@ -1171,14 +1180,14 @@
         // Its card at once: it shows from the stop's board until the stop index loads (AppState.show, which also
         // drops a late index answer once another card is on top).
         popup.remove();
-        app.open(busStopCard(String(stop.properties.id), String(stop.properties.name)));
+        app.open(busStopCard(String(stop.properties.id), String(stop.properties.name)), { frame: false });
         return;
       }
       const bus = nearestBusStop(m, e.point);
       if (bus) {
         popup.remove();
         const i = Number(bus.properties.i), s = app.stopIx?.s[i];
-        if (s?.[3]) return app.open(busStopCard(s[3], s[0]));
+        if (s?.[3]) return app.open(busStopCard(s[3], s[0]), { frame: false });
         return;
       }
       const station = nearestStation(m, e.point);
@@ -1207,7 +1216,7 @@
         return;
       }
       const route = m.queryRenderedFeatures(e.point, { layers: ["routes-hit"] })[0];
-      if (route) return app.open(routeCard(String(route.properties.line), String(route.properties.variant)));
+      if (route) return app.open(routeCard(String(route.properties.line), String(route.properties.variant)), { frame: false });
       if (app.municipalOn) {
         const near = (r: number) => m.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]],
           { layers: ["municipal-stop", "municipal-hit"] });
@@ -1216,7 +1225,7 @@
         const c = muni?.properties.kind === "stop"
           ? { kind: "stop" as const, id: `muni:${String(muni.properties.sid).replace(/^osm:/, "")}`, title: String(muni.properties.name) }
           : muni ? muniCardOf(String(muni.properties.rid)) : null;
-        if (c) { popup.remove(); return app.open(c); }
+        if (c) { popup.remove(); return app.open(c, { frame: false }); }
       }
       const box: [[number, number], [number, number]] = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
       const seg = app.speedOn ? m.queryRenderedFeatures(box, { layers: ["speed"] })[0] : undefined;
@@ -1670,7 +1679,7 @@
       el.textContent = savedPlaceEmoji(sp);
       el.title = savedPlaceLabel(sp);
       el.setAttribute("aria-label", savedPlaceLabel(sp));
-      el.addEventListener("click", e => { e.stopPropagation(); if (!app.stopFix) app.openPlace(sp.place); });
+      el.addEventListener("click", e => { e.stopPropagation(); if (!app.stopFix) app.openPlace(sp.place, { frame: false }); });
       const at = sp.place.pts[0];
       return new Marker({ element: el, anchor: "center", subpixelPositioning: true })
         .setLngLat([at[1], at[0]]).addTo(map!);
@@ -1751,8 +1760,8 @@
     pinEl.classList.remove("drop");
     void pinEl.offsetWidth;   // restart the drop animation
     pinEl.classList.add("drop");
-    const isSelectionPin = !point && !app.selectedPlace;
-    untrack(() => { if (!isSelectionPin || !app.zoomLocked) focusOn(at, STOP_ZOOM); });
+    const isSelectionPin = !point;
+    untrack(() => { if (!isSelectionPin || app.frameSelection) focusOn(at, STOP_ZOOM); });
   });
 
   // «Λάθος θέση;»: a blue pin the user drags to where the pole stands, from the stop's map position (the red
@@ -1814,7 +1823,7 @@
     const at: LngLat | null = e ? e.mover.pos ?? e.pos : c ? [c.lon, c.lat] : null;
     if (!at) return;
     focusKey = key;
-    untrack(() => { if (!app.zoomLocked) focusOn(at, VEHICLE_ZOOM); });
+    untrack(() => { if (app.frameSelection) focusOn(at, VEHICLE_ZOOM); });
   });
 
   $effect(() => {
@@ -1873,35 +1882,15 @@
     }
   });
 
-  // The locate button and explore/zoom-lock toggle (a MapLibre control row under the zoom buttons).
-  const locateRow = document.createElement("div");
-  locateRow.className = "maplibregl-ctrl locate-row";
-  const zoomLockCtl = document.createElement("div");
-  zoomLockCtl.className = "maplibregl-ctrl-group zoom-lock-ctl";
-  const zoomLockBtn = document.createElement("button");
-  zoomLockBtn.type = "button";
-  zoomLockBtn.className = "zoom-lock";
-  zoomLockBtn.onclick = () => app.toggleZoomLock();
-  zoomLockCtl.append(zoomLockBtn);
+  // The locate button (a MapLibre control under the zoom buttons).
   const locateCtl = document.createElement("div");
-  locateCtl.className = "maplibregl-ctrl-group";
+  locateCtl.className = "maplibregl-ctrl maplibregl-ctrl-group";
   const locateBtn = document.createElement("button");
   locateBtn.type = "button";
   locateBtn.className = "locate";
   locateBtn.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="5.2"/><circle class="core" cx="10" cy="10" r="2"/><path d="M10 1.5v2.8M10 15.7v2.8M1.5 10h2.8M15.7 10h2.8"/></svg>';
   locateBtn.onclick = locateClick;
   locateCtl.append(locateBtn);
-  locateRow.append(zoomLockCtl, locateCtl);
-  const LOCK_SVG_CLOSED = '<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M6.8 9V6.5a3.2 3.2 0 0 1 6.4 0V9"/></svg>';
-  const LOCK_SVG_OPEN = '<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M6.8 9V6.5a3.2 3.2 0 0 1 6.2-1"/></svg>';
-  $effect(() => {
-    const locked = app.zoomLocked;
-    const label = locked ? "Ξεκλείδωμα ζουμ (αυτόματη εστίαση στην επιλογή)" : "Κλείδωμα ζουμ (να μην μετακινείται ο χάρτης στην επιλογή)";
-    zoomLockBtn.innerHTML = locked ? LOCK_SVG_CLOSED : LOCK_SVG_OPEN;
-    zoomLockBtn.title = label;
-    zoomLockBtn.setAttribute("aria-label", label);
-    zoomLockBtn.setAttribute("aria-pressed", String(locked));
-  });
   $effect(() => {
     const s = locState, f = follow;
     locateBtn.dataset.state = s === "on" && f ? "follow" : s;

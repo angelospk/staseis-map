@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipOf, findLines, findStops, lineStopPoints, pushRecent, toggleChip, type Recent, type StopEntry } from "../src/lib/finder";
+import { chipOf, findLines, findStops, lineStopPoints, pushRecent, stepActiveIndex, toggleChip, type Recent, type StopEntry } from "../src/lib/finder";
 import type { V2Line } from "../src/lib/v2";
 
 const line = (id: string, mode: string, label: string | null, name: string, name_en: string | null = null): V2Line =>
@@ -102,5 +102,32 @@ describe("lineStopPoints", () => {
     s[0][2] = 37.95; s[0][3] = 23.6;
     expect(lineStopPoints(s, "oasa:040")).toEqual([[23.6, 37.95]]);
     expect(lineStopPoints(s, "stasy:M3")).toEqual([]);
+  });
+});
+
+describe("stepActiveIndex", () => {
+  it("returns -1 when the list is empty", () => {
+    expect(stepActiveIndex(-1, 1, 0)).toBe(-1);
+    expect(stepActiveIndex(0, -1, 0)).toBe(-1);
+    expect(stepActiveIndex(2, 1, -1)).toBe(-1);
+  });
+  it("moves forward from -1 to 0 and wraps from last to first", () => {
+    expect(stepActiveIndex(-1, 1, 3)).toBe(0);
+    expect(stepActiveIndex(0, 1, 3)).toBe(1);
+    expect(stepActiveIndex(1, 1, 3)).toBe(2);
+    expect(stepActiveIndex(2, 1, 3)).toBe(0);
+  });
+  it("moves backward from -1 or 0 to last and steps down normally", () => {
+    expect(stepActiveIndex(-1, -1, 3)).toBe(2);
+    expect(stepActiveIndex(0, -1, 3)).toBe(2);
+    expect(stepActiveIndex(2, -1, 3)).toBe(1);
+    expect(stepActiveIndex(1, -1, 3)).toBe(0);
+  });
+  it("handles a single item and out-of-range indices", () => {
+    expect(stepActiveIndex(-1, 1, 1)).toBe(0);
+    expect(stepActiveIndex(0, 1, 1)).toBe(0);
+    expect(stepActiveIndex(0, -1, 1)).toBe(0);
+    expect(stepActiveIndex(9, 1, 3)).toBe(0);
+    expect(stepActiveIndex(9, -1, 3)).toBe(2);
   });
 });

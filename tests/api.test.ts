@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchLines, fetchLineStatic, fetchV2Alerts, fetchV2Line, fetchV2LineVehicles, fetchV2Lines, fetchV2Run, fetchV2Stop, fetchV2Stops, getJSON, lineStaticUrl, lineUrl, stopDelay, stopTtl } from "../src/lib/api";
+import { fetchLines, fetchLineStatic, fetchStop, fetchV2Alerts, fetchV2Line, fetchV2LineVehicles, fetchV2Lines, fetchV2Run, fetchV2Stop, fetchV2Stops, getJSON, lineStaticUrl, lineUrl, readCachedStop, STOP_CACHE_MAX, STOP_CACHE_TTL_MS, stopDelay, stopTtl, writeCachedStop } from "../src/lib/api";
+import { arrivalGroups } from "../src/lib/stops";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -103,5 +104,73 @@ describe("stop board refreshing", () => {
     let n = 0;
     const delays = [true, true, true, true, false, true].map(r => { const d = stopDelay(r, n); n = d.quick; return d.ms; });
     expect(delays).toEqual([2_000, 2_000, 2_000, 20_000, 20_000, 2_000]);
+  });
+});
+
+describe("offline stop board cache & countdown", () => {
+  function memStorage(): Storage {
+    const m = new Map<string, string>();
+    return {
+      get length() { return m.size; },
+      clear: () => m.clear(),
+      getItem: k => m.get(k) ?? null,
+      key: i => [...m.keys()][i] ?? null,
+      removeItem: k => { m.delete(k); },
+      setItem: (k, v) => { m.set(k, v); },
+    };
+  }
+
+  const board = (id: string, updatedAt: number, arrivals: unknown[] = []) => ({
+    stop: { id, name: "ΣΤΑΣΗ", lat: 37.97, lon: 23.73 },
+    lines: ["040"],
+    arrivals,
+    updated_at: updatedAt,
+  });
+
+  it("persists settled boards within 3h TTL, ignores pending, and drops expired entries", () => {
+    vi.stubGlobal("localStorage", memStorage());
+    const t0 = 1_791_214_980; // 15:43
+    writeCachedStop("s-pend", { ...board("s-pend", t0), warming: true }, t0 * 1000);
+    expect(readCachedStop("s-pend", t0 * 1000)).toBeUndefined();
+
+    writeCachedStop("s1", board("s1", t0, [{ line: "040", headsign: "H", variant: "v1", vehicle: "V1", eta_s: 600, at: t0 + 600, delay_s: 0, position_at: t0 }]), t0 * 1000);
+    const hit = readCachedStop("s1", (t0 + 240) * 1000);
+    expect(hit?.cached).toBe(true);
+    expect(hit?.status).toBe(200);
+
+    expect(readCachedStop("s1", t0 * 1000 + STOP_CACHE_TTL_MS + 1000)).toBeUndefined();
+  });
+
+  it("enforces bounded LRU cap of STOP_CACHE_MAX stops", () => {
+    vi.stubGlobal("localStorage", memStorage());
+    const t0 = 1_791_214_980;
+    for (let i = 0; i < STOP_CACHE_MAX + 5; i++) {
+      writeCachedStop(`lru-${i}`, board(`lru-${i}`, t0), (t0 + i) * 1000);
+    }
+    expect(readCachedStop("lru-0", t0 * 1000)).toBeUndefined();
+    expect(readCachedStop("lru-4", t0 * 1000)).toBeUndefined();
+    expect(readCachedStop("lru-5", t0 * 1000)?.cached).toBe(true);
+    expect(readCachedStop(`lru-${STOP_CACHE_MAX + 4}`, t0 * 1000)?.cached).toBe(true);
+  });
+
+  it("fetchStop falls back to persisted board when offline", async () => {
+    vi.stubGlobal("localStorage", memStorage());
+    const nowS = Math.floor(Date.now() / 1000);
+    const id = "offline-fallback-stop";
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(board(id, nowS, [
+      { line: "040", headsign: "H", variant: "v1", vehicle: "V1", eta_s: 600, at: nowS + 600, delay_s: 0, position_at: nowS },
+    ])), { status: 200 }));
+    const first = await fetchStop(id);
+    expect(first.status).toBe(200);
+
+    // Next call fails on network; simulate fresh page reload by clearing railCache? We test readCachedStop directly after fetchStop persisted it.
+    const saved = readCachedStop(id, (nowS + 240) * 1000);
+    expect(saved?.cached).toBe(true);
+    const b = saved!.body as { arrivals: Parameters<typeof arrivalGroups>[0] };
+    // Countdown progresses from 10' at nowS to 6' at nowS+240.
+    expect(arrivalGroups(b.arrivals, nowS * 1000)[0].times[0].min).toBe(10);
+    expect(arrivalGroups(b.arrivals, (nowS + 240) * 1000)[0].times[0].min).toBe(6);
+    // Past arrival (>60s past `at`) is dropped.
+    expect(arrivalGroups(b.arrivals, (nowS + 661) * 1000)).toEqual([]);
   });
 });

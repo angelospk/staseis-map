@@ -11,6 +11,30 @@ export interface MetroData { source: string; lines: MetroLine[]; stations: Metro
 // Interchanges the feed names differently per line (ΣΥΝΤΑΓΜΑ / Σύνταγμα (Κέντρο), 76 m): a station
 // also lists the lines of every other station this close.
 export const TRANSFER_M = 150;
+function isTram(id: string): boolean { return id.startsWith("T"); }
+
+/** Merge duplicate platform records at one metro interchange. */
+export function mergeMetroStations(stations: MetroStation[]): MetroStation[] {
+  const out: MetroStation[] = [];
+  for (const station of stations) {
+    const metro = new Set(station.lines.filter(id => !isTram(id)));
+    const i = out.findIndex(other =>
+      [...metro].some(id => other.lines.includes(id)) &&
+      distanceM([station.lon, station.lat], [other.lon, other.lat]) <= TRANSFER_M);
+    if (i < 0) {
+      out.push({ ...station, lines: [...station.lines] });
+      continue;
+    }
+    const other = out[i];
+    const stationCanonical = !isTram(station.lines[0] ?? "");
+    const otherCanonical = !isTram(other.lines[0] ?? "");
+    const canonical = stationCanonical && !otherCanonical ? station : other;
+    const lines = [...new Set([...canonical.lines, ...(canonical === station ? other.lines : station.lines)])];
+    out[i] = { ...canonical, lines };
+  }
+  return out;
+}
+
 export function linkTransfers(stations: MetroStation[]): MetroStation[] {
   return stations.map(s => {
     const lines = [...s.lines];
@@ -39,12 +63,13 @@ export async function loadMetro(): Promise<MetroData> {
 // The pinned lines' tracks and every station; `sel` marks the tapped one.
 export function metroFC(data: MetroData, shown: string[], station: string | null): GeoJSON.FeatureCollection {
   const color = new Map(data.lines.map(l => [l.id, l.color]));
+  const stations = mergeMetroStations(data.stations);
   return {
     type: "FeatureCollection",
     features: [
       ...data.lines.filter(l => shown.includes(l.id)).map((l): GeoJSON.Feature => ({ type: "Feature",
         geometry: { type: "MultiLineString", coordinates: l.paths }, properties: { kind: "line", id: l.id, color: l.color } })),
-      ...data.stations.map((s): GeoJSON.Feature => ({ type: "Feature", geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+      ...stations.map((s): GeoJSON.Feature => ({ type: "Feature", geometry: { type: "Point", coordinates: [s.lon, s.lat] },
         properties: { kind: "station", glyph: s.lines[0]?.startsWith("T") ? "tramlogo" : "logo", name: s.name, lines: s.lines.join(" "), color: color.get(s.lines[0]) ?? "#666666",
           hub: s.lines.length > 1, sel: s.name === station } })),
     ],

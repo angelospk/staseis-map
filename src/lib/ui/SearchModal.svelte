@@ -16,7 +16,7 @@
   import type { Place } from "../geo";
   import { towardsOfId } from "../towards";
   import Toward from "./Toward.svelte";
-  import { chipOf, findLines, findMuniLines, findMuniStops, findStops, lineStopPoints, pushRecent, toggleChip, type Chip, type MuniStopHit, type Recent, type StopEntry } from "../finder";
+  import { chipOf, findLines, findMuniLines, findMuniStops, findStops, lineStopPoints, pushRecent, stepActiveIndex, toggleChip, type Chip, type MuniStopHit, type Recent, type StopEntry } from "../finder";
   import type { MuniCard } from "../muniLine";
   import type { V2Line } from "../v2";
   import type { AppState } from "../state.svelte";
@@ -39,6 +39,8 @@
   let resultsEl: HTMLDivElement | undefined = $state();
   let opener: Element | null = null;
   let shown = $state(PAGE);   // rows of one group, with the kind filter on it: «Περισσότερα» adds a page
+  let activeIdx = $state(-1);
+  let activeId = $state<string | undefined>(undefined);
 
   const kind = $derived(app.finder ?? "all");
   const isOpen = $derived(!!app.finder);
@@ -86,7 +88,7 @@
       void tick().then(() => input?.focus());
     });
   });
-  $effect(() => { void app.finder; void query; void chips; shown = PAGE; });
+  $effect(() => { void isOpen; void app.finder; void query; void chips; shown = PAGE; activeIdx = -1; });
   // Closed from anywhere (Escape, backdrop, a city picker): the next open starts clean.
   $effect(() => {
     if (!isOpen) {
@@ -137,7 +139,7 @@
     close();
     app.open({ kind: "line", id, title: label });
     // A bus line frames its route once the route loads (showRoute); the other modes frame their stops.
-    if (!isBusId(id) && !app.zoomLocked) app.fitPoints(lineStopPoints(stops, id));
+    if (!isBusId(id)) app.fitPoints(lineStopPoints(stops, id));
   }
   // A searched place: centre and pin it on the map with «Διαδρομή προς εδώ» and nearby stops (PlaceCard).
   function openPlace(p: Place) {
@@ -236,28 +238,66 @@
       dragFromResults = false;
       if (shouldClose) close();
     };
+    const onHover = (e: PointerEvent) => {
+      const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("button.cityhit, button.pick");
+      if (!btn || !el.contains(btn)) return;
+      const idx = selectable().indexOf(btn);
+      if (idx >= 0 && idx !== activeIdx) activeIdx = idx;
+    };
     el.addEventListener("touchstart", onStart, { passive: true });
     el.addEventListener("touchmove", onMove, { passive: false });
     el.addEventListener("touchend", onEnd, { passive: true });
     el.addEventListener("touchcancel", onEnd, { passive: true });
+    el.addEventListener("pointerover", onHover);
     return () => {
       el.removeEventListener("touchstart", onStart);
       el.removeEventListener("touchmove", onMove);
       el.removeEventListener("touchend", onEnd);
       el.removeEventListener("touchcancel", onEnd);
+      el.removeEventListener("pointerover", onHover);
     };
   }
 
+  const selectable = () => resultsEl ? [...resultsEl.querySelectorAll<HTMLButtonElement>("button.cityhit, button.pick")] : [];
+
+  function syncActive(scroll = false) {
+    const rows = selectable();
+    if (activeIdx >= rows.length) activeIdx = -1;
+    let nextId: string | undefined;
+    rows.forEach((el, i) => {
+      const id = `search-opt-${i}`;
+      if (el.id !== id) el.id = id;
+      const on = i === activeIdx;
+      el.classList.toggle("active", on);
+      el.setAttribute("aria-selected", on ? "true" : "false");
+      if (on) {
+        nextId = id;
+        if (scroll) el.scrollIntoView({ block: "nearest" });
+      }
+    });
+    activeId = nextId;
+  }
+
+  $effect(() => {
+    void isOpen; void activeIdx; void empty; void loading; void cap;
+    void cityHits; void foundLines; void foundStops; void foundMuniLines; void foundMuniStops; void foundPlaces;
+    void app.favs.lines; void app.favs.stops; void recent;
+    void tick().then(() => syncActive(false));
+  });
+
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
-    else if (e.key === "Enter" && e.target === input) {
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const rows = selectable();
+      if (!rows.length) return;
+      e.preventDefault();
+      activeIdx = stepActiveIndex(activeIdx, e.key === "ArrowDown" ? 1 : -1, rows.length);
+      syncActive(true);
+    } else if (e.key === "Enter" && e.target === input) {
       e.preventDefault();   // else the key goes on to the opener, focused again by close(), and opens the modal again
-      const l = foundLines[0], s = foundStops[0];
-      if (l) openLine(l.id, lineLabel(l));
-      else if (s) openStop(s[0], s[1]);
-      else if (foundMuniLines[0]) openMuniLine(foundMuniLines[0]);
-      else if (foundMuniStops[0]) openMuniStop(foundMuniStops[0]);
-      else if (foundPlaces[0]) openPlace(foundPlaces[0]);
+      const rows = selectable();
+      const target = activeIdx >= 0 ? rows[activeIdx] : rows[0];
+      target?.click();
     }
   }
 </script>
@@ -319,7 +359,8 @@
         <div class="field" class:has-q={!!query}>
           <input bind:this={input} bind:value={query} type="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
             placeholder={saveHomeMode ? "Γράψε διεύθυνση ή περιοχή" : "Στάση, γραμμή ή μέρος, π.χ. Σύνταγμα, 040"}
-            aria-label={saveHomeMode ? "Αναζήτηση σπιτιού" : "Αναζήτηση γραμμής, στάσης ή μέρους"} />
+            aria-label={saveHomeMode ? "Αναζήτηση σπιτιού" : "Αναζήτηση γραμμής, στάσης ή μέρους"}
+            aria-activedescendant={activeId} />
           {#if query}
             <button type="button" class="clear" aria-label="Καθαρισμός αναζήτησης"
               onclick={() => { query = ""; input?.focus(); }}>×</button>
@@ -466,7 +507,8 @@
   .cityhit { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 58px; padding: 8px 12px;
     border: 1.5px solid var(--accent); border-radius: 14px; background: var(--accent-soft); color: var(--fg); font: inherit;
     text-align: left; cursor: pointer; }
-  .cityhit:hover { filter: brightness(1.04); }
+  .cityhit:hover, .cityhit:global(.active) { filter: brightness(1.04); }
+  .cityhit:global(.active) { outline: 2px solid var(--accent); outline-offset: -2px; }
   .cityico { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
     background: var(--accent); color: var(--on-accent); }
   .citytxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -482,7 +524,7 @@
   .row { display: flex; align-items: center; }
   .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px; border: 0; border-radius: 8px;
     background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-  .pick:hover { background: var(--control); }
+  .pick:hover, .pick:global(.active) { background: var(--control); }
   .pill { flex: none; min-width: 40px; padding: 2px 8px; border-radius: 10px; background: var(--c); color: var(--t); font-weight: 700; text-align: center; font-size: 13px; }
   .pill.muni { --c: #6b5b8f; --t: #fff; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

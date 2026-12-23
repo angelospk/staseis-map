@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { bottomSheet, type Place } from "../sheetDrag";
-  import { boardPending, fetchLineStatic, fetchStop, peekStop, stopDelay } from "../api";
+  import { boardPending, fetchLineStatic, fetchStop, peekStop, stopDelay, type CachedStopResult } from "../api";
   import { alertLinesAt, arrivalGroups, arrivalNote, boardLines, headTo, lineTowardAt, linesAt, linesToWarm, mineFirst, timeText, toward, twins, boardFallback, signCode, type ArrivalGroup, type ArrivalTime, type StopBoard } from "../stops";
   import Bell from "./Bell.svelte";
   import type { AppState } from "../state.svelte";
@@ -96,10 +96,12 @@
   }
   const REFRESH_MS = 20_000, QUICK_RETRY_MS = 2_000;
   let failed = $state(false);
+  let fromCache = $state(false);
   let updated = $state<number | null>(null);   // server time of the last board that loaded: «τελ. ενημέρωση: 23:08:40»
   let now = $state(Date.now());   // set from app.serverMs() when a stop opens
   const groups = $derived(board ? arrivalGroups(board.arrivals, now) : []);
-  const coverageKnown = $derived(!!board && !failed && !boardPending(board));
+  const coverageKnown = $derived(!!board && !failed && !fromCache && !boardPending(board));
+  const hhmm = (ms: number) => new Intl.DateTimeFormat("el-GR", { timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(ms));
   const split = $derived(mineFirst(groups, mine));
   const shown = $derived(showAll ? groups : split.mine);
   const also = $derived(showAll ? [] : split.also.slice(0, 4));
@@ -130,22 +132,31 @@
   }
   const variantsOf = (line: string) => lines.find(l => l.line === line)?.variants ?? [];
 
-  const boardOf = (r: FetchResult | undefined) => {
+  const boardOf = (r: CachedStopResult | FetchResult | undefined) => {
     const b = r?.body as StopBoard | null | undefined;
     return r?.status === 200 && b && typeof b.stop === "object" && b.stop && Array.isArray(b.arrivals) ? b : null;
   };
+  const boardTime = (b: StopBoard, r: CachedStopResult | undefined, fallbackMs: number) =>
+    b.updated_at > 0 ? b.updated_at * 1000 : (r?.at ?? fallbackMs);
 
   $effect(() => {
     const sid = id;
     board = null;
     updated = null;
+    fromCache = false;
     failed = !sid;   // an index from before the ids: no live arrivals
     if (!sid) return;
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let busy = false, misses = 0, soon = 0;
     now = app.serverMs();
-    board = boardOf(peekStop(sid));
+    const peeked = peekStop(sid);
+    const pb = boardOf(peeked);
+    board = pb;
+    if (pb && peeked?.cached) {
+      fromCache = true;
+      updated = boardTime(pb, peeked, now);
+    }
     const load = async () => {
       if (busy) return;
       clearTimeout(timer);
@@ -159,14 +170,16 @@
         const b = boardOf(r);
         if (b) {
           board = b;
-          updated = now;
+          fromCache = !!r.cached;
+          updated = r.cached ? boardTime(b, r, now) : now;
           // Loaded once per page (api.ts): a tapped bus then shows its stops ahead with no wait.
           for (const l of linesToWarm(b.arrivals)) void fetchLineStatic(l).catch(() => {});
         }
         // Nothing shown yet and the first try lost on the network (a weak phone network): once more in 2 s, still «Φόρτωση».
-        misses = b ? 0 : misses + 1;
+        const okLive = !!b && !r.cached;
+        misses = okLive ? 0 : misses + 1;
         quick = !board && misses === 1 && r?.status === 0;   // a 429 or 5xx keeps the long wait
-        failed = !b && !quick;
+        failed = !okLive && !quick;
         const d = stopDelay(boardPending(b), soon);
         soon = d.quick;
         again = d.ms;
@@ -237,6 +250,9 @@
       </div>
     {/if}
     {#if board}
+      {#if (fromCache || failed) && updated}
+        <p class="cache-note" role="status">Εκτίμηση από {hhmm(updated)} · οι χρόνοι ενδέχεται να έχουν αλλάξει</p>
+      {/if}
       <!-- The live region stays mounted: the list and its empty state both speak when they change. -->
       <div aria-live="polite">
       {#if shown.length}
@@ -384,6 +400,7 @@
     color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
   .quiet .qto { margin-right: 6px; }
   .empty { margin: 12px 0; font-size: 13px; }
+  .cache-note { margin: 4px 0 6px; font-size: 12px; color: var(--muted); }
   .on { margin-bottom: 8px; color: var(--accent); }
   .link { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
   .src { margin: 10px 0 0; font-size: 11px; }

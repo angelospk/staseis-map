@@ -61,3 +61,30 @@ export function greeklishKeys(query: string): string[] {
 const SECOND_HALF: Record<string, string> = { t: "d", p: "v", k: "g" };
 const midWord = (keys: string[]) =>
   [...new Set([...keys, ...keys.filter(k => SECOND_HALF[k[0]]).map(k => SECOND_HALF[k[0]] + k.slice(1))])];
+
+const LATIN_WORD_RE = /\b[A-Za-z]{3,}\b/g;
+
+/** Builds a greeklish-key -> accented Greek word map from words of length >= 3. */
+export function buildGreeklishDict(words: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const w of words) {
+    if (w.length < 3) continue;
+    const key = greeklish(w);
+    if (!out.has(key)) out.set(key, w);
+  }
+  return out;
+}
+
+/** Converts Latin tokens (length >= 3) in query to Greek using dict (keyed by greeklish).
+ *  Preserves numbers, punctuation and Greek tokens. Returns null if nothing changed. */
+export function greeklishToGreekQuery(query: string, dict: Map<string, string>): string | null {
+  if (!dict.size) return null;
+  let changed = false;
+  const out = query.replace(LATIN_WORD_RE, tok => {
+    const hit = dict.get(greeklish(tok));
+    if (!hit) return tok;
+    changed = true;
+    return hit;
+  });
+  return changed ? out : null;
+}

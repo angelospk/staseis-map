@@ -152,7 +152,7 @@
       app.push(busVehicleCard(nativeLine, native(v.id)));   // the map moves to the bus (MapView)
     } else {
       app.push({ kind: "vehicle", id: v.id, line: card!.id, title: `${label} → ${headsignName(v.headsign, detail?.stops)}` });
-      if (!app.zoomLocked) app.flyTo([v.position.lon, v.position.lat]);
+      app.flyTo([v.position.lon, v.position.lat]);
     }
   }
   // A bus line's map shows the chosen direction only (as a line opened from a stop does).

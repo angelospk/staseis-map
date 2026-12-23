@@ -178,6 +178,13 @@ export function toggleChip(chips: Chip[], c: Chip): Chip[] {
   return next.length === 4 ? [] : next;
 }
 
+// Next highlighted index in a keyboard-navigable result list (wrapping at both ends; -1 means none / empty list).
+export function stepActiveIndex(current: number, delta: 1 | -1, count: number): number {
+  if (count <= 0) return -1;
+  if (current < 0 || current >= count) return delta === 1 ? 0 : count - 1;
+  return (current + delta + count) % count;
+}
+
 // [lon, lat] of every stop a line serves: what the map frames when the line is picked.
 export function lineStopPoints(stops: StopEntry[], line: string): [number, number][] {
   return stops.filter(s => s[5].includes(line)).map(s => [s[3], s[2]]);

@@ -273,9 +273,10 @@ export function planSteps(it: Itinerary, r: PlanResponse): PlanStep[] {
     const from = l.from.stop ? stopName(r, l.from.stop) : "";
     const fromAt: [number, number] = [l.from.lat, l.from.lon];
     const toAt: [number, number] = [l.to.lat, l.to.lon];
+    const dur = Math.max(0, l.arrive_at - l.depart_at);
     const dist = l.distance_m ?? 0;
-    const extra = l.arrive_at - l.depart_at - dist / WALK_MPS;   // the station's minutes in this walk
-    const totalMin = Math.max(0, Math.ceil((l.arrive_at - l.depart_at) / 60));
+    const extra = l.distance_m == null ? 0 : Math.max(0, dur - Math.round(l.distance_m / WALK_MPS));   // the station's seconds in this walk
+    const totalMin = dur === 0 ? 0 : Math.max(1, Math.round(dur / 60));
     // A change from train to train inside one station: its minutes are the station's.
     if (afterRail && railRide(next) && l.from.stop != null && dist < WALK_MIN_M) {
       out.push({ kind: "station", station: from, at: fromAt, min: totalMin, change: true, line: lineLabel(next!.line ?? "") });
@@ -292,19 +293,20 @@ export function planSteps(it: Itinerary, r: PlanResponse): PlanStep[] {
         out.push({ kind: "station", station: stopName(r, l.to.stop!), at: toAt, min: Math.round(into / 60), entry: true });
         prevEnd = l.arrive_at;
       } else if (outExtra >= 60) {
-        out.push({ kind: "station", station: from, at: fromAt, min: Math.min(totalMin, Math.round(outExtra / 60)), exit: true });
+        out.push({ kind: "station", station: from, at: fromAt, min: Math.round(outExtra / 60), exit: true });
         prevEnd = l.arrive_at;
       }
       return;
     }
-    let walkMin = totalMin;
-    if (outExtra >= 60) {
-      const outMin = Math.min(walkMin, Math.round(outExtra / 60));
+    const outSec = outExtra >= 60 ? outExtra : 0;
+    const outMin = outSec > 0 ? Math.round(outSec / 60) : 0;
+    if (outSec > 0) {
       out.push({ kind: "station", station: from, at: fromAt, min: outMin, exit: true });
-      walkMin -= outMin;
     }
-    const inMin = into >= 60 ? Math.min(walkMin, Math.round(into / 60)) : 0;
-    walkMin -= inMin;
+    const inSec = into >= 60 ? into : 0;
+    const inMin = inSec > 0 ? Math.round(inSec / 60) : 0;
+    const walkSec = Math.max(0, dur - outSec - inSec);
+    const walkMin = walkSec === 0 ? 0 : Math.max(1, Math.round(walkSec / 60));
     out.push({ kind: "walk", m: dist, min: walkMin, from: fromAt, to: toAt, toName: l.to.stop ? stopName(r, l.to.stop) : null, first: n === 0 });
     if (inMin > 0) {
       out.push({ kind: "station", station: stopName(r, l.to.stop!), at: toAt, min: inMin, entry: true });

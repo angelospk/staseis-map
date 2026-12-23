@@ -119,9 +119,67 @@ export const boardPending = (body: unknown) => {
 export const stopTtl = (body: unknown) => (boardPending(body) ? 0 : 15_000);
 export const stopDelay = (refreshing: boolean, quick: number) =>
   refreshing && quick < 3 ? { ms: 2_000, quick: quick + 1 } : { ms: 20_000, quick: 0 };
-export const fetchStop = (id: string) =>
-  railGet(stopUrl(id), stopTtl(railCache.peek(stopUrl(id))?.body), async () => (await import("./mock")).mockStop(id));
-export const peekStop = (id: string) => railCache.peek(stopUrl(id));
+
+// Persistent bounded LRU cache for recent stop boards so offline visits keep counting down from `row.at`.
+const STOP_CACHE_KEY = "staseis.stopCache.v1";
+export const STOP_CACHE_MAX = 20;
+export const STOP_CACHE_TTL_MS = 3 * 3600 * 1000;
+export interface CachedStopResult extends FetchResult { cached?: true }
+interface StoredStopEntry { id: string; at: number; body: Record<string, unknown> }
+
+function loadStopStore(): StoredStopEntry[] {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const raw = localStorage.getItem(STOP_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((e): e is StoredStopEntry =>
+      !!e && typeof e === "object" && typeof e.id === "string" && typeof e.at === "number" && isObj(e.body)) : [];
+  } catch { return []; }
+}
+
+function saveStopStore(entries: StoredStopEntry[]): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(STOP_CACHE_KEY, JSON.stringify(entries));
+  } catch { /* private mode / quota */ }
+}
+
+function stopUpdatedMs(body: Record<string, unknown>, fallbackMs: number): number {
+  const u = body.updated_at;
+  return typeof u === "number" && Number.isFinite(u) && u > 0 ? u * 1000 : fallbackMs;
+}
+
+export function writeCachedStop(id: string, body: unknown, nowMs = Date.now()): void {
+  if (!isObj(body) || !Array.isArray(body.arrivals) || boardPending(body)) return;
+  const updated = body.updated_at;
+  if (typeof updated !== "number" || !Number.isFinite(updated) || updated <= 0) return;
+  const entries = loadStopStore().filter(e => e.id !== id && nowMs - stopUpdatedMs(e.body, e.at) <= STOP_CACHE_TTL_MS);
+  entries.push({ id, at: nowMs, body });
+  while (entries.length > STOP_CACHE_MAX) entries.shift();
+  saveStopStore(entries);
+}
+
+export function readCachedStop(id: string, nowMs = Date.now()): CachedStopResult | undefined {
+  const entries = loadStopStore();
+  const hit = entries.find(e => e.id === id);
+  if (!hit) return undefined;
+  if (nowMs - stopUpdatedMs(hit.body, hit.at) > STOP_CACHE_TTL_MS) return undefined;
+  return { status: 200, body: hit.body, at: hit.at, cached: true };
+}
+
+export async function fetchStop(id: string): Promise<CachedStopResult> {
+  const r = await railGet(stopUrl(id), stopTtl(railCache.peek(stopUrl(id))?.body), async () => (await import("./mock")).mockStop(id));
+  if (r.status === 200 && isObj(r.body) && Array.isArray(r.body.arrivals)) {
+    if (!boardPending(r.body)) writeCachedStop(id, r.body);
+    return r;
+  }
+  const fallback = readCachedStop(id);
+  return fallback ?? r;
+}
+
+export const peekStop = (id: string): CachedStopResult | undefined =>
+  railCache.peek(stopUrl(id)) ?? readCachedStop(id);
 
 // The unified /v2 API (v2.ts) for the cards: a Line with its patterns, its vehicles now, a Stop board, a Run.
 // A body without its main field (a source still warming up: `line: null`), or with a field of the wrong type,

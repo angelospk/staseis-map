@@ -2,7 +2,8 @@
 
 import { directionGroups, isHidden } from "./directions";
 import { ageModeOf, type AgeMode, type Only } from "./format";
-import { fetchV2Alerts, fetchCity, fetchLine, fetchLines, fetchLineStatic, fetchRailMotion, fetchStatus, fetchTile, fetchTrains } from "./api";
+import { fetchV2Alerts, fetchCity, fetchLine, fetchLines, fetchLineStatic, fetchRailMotion, fetchStatus, fetchTile, fetchTrains, getJSON } from "./api";
+import { API_BASE } from "./config";
 import { cityKey, isCityLive } from "./city";
 import { loadMetro, type MetroData } from "./metro";
 import { loadSuburban, type SuburbanData } from "./suburban";
@@ -21,7 +22,9 @@ import { hitText, type AlertHit, type AlertSpec } from "./alerts";
 import type { Rep } from "./tglink";
 import { assignSlots, colorOf, type LineColor } from "./lineColors";
 import { retryStops, stopPush, type TripShareSpec } from "./push";
-import type { Itinerary, PlanResponse, PlanStep } from "./plan";
+import { parsePlan, planSteps, planUrl, type Itinerary, type PlanResponse, type PlanStep } from "./plan";
+import { approxPoint } from "./plan";
+import { corridorDistanceM, offRouteUpdate } from "./reroute";
 import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, Status, Vehicle } from "./types";
 import { CardNav, railStepsAside, sameCard, type Card } from "./cards";
 import { busId, busNative, isBusId } from "./busNs";
@@ -181,6 +184,14 @@ export class AppState {
   private tripRemindTimer: ReturnType<typeof setTimeout> | undefined;
   // The trip being followed on the map («Ακολούθησέ τη»), and a timed trip the planner should open again.
   tripFollow = $state.raw<TripFollow | null>(null);
+  tripRerouteBusy = $state(false);
+  tripRerouteError = $state<string | null>(null);
+  tripRerouteUndo = $state.raw<TripFollow | null>(null);
+  private tripRerouteTimer: ReturnType<typeof setTimeout> | undefined;
+  private tripOffFixes = 0;
+  private tripOff = false;
+  private tripOffNear = 0;
+  private tripOffAt = -Infinity;
   tripPlannerDetail = $state.raw<string | null>(null);
   // A place from the search modal to plan a trip to: the panel opens the trip planner, which takes it as its end.
   tripTo = $state.raw<Place | null>(null);
@@ -250,10 +261,9 @@ export class AppState {
   muniStop = $state.raw<[number, number] | null>(null);   // the open municipal stop, [lon, lat] (MuniStopCard)
   muniFocus = $state.raw<{ route: MunicipalRoute; vehicles: SimVehicle[] } | null>(null);
   muniReport = $state.raw<{ stop: string | null; items: { table: MuniTimetable; line: MuniLine; shown: string[] }[] } | null>(null);
-  // Session-local explore mode: when true, selecting a line or vehicle highlights it and opens its card
-  // without moving/zooming the camera. Explicit actions (locate, stop-fix, address confirmation, planner) still move it.
-  zoomLocked = $state(false);
-  toggleZoomLock() { this.zoomLocked = !this.zoomLocked; }
+  // Whether the current selection/card should auto-frame the camera: false for direct map taps
+  // (keeps the user's zoom/pan while exploring), true for search, favourites, planner, links and in-card taps.
+  frameSelection = true;
   // Map filters; the selected vehicle is always shown.
   only = $state.raw<Only>(stored("only", { fresh: false, onTime: false },
     v => !!v && isBool((v as Only).fresh) && isBool((v as Only).onTime)));
@@ -509,7 +519,7 @@ export class AppState {
     this.writeUrl();
     if (next.includes(id)) {
       this.startLine(id);
-      void fetchLineStatic(id).then(() => { if (!this.zoomLocked) this.fit([id]); }, () => {});
+      void fetchLineStatic(id).then(() => this.fit([id]), () => {});
     } else {
       if (this.selection?.line === id) this.selection = null;
       this.closeLine(id);
@@ -544,10 +554,13 @@ export class AppState {
   }
 
   // A map tap: a new stack with this card. A tap in a card: the card goes on top.
-  open(c: Card) { this.nav?.open(c); }
-  push(c: Card) { this.nav?.push(c); }
-  back() { this.nav?.back(); }
-  closeCards() { this.nav?.close(); }
+  open(c: Card, opts?: { frame?: boolean }) {
+    this.frameSelection = opts?.frame ?? true;
+    this.nav?.open(c);
+  }
+  push(c: Card) { this.frameSelection = true; this.nav?.push(c); }
+  back() { this.frameSelection = true; this.nav?.back(); }
+  closeCards() { this.frameSelection = true; this.nav?.close(); }
   // Swaps the top card for another in the same history entry (a line card's direction).
   replaceTop(c: Card) { this.nav?.replaceTop(c); }
 
@@ -648,12 +661,12 @@ export class AppState {
     if (variant) {
       // From a vehicle's card too: the map steps back to the whole line, with its other vehicles.
       this.selection = { kind: "route", line, variant };
-      void fetchLineStatic(line).then(() => { if (this.isTop(c) && !this.zoomLocked) this.fit([line]); }, () => {});
+      void fetchLineStatic(line).then(() => { if (this.isTop(c) && this.frameSelection) this.fit([line]); }, () => {});
       return;
     }
     void fetchLineStatic(line).then(st => {
       const v = directionGroups(st)[dir ?? 0]?.variants[0] ?? Object.keys(st.variants)[0];
-      if (v && this.isTop(c)) { this.selection = { kind: "route", line, variant: v }; if (!this.zoomLocked) this.fit([line]); }
+      if (v && this.isTop(c)) { this.selection = { kind: "route", line, variant: v }; if (this.frameSelection) this.fit([line]); }
     }, (e: { status?: number }) => { if (e?.status === 404 && this.isTop(c)) this.notFound(`Άγνωστη γραμμή: ${line}.`); });
   }
 
@@ -729,8 +742,9 @@ export class AppState {
   }
 
   // Opens a searched place on the map: centres and pins it (stopPin), loads the stop index for nearby stops.
-  openPlace(p: Place) {
+  openPlace(p: Place, opts?: { frame?: boolean }) {
     if (this.stack.length) this.closeCards();
+    this.frameSelection = opts?.frame ?? true;
     this.favsOpen = false;
     this.nearOpen = false;
     this.addressPin = null;
@@ -813,7 +827,7 @@ export class AppState {
     this.selected = [...kept, ...add];
     this.writeUrl();
     for (const id of add) this.startLine(id);
-    if (add.length) void Promise.allSettled(add.map(fetchLineStatic)).then(() => { if (!this.zoomLocked) this.fit(add); });
+    if (add.length) void Promise.allSettled(add.map(fetchLineStatic)).then(() => this.fit(add));
     if (known.length > want.length)
       this.say(`Έως ${MAX_LINES} γραμμές ταυτόχρονα: έδειξα ${want.length} από τις ${known.length} αγαπημένες.`);
   }
@@ -827,7 +841,7 @@ export class AppState {
       this.selected = [...this.selected, ...fit];
       this.writeUrl();
       for (const id of fit) this.startLine(id);
-      void Promise.allSettled(fit.map(fetchLineStatic)).then(() => { if (!this.zoomLocked) this.fit(fit); });
+      void Promise.allSettled(fit.map(fetchLineStatic)).then(() => this.fit(fit));
     }
     if (fit.length < add.length)
       this.say(`Έως ${MAX_LINES} γραμμές ταυτόχρονα: έδειξα ${fit.length} από τις ${add.length} αγαπημένες.`);
@@ -939,6 +953,50 @@ export class AppState {
   startTripFollow(f: Omit<TripFollow, "active" | "preview" | "camera">) {
     this.tripPlannerDetail = null;
     this.tripFollow = { ...f, active: 0, preview: null, camera: true };
+  }
+  async rerouteTrip(from = this.myPos ? [this.myPos[1], this.myPos[0]] as [number, number] : null): Promise<boolean> {
+    const old = this.tripFollow;
+    if (!old || !from || this.tripRerouteBusy || !this.browserOnline) return false;
+    this.tripRerouteBusy = true;
+    this.tripRerouteError = null;
+    try {
+      const to = old.it.legs.at(-1)?.to;
+      if (!to) throw new Error("destination");
+      const result = await getJSON(planUrl(API_BASE, approxPoint(from), approxPoint([to.lat, to.lon]), Math.floor(Date.now() / 1000)));
+      const plan = result.status === 200 ? parsePlan(result.body) : null;
+      const it = plan?.itineraries[0];
+      if (!plan || !it) throw new Error("no route");
+      this.tripRerouteUndo = old;
+      this.tripFollow = { ...old, it, r: plan, steps: planSteps(it, plan), from: "Η θέση μου", active: 0, preview: null, camera: true };
+      clearTimeout(this.tripRerouteTimer);
+      this.tripRerouteTimer = setTimeout(() => (this.tripRerouteUndo = null), 10_000);
+      return true;
+    } catch {
+      this.tripRerouteError = "Δεν βρέθηκε νέα διαδρομή";
+      return false;
+    } finally {
+      this.tripRerouteBusy = false;
+    }
+  }
+  undoTripReroute() {
+    if (!this.tripRerouteUndo) return;
+    this.tripFollow = this.tripRerouteUndo;
+    this.tripRerouteUndo = null;
+    clearTimeout(this.tripRerouteTimer);
+  }
+  checkTripOffRoute() {
+    const f = this.tripFollow, p = this.myPos;
+    if (!f || !p || !this.browserOnline || Date.now() / 1000 - this.tripOffAt < 60) return;
+    const step = f.steps[f.active];
+    const leg = f.it.legs.find(l => l.kind === "ride" && step?.kind === "ride" && l.from.stop === step.fromStop && l.to.stop === step.toStop)
+      ?? f.it.legs[Math.min(f.active, f.it.legs.length - 1)];
+    const corridor = leg?.shape ?? [];
+    const d = corridorDistanceM([p[1], p[0]], corridor);
+    const state = offRouteUpdate(d, this.tripOffFixes, this.tripOff, this.tripOffNear);
+    this.tripOffFixes = state.farFixes;
+    this.tripOffNear = state.nearFixes;
+    this.tripOff = state.offRoute;
+    if (state.trigger) { this.tripOffAt = Date.now() / 1000; void this.rerouteTrip(); }
   }
   setTripFollowActive(n: number) {
     const f = this.tripFollow;

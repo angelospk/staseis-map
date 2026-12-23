@@ -43,6 +43,22 @@ describe("metroFC", () => {
     expect(st.find(p => p.name === "ΠΕΙΡΑΙΑΣ")).toMatchObject({ color: "#0a0", lines: "M1", hub: false });
     expect(st.find(p => p.name === "ΟΜΟΝΟΙΑ")).toMatchObject({ lines: "M1 M2", hub: true });
   });
+
+  it("merges the three M2–T6 duplicate records and keeps a pure tram stop", () => {
+    const paired: MetroData = { ...data, stations: [
+      { name: "ΣΥΝΤΑΓΜΑ", lon: 23.735739, lat: 37.975096, lines: ["M2", "M3"] },
+      { name: "Σύνταγμα (Κέντρο)", lon: 23.735288, lat: 37.974509, lines: ["T6", "M2", "M3"] },
+      { name: "ΣΥΓΓΡΟΥ-ΦΙΞ", lon: 23.726479, lat: 37.964179, lines: ["M2"] },
+      { name: "Φιξ", lon: 23.727612, lat: 37.964797, lines: ["T6", "M2"] },
+      { name: "Ν.ΚΟΣΜΟΣ", lon: 23.728515, lat: 37.957626, lines: ["M2"] },
+      { name: "Νέος Κόσμος", lon: 23.727401, lat: 37.957593, lines: ["T6", "M2"] },
+      { name: "Πικροδάφνη", lon: 23.70, lat: 37.93, lines: ["T6"] },
+    ] };
+    const stations = props(metroFC(paired, [], null), "station");
+    expect(stations.map(s => s.name)).toEqual(["ΣΥΝΤΑΓΜΑ", "ΣΥΓΓΡΟΥ-ΦΙΞ", "Ν.ΚΟΣΜΟΣ", "Πικροδάφνη"]);
+    expect(stations.slice(0, 3).every(s => s.lines.includes("M2") && s.hub)).toBe(true);
+    expect(stations.at(-1)).toMatchObject({ name: "Πικροδάφνη", lines: "T6", hub: false });
+  });
 });
 
 describe("linkTransfers", () => {

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import accents from "../src/lib/accents.json";
 import { sameStreetName } from "../src/lib/addressRules";
+import { buildGreeklishDict, greeklishToGreekQuery } from "../src/lib/search";
 import { geocode } from "../src/lib/trip";
 
 const street = (name: string) => ({ type: "Feature", geometry: { type: "Point", coordinates: [23.73, 37.98] },
@@ -408,5 +410,21 @@ describe("numbered addresses", () => {
     expect((await geocode("ΕΓΝΑΤΙΑ 15")).map(p => p.label)).toEqual(["Εγνατία 15"]);
     expect((await geocode("Εγνατία 9876")).every(p => p.address === "unconfirmed")).toBe(true);
     expect((await geocode("Εγνατία")).every(p => p.address == null)).toBe(true);
+  });
+});
+
+describe("Greeklish query fallback", () => {
+  it("transliterates Latin tokens via accents.json and leaves Greek/numbers alone", () => {
+    const dict = buildGreeklishDict(accents as string[]);
+    expect(greeklishToGreekQuery("Eschilou alimos", dict)).toBe("αισχύλου άλιμος");
+    expect(greeklishToGreekQuery("Eschilou 12 alimos", dict)).toBe("αισχύλου 12 άλιμος");
+    expect(greeklishToGreekQuery("Αισχύλου Άλιμος", dict)).toBeNull();
+    expect(greeklishToGreekQuery("12", dict)).toBeNull();
+  });
+  it("retries once with the Greek query when a Latin query returns no hits", async () => {
+    const urls = stubFetch(q => (q === "αισχύλου άλιμος" ? [street("Αισχύλου")] : []));
+    const found = await geocode("Eschilou alimos");
+    expect(urls.map(u => u.searchParams.get("q"))).toEqual(["Eschilou alimos", "αισχύλου άλιμος"]);
+    expect(found.map(p => p.label)).toEqual(["Αισχύλου"]);
   });
 });
