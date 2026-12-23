@@ -128,6 +128,7 @@
       return !!a && routineFreshLive(a.position_at, nowS, timetableOnly);
     }
     const a = [...b.arrivals].filter(x => x.source === "live").sort((x, y) => x.at - y.at)[0];
+    // V2 arrivals carry no GPS fix timestamp: without a real age the badge stays conservative (Πρόγραμμα).
     return !!a && routineFreshLive(null, nowS, timetableOnly);
   }
 

@@ -3,20 +3,26 @@
 
 import { distanceM } from "./glide";
 import { cachedStops, upcomingStops } from "./eta";
-import { evaluateDynamicLeave, leaveDelaySlipS, type DynamicLeaveEstimate } from "./leave";
+import { evaluateDynamicLeave, leaveDelaySlipS, MAX_PROJECTED_GPS_AGE_S, type DynamicLeaveEstimate } from "./leave";
 import { titleCase } from "./nearby";
+import { athensWall } from "./plan";
 import { pointAt, projectCandidates, shapeLength } from "./predict";
+import { matchDirection, type Schedule } from "./timetable";
 import type { LineLive, LineStatic, Vehicle, Variant } from "./types";
 
 export const MAX_FIX_AGE_S = 120;   // an older position says nothing about where the bus is now
 const KEEP_S = 2 * 3600;            // a fired trip is not fired again for this long
+const LOST_AFTER_HIT_S = 180;       // a locked bus missing or stale this long has passed (app's lostAfterHitS)
+const MAX_POST_HIT_S = 20 * 60;     // a locked bus is followed at most this long after its alert (app's maxPostHitS)
 const PASSED_M = 30;                // GPS noise: a bus this close past a stop is still at it
 const ALONG_FIX_M = 200;            // along_m farther than this from the fix is another shape
 const ALONG_END_M = 50;             // along_m past the shape's end is another shape
 const FIRST_DONE = "\0first";      // everyBus false: the first bus fired, no more alerts
 
 // A leave alert's first bus: followed for its single delayed update until it passes the stop.
-interface LeaveLock { line: string; vehicle: string; key: string; etaS: number; atS: number; delayedNotified: boolean }
+interface LeaveLock {
+  line: string; vehicle: string; variant: string; key: string; etaS: number; atS: number; seenAt?: number; delayedNotified: boolean;
+}
 
 // The vehicle's place along its variant shape from the server's along_m, or null when it does not fit.
 function alongPosition(variant: Variant, v: Vehicle): number | null {
@@ -179,28 +185,38 @@ export class AlertWatch {
       const lock = this.lock;
       const l = spec.lines.find(x => x.line === lock.line), st = statics[lock.line];
       const v = live[lock.line]?.vehicles.find(x => x.id === lock.vehicle);
-      if (!l || !st || !v) return [];   // a bus missing from a poll keeps its lock
-      const at = l.variants.find(x => x.id === v.variant), variant = at && st.variants[at.id], stops = variant?.stops;
-      if (nowS - v.position_at <= MAX_FIX_AGE_S && v.variant &&
-          (!at || (variant && stops && pastStop(st, stops, at.i, v)))) {
-        this.lock = null; this.done = true;
-        return [];
+      const fresh = !!v && nowS - v.position_at <= MAX_FIX_AGE_S;
+      if (fresh && v!.variant) {
+        const at = l?.variants.find(x => x.id === v!.variant), variant = at && st?.variants[at.id];
+        if (!l || !st || !at || v!.variant !== lock.variant) {
+          this.lock = null;   // off its variant or unknown data: clear the lock and select the next eligible bus
+        } else {
+          const stops = variant?.stops;
+          if (variant && stops && pastStop(st, stops, at.i, v!)) {
+            this.lock = null; this.done = true;
+            return [];
+          }
+          if (!variant || !stops || (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name)) return [];
+          lock.seenAt = nowS;
+          const got = etaOf(variant, st, v!, at.i);
+          if (!got) return [];
+          const slip = leaveDelaySlipS({ initialEtaS: lock.etaS, initialAtS: lock.atS, currentEtaS: got.eta_s, nowS, alreadyNotified: lock.delayedNotified });
+          if (slip == null) return [];
+          lock.delayedNotified = true;
+          return [{ line: lock.line, vehicle: v!.id, left: got.left, stop: stops[at.i], delay_s: v!.delay_s, eta_s: got.eta_s, leaveDelayS: slip }];
+        }
+      } else {
+        // A missing bus, an old fix or a fix of unknown variant waits in grace, then frees the alert.
+        if (nowS - (lock.seenAt ?? lock.atS) < LOST_AFTER_HIT_S && nowS - lock.atS < MAX_POST_HIT_S) return [];
+        this.lock = null;
       }
-      if (!(nowS - v.position_at <= MAX_FIX_AGE_S) || !at || !variant || !stops ||
-          (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name)) return [];
-      const got = etaOf(variant, st, v, at.i);
-      if (!got) return [];
-      const slip = leaveDelaySlipS({ initialEtaS: lock.etaS, initialAtS: lock.atS, currentEtaS: got.eta_s, nowS, alreadyNotified: lock.delayedNotified });
-      if (slip == null) return [];
-      lock.delayedNotified = true;
-      return [{ line: lock.line, vehicle: v.id, left: got.left, stop: stops[at.i], delay_s: v.delay_s, eta_s: got.eta_s, leaveDelayS: slip }];
     }
-    const ready: { hit: AlertHit; key: string }[] = [];
+    const ready: { hit: AlertHit; key: string; variant: string }[] = [];
     for (const { line, variants } of spec.lines) {
       const st = statics[line];
       if (!st) continue;
       for (const v of live[line]?.vehicles ?? []) {
-        if (!(nowS - v.position_at <= MAX_FIX_AGE_S)) continue;
+        if (!(nowS - v.position_at <= MAX_FIX_AGE_S) || !v.variant) continue;
         const at = variants.find(x => x.id === v.variant), variant = at && st.variants[at.id], stops = variant?.stops;
         if (!at || !variant || !stops || (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
         if (pastStop(st, stops, at.i, v)) continue;
@@ -208,14 +224,15 @@ export class AlertWatch {
         if (!got || got.eta_s > spec.n * 60) continue;
         const key = alertKey(line, v, at.i), old = legacyAlertKeys(line, v, at.i).find(k => this.fired.has(k));
         if (this.fired.has(key) || old != null) continue;
-        ready.push({ key, hit: { line, vehicle: v.id, left: got.left, stop: stops[at.i], delay_s: v.delay_s, eta_s: got.eta_s, leaveNow: true } });
+        ready.push({ key, variant: v.variant, hit: { line, vehicle: v.id, left: got.left, stop: stops[at.i], delay_s: v.delay_s, eta_s: got.eta_s, leaveNow: true } });
       }
     }
     if (!ready.length) return [];
     if (spec.everyBus === false) {
       const best = ready.reduce((b, x) => ((x.hit.eta_s ?? Infinity) < (b.hit.eta_s ?? Infinity) ? x : b));
       this.fired.set(best.key, nowS);
-      this.lock = { line: best.hit.line, vehicle: best.hit.vehicle, key: best.key, etaS: best.hit.eta_s!, atS: nowS, delayedNotified: false };
+      this.lock = { line: best.hit.line, vehicle: best.hit.vehicle, variant: best.variant, key: best.key,
+        etaS: best.hit.eta_s!, atS: nowS, seenAt: nowS, delayedNotified: false };
       return [best.hit];
     }
     for (const x of ready) this.fired.set(x.key, nowS);
@@ -235,19 +252,59 @@ export function hitText(h: AlertHit, stop: string): string {
   return `Το ${h.line} είναι ${h.left} στάσεις πριν από ${stop}${late}${eta}.`;
 }
 
+// Seconds until the next run of today's timetable reaches the alert's stop, from a cached schedule (the
+// app's departuresFor + plannedEtas(byStop: true)). Null when no line/variant/departure fits.
+export function timetableLeaveEta(
+  spec: AlertSpec, statics: Record<string, LineStatic>, schedules: Record<string, Schedule | null> | undefined,
+  nowS: number,
+): number | null {
+  if (spec.kind !== "leave" || !schedules) return null;
+  const wall = new Date(athensWall(nowS) * 1000);
+  const wallS = wall.getUTCHours() * 3600 + wall.getUTCMinutes() * 60 + wall.getUTCSeconds();
+  let best: number | null = null;
+  for (const l of spec.lines) {
+    const st = statics[l.line], sched = schedules[l.line];
+    if (!st || !sched || !Array.isArray(sched.directions)) continue;
+    for (const at of l.variants) {
+      const variant = st.variants[at.id];
+      if (!variant || at.i < 0 || at.i >= variant.stops.length) continue;
+      if (at.name != null && st.stops[variant.stops[at.i]]?.name.trim() !== at.name) continue;
+      const dir = matchDirection(sched.directions, variant.headsign);
+      if (!dir) continue;
+      const { known, all } = cachedStops(variant, st.stops);
+      const k = known.findIndex(s => s.i === at.i);
+      if (k < 0) continue;
+      const run = (all[k] - all[0]) / 4.2;
+      for (const d of dir.departures) {
+        const parts = String(d.t).split(":");
+        const h = parts.length >= 2 ? Number(parts[0]) : NaN, m = Number(parts[1]);
+        if (!Number.isInteger(h) || !Number.isInteger(m)) continue;
+        const dep = h * 3600 + m * 60;
+        if (dep + run < wallS - 60) continue;
+        const eta = Math.round(dep + run - wallS);
+        if (eta > 3600) continue;
+        if (best == null || eta < best) best = eta;
+      }
+    }
+  }
+  return best;
+}
+
 // The live leave estimate of an alert (the app's evaluateDynamicLeave on the nearest bus of its lines),
-// for the alert's wording in the page: «Φύγε σε 3–6′» or «Φύγε τώρα».
+// with today's timetable as fallback, for the alert's wording: «Φύγε σε 3–6′» or «Φύγε τώρα».
 export function leaveEstimateForAlert(
   spec: AlertSpec, live: Record<string, LineLive>, statics: Record<string, LineStatic>,
   nowS: number, me?: [number, number] | null, useSpeed = false,
+  schedules?: Record<string, Schedule | null>,
 ): DynamicLeaveEstimate | null {
   if (spec.kind !== "leave") return null;
-  let best: { etaS: number; positionAt: number } | null = null;
+  let best: { etaS: number; positionAt: number; delayS: number | null } | null = null;
   for (const l of spec.lines) {
     const st = statics[l.line], lv = live[l.line];
     if (!st || !lv) continue;
     for (const v of lv.vehicles) {
-      if (!(nowS - v.position_at <= MAX_FIX_AGE_S) || !v.variant) continue;
+      const age = nowS - v.position_at;
+      if (!(age >= 0 && age <= MAX_PROJECTED_GPS_AGE_S) || !v.variant) continue;
       const at = l.variants.find(x => x.id === v.variant), variant = at && st.variants[at.id], stops = variant?.stops;
       if (!at || !variant || !stops) continue;
       if (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name) continue;
@@ -255,14 +312,16 @@ export function leaveEstimateForAlert(
       const up = upcomingStops(variant, st.stops, v, useSpeed).find(x => x.i === at.i);
       if (!up) continue;
       const etaS = Math.max(0, up.at - nowS);
-      if (!best || etaS < best.etaS) best = { etaS, positionAt: v.position_at };
+      if (!best || etaS < best.etaS) best = { etaS, positionAt: v.position_at, delayS: v.delay_s };
     }
   }
-  if (!best) return null;
+  const timetableEtaS = best ? null : timetableLeaveEta(spec, statics, schedules, nowS);
+  if (!best && timetableEtaS == null) return null;
   return evaluateDynamicLeave({
     rule: { n: spec.n, marginMin: spec.marginMin ?? 3, fallbackWalkMin: spec.walkMin ?? null, dynamicWalk: true },
     nowS, me: me ?? null, stopPt: spec.at ?? null,
-    vehicleEtaS: best.etaS, vehiclePositionAt: best.positionAt,
+    vehicleEtaS: best?.etaS ?? null, vehiclePositionAt: best?.positionAt ?? null,
+    timetableEtaS, observedDelayS: best?.delayS ?? null,
   });
 }
 

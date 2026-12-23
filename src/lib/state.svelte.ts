@@ -2,7 +2,8 @@
 
 import { directionGroups, isHidden } from "./directions";
 import { ageModeOf, type AgeMode, type Only } from "./format";
-import { fetchV2Alerts, fetchCity, fetchLine, fetchLines, fetchLineStatic, fetchRailMotion, fetchStatus, fetchTile, fetchTrains, getJSON } from "./api";
+import { fetchSchedule, fetchV2Alerts, fetchCity, fetchLine, fetchLines, fetchLineStatic, fetchRailMotion, fetchStatus, fetchTile, fetchTrains, getJSON } from "./api";
+import type { Schedule } from "./timetable";
 import { API_BASE } from "./config";
 import { cityKey, isCityLive } from "./city";
 import { loadMetro, type MetroData } from "./metro";
@@ -315,10 +316,14 @@ export class AppState {
     if (!a || !lines.length || (!a.rep && this.serverNow / 1000 > a.until)) return null;
     return lines.length === a.lines.length ? a : { ...a, lines };
   });
+  // Today's timetable of a leave alert's lines, the fallback for its countdown when no bus has a GPS fix.
+  private alertSchedules = $state.raw<Record<string, Schedule | null>>({});
   // The live leave estimate of the alert (alerts.ts), for «Φύγε σε …′» / «Φύγε τώρα» in its state.
   alertLeave = $derived.by(() => {
     const a = this.alert;
-    return a?.kind === "leave" ? leaveEstimateForAlert(a, this.live, this.statics, this.serverTick / 1000, this.myPos) : null;
+    return a?.kind === "leave"
+      ? leaveEstimateForAlert(a, this.live, this.statics, this.serverTick / 1000, this.myPos, false, this.alertSchedules)
+      : null;
   });
   hits = $state.raw<ShownHit[]>([]);
   private railSpec = $state.raw<RailAlert | null>(stored("railAlert", null, isRailAlert));
@@ -1083,12 +1088,26 @@ export class AppState {
     try { localStorage.removeItem(eveningReminderKey(this.cityId)); } catch { /* private mode */ }
   }
 
+  private async loadAlertSchedules(lines: string[]) {
+    const res = await Promise.all(lines.map(async line => {
+      try {
+        const r = await fetchSchedule(line);
+        const s = r.status === 200 ? (r.body as Schedule | null) : null;
+        return [line, s && Array.isArray(s.directions) ? s : null] as const;
+      } catch { return [line, null] as const; }
+    }));
+    const next = { ...this.alertSchedules };
+    for (const [line, s] of res) next[line] = s;
+    this.alertSchedules = next;
+  }
+
   // The watcher loads with the first alert and then follows app.alert.
   setAlert(a: StopAlert | null) {
     const old = this.alertSpec;
     if (old?.push && old.push !== a?.push) void stopPush(old.push, !!old.rep);
     this.alertSpec = a;
     store("pushAlert", a?.push ? a : null);
+    if (a?.kind === "leave") void this.loadAlertSchedules(a.lines.map(l => l.line));
     if (!a || this.alertsStarted) return;
     this.alertsStarted = true;
     import("./alertWatch.svelte").then(m => m.watchAlerts(this), () => {

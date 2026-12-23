@@ -42,6 +42,9 @@ export function parseAlerts(body: unknown): Disruption[] {
   });
 }
 
+// A notice's source link goes into an href only when it is HTTPS (the app's rule).
+export const alertSafeUrl = (url: string) => (/^https:\/\//i.test(url) ? url : null);
+
 // Shown from `from` to `until` (Athens days, both included; a missing one leaves that end open); with no dates,
 // for 3 days after `published`.
 export function isActive(a: Disruption, nowMs: number): boolean {

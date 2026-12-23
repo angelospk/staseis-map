@@ -4,7 +4,7 @@
   // A modal <dialog>: focus stays in it, Escape or a tap outside closes it.
   import { fetchV2Alerts } from "../api";
   import {
-    alertAffects, alertDateText, alertImpact, alertImpactLabel, isActive, parseAlerts,
+    alertAffects, alertDateText, alertImpact, alertImpactLabel, alertSafeUrl, isActive, parseAlerts,
     sortAlertsForUser, type Disruption,
   } from "../disruptions";
   import type { AppState } from "../state.svelte";
@@ -106,6 +106,7 @@
   {@const when = alertDateText(a, app.serverNow)}
   {@const open = !!expanded[a.id]}
   {@const lines = [...new Set(a.lines.map(native))]}
+  {@const href = alertSafeUrl(a.url)}
   <article class="card" class:mine aria-label={alertImpactLabel(impact)}>
     <button type="button" class="toggle" aria-expanded={open} onclick={() => toggle(a.id)}>
       <span class="top">
@@ -124,9 +125,9 @@
         </span>
       {/if}
     </button>
-    {#if open}
+    {#if open && href}
       <div class="more-row">
-        <a href={a.url} target="_blank" rel="noopener">Άνοιγμα ανακοίνωσης ›</a>
+        <a href={href} target="_blank" rel="noopener">Άνοιγμα ανακοίνωσης ›</a>
       </div>
     {/if}
   </article>

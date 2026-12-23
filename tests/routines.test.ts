@@ -34,11 +34,12 @@ describe("routineLive", () => {
 });
 
 describe("routineFreshLive", () => {
-  it("accepts a fresh fix, a missing/zero fix stamp and rejects stale fixes or timetable-only cities", () => {
+  it("accepts only a real fresh fix and rejects missing/zero stamps, stale fixes or timetable-only cities", () => {
     expect(routineFreshLive(1000, 1090, false)).toBe(true);
     expect(routineFreshLive(1000, 1091, false)).toBe(false);
-    expect(routineFreshLive(0, 5000, false)).toBe(true);
-    expect(routineFreshLive(null, 5000, false)).toBe(true);
+    expect(routineFreshLive(0, 5000, false)).toBe(false);
+    expect(routineFreshLive(null, 5000, false)).toBe(false);
+    expect(routineFreshLive(undefined, 5000, false)).toBe(false);
     expect(routineFreshLive(1000, 1090, true)).toBe(false);
   });
 });

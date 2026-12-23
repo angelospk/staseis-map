@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  alertAffects, alertDateText, alertImpact, alertImpactLabel, athensDay, dateRange, forLine, forStop,
+  alertAffects, alertDateText, alertImpact, alertImpactLabel, alertSafeUrl, athensDay, dateRange, forLine, forStop,
   isActive, parseAlerts, shortTitle, sortAlertsForUser, strikes, type Disruption,
 } from "../src/lib/disruptions";
 
@@ -98,6 +98,15 @@ describe("parseAlerts", () => {
     expect(parseAlerts(body).map(a => a.id)).toEqual(["ok"]);
     expect(parseAlerts({ alerts: "x" })).toEqual([]);
     expect(parseAlerts(null)).toEqual([]);
+  });
+});
+
+describe("alertSafeUrl", () => {
+  it("renders only HTTPS source links, like the app", () => {
+    expect(alertSafeUrl("https://www.oasa.gr/blog/x/")).toBe("https://www.oasa.gr/blog/x/");
+    expect(alertSafeUrl("http://www.oasa.gr/blog/x/")).toBeNull();
+    expect(alertSafeUrl("javascript:alert(1)")).toBeNull();
+    expect(alertSafeUrl("")).toBeNull();
   });
 });
 

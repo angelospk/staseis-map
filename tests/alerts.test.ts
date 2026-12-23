@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { alertHitWording, alertTitle, AlertWatch, approaching, hitText } from "../src/lib/alerts";
+import { alertHitWording, alertTitle, AlertWatch, approaching, hitText, leaveEstimateForAlert } from "../src/lib/alerts";
 import type { LineStatic, Vehicle } from "../src/lib/types";
+import type { Schedule } from "../src/lib/timetable";
 
 const NOW = 1_000_000;
 const veh = (o: Partial<Vehicle>): Vehicle => ({ id: "v1", lat: 0, lon: 0, bearing: null, position_at: NOW - 10, route_code: "",
@@ -251,5 +252,99 @@ describe("AlertWatch", () => {
     const leaveSpec = { ...spec, n: 1, kind: "leave" as const, everyBus: false, lines: [{ line: "622", variants: [{ id: "A", i: 4 }] }] };
     const far = veh({ next_stop_id: "s1", lat: at(0.5)[0], lon: at(0.5)[1] });   // many minutes away
     expect(new AlertWatch().check(leaveSpec, live([far]), { "622": st }, NOW)).toEqual([]);
+  });
+
+  it("leave: the lock saves the variant and clears after a missing or stale bus, then fires the next eligible bus", () => {
+    const at = (k: number): [number, number] => [38 + k / 100, 23.7];
+    const st: LineStatic = {
+      id: "622", variants: { A: { headsign: "", direction: 0, shape: stops.map((_, k) => at(k)), stops } },
+      stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: at(k)[0], lon: at(k)[1] }])),
+    };
+    const liveAt = (vs: Vehicle[], nowS: number) => ({ "622": { line: "622", updated_at: nowS, next_update_at: nowS + 30, vehicles: vs } });
+    const leaveSpec = { ...spec, n: 10, kind: "leave" as const, marginMin: 3, walkMin: 6, everyBus: false,
+      lines: [{ line: "622", variants: [{ id: "A", i: 4 }] }] };
+    const w = new AlertWatch();
+    const first = veh({ id: "v1", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1] });
+    expect(w.check(leaveSpec, liveAt([first], NOW), { "622": st }, NOW)).toHaveLength(1);
+    expect(w.snapshot().lock).toMatchObject({ vehicle: "v1", variant: "A" });
+    // Another bus does not fire during the grace period of a missing locked bus.
+    const other = veh({ id: "v2", trip_id: "t2", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1], position_at: NOW + 100 });
+    expect(w.check(leaveSpec, liveAt([other], NOW + 100), { "622": st }, NOW + 100)).toEqual([]);
+    // Lost for 3 minutes: the lock clears and the next eligible bus fires.
+    const next = veh({ id: "v3", trip_id: "t3", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1], position_at: NOW + 190 });
+    const hits = w.check(leaveSpec, liveAt([next], NOW + 190), { "622": st }, NOW + 190);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ vehicle: "v3", leaveNow: true });
+    expect(w.snapshot().lock).toMatchObject({ vehicle: "v3", variant: "A" });
+  });
+
+  it("leave: a locked bus that switches variant clears the lock and another eligible bus can fire", () => {
+    const at = (k: number): [number, number] => [38 + k / 100, 23.7];
+    const st: LineStatic = {
+      id: "622", variants: { A: { headsign: "", direction: 0, shape: stops.map((_, k) => at(k)), stops } },
+      stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: at(k)[0], lon: at(k)[1] }])),
+    };
+    const liveAt = (vs: Vehicle[], nowS: number) => ({ "622": { line: "622", updated_at: nowS, next_update_at: nowS + 30, vehicles: vs } });
+    const leaveSpec = { ...spec, n: 10, kind: "leave" as const, marginMin: 3, walkMin: 6, everyBus: false,
+      lines: [{ line: "622", variants: [{ id: "A", i: 4 }] }] };
+    const w = new AlertWatch();
+    const first = veh({ id: "v1", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1] });
+    expect(w.check(leaveSpec, liveAt([first], NOW), { "622": st }, NOW)).toHaveLength(1);
+    const switched = veh({ id: "v1", variant: "B", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1], position_at: NOW + 20 });
+    const other = veh({ id: "v2", trip_id: "t2", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1], position_at: NOW + 20 });
+    const later = NOW + 20;
+    const hits = w.check(leaveSpec, liveAt([switched, other], later), { "622": st }, later);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ vehicle: "v2", leaveNow: true });
+  });
+
+  it("leave: everyBus fires all eligible buses once without a lock", () => {
+    const at = (k: number): [number, number] => [38 + k / 100, 23.7];
+    const st: LineStatic = {
+      id: "622", variants: { A: { headsign: "", direction: 0, shape: stops.map((_, k) => at(k)), stops } },
+      stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: at(k)[0], lon: at(k)[1] }])),
+    };
+    const liveAt = (vs: Vehicle[], nowS: number) => ({ "622": { line: "622", updated_at: nowS, next_update_at: nowS + 30, vehicles: vs } });
+    const leaveSpec = { ...spec, n: 10, kind: "leave" as const, marginMin: 3, walkMin: 6, everyBus: true,
+      lines: [{ line: "622", variants: [{ id: "A", i: 4 }] }] };
+    const w = new AlertWatch();
+    const v1 = veh({ id: "v1", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1] });
+    const v2 = veh({ id: "v2", trip_id: "t2", next_stop_id: "s3", lat: at(3.5)[0], lon: at(3.5)[1] });
+    const hits = w.check(leaveSpec, liveAt([v1, v2], NOW), { "622": st }, NOW);
+    expect(hits.map(h => h.vehicle).sort()).toEqual(["v1", "v2"]);
+    expect(w.snapshot().lock).toBeUndefined();
+    expect(w.check(leaveSpec, liveAt([v1, v2], NOW + 10), { "622": st }, NOW + 10)).toEqual([]);
+  });
+});
+
+describe("leaveEstimateForAlert", () => {
+  const at = (k: number): [number, number] => [38 + k / 100, 23.7];
+  const st: LineStatic = {
+    id: "040", variants: { A: { headsign: "ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ", direction: 0, shape: stops.map((_, k) => at(k)), stops } },
+    stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: at(k)[0], lon: at(k)[1] }])),
+  };
+  const spec = { n: 9, until: NOW + 7200, kind: "leave" as const, marginMin: 3, walkMin: 6,
+    lines: [{ line: "040", variants: [{ id: "A", i: 4 }] }] };
+  const sched: Schedule = { line: "040", date: "2026-10-08", expired: false,
+    directions: [{ direction: 0, headsign: "ΣΥΝΤΑΓΜΑ", departures: [{ t: "10:20", trip: "" }] }] };
+  // Thu 2026-10-08 10:00 Athens (UTC+3).
+  const T = Date.UTC(2026, 9, 8, 7, 0, 0) / 1000;
+  const liveAt = (vs: Vehicle[], nowS: number) => ({ "040": { line: "040", updated_at: nowS, next_update_at: nowS + 30, vehicles: vs } });
+
+  it("uses a stale GPS fix of up to 300 s for a widened range", () => {
+    const v = { ...veh({ id: "v1", variant: "A", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1] }), position_at: T - 200 };
+    const est = leaveEstimateForAlert(spec, liveAt([v], T), { "040": st }, T, null, false, { "040": sched });
+    expect(est).not.toBeNull();
+    expect(est!.confidence).toBe("estimated");
+    expect(est!.highS - est!.lowS).toBeGreaterThan(120);
+  });
+
+  it("falls back to today's timetable when no live vehicle is usable", () => {
+    const est = leaveEstimateForAlert({ ...spec, at: [at(4)[0], at(4)[1]] }, {}, { "040": st }, T, null, false, { "040": sched });
+    expect(est).not.toBeNull();
+    expect(est!.confidence).toBe("scheduled");
+    expect(est!.midS).toBeGreaterThan(0);
+    expect(est!.highS - est!.lowS).toBe(240);
+    expect(leaveEstimateForAlert(spec, {}, { "040": st }, T, null, false, {})).toBeNull();
   });
 });

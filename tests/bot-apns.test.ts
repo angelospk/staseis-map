@@ -848,6 +848,65 @@ describe("Bot APNs alerts: the app's rule", () => {
     expect(v.saved()?.alerts).toEqual([]);
   });
 
+  it("leave on web push: saves the locked variant and clears a missing bus after grace to fire the next one", async () => {
+    const t = setup();
+    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } };
+    const rule = { mode: "minutes", n: 10, kind: "leave", marginMin: 3, fallbackWalkMin: 6, dynamicWalk: true };
+    expect((await t.post({ p: payload, sub, rule })).status).toBe(201);
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000, { delay_s: 0 })];
+    await t.poll();
+    expect(t.pushed).toHaveLength(1);
+    expect(t.saved()?.alerts[0].leaveSent).toMatchObject({ vehicleId: "v1", variant: "A", delayedNotified: false });
+
+    // Missing for over 3 minutes: the lock clears and the next eligible bus fires leave now.
+    const u = setup({ saved: t.saved(), t0: t.now() });
+    u.live.vehicles = [bus("s3", 2.5, u.now() + 200_000, { id: "v2", trip_id: "t2", delay_s: 0 })];
+    await u.poll(200_000);
+    expect(u.pushed).toHaveLength(1);
+    expect(u.pushed[0].data.title).toBe("Φύγε τώρα για το 622");
+    expect(u.saved()?.alerts[0].leaveSent).toMatchObject({ vehicleId: "v2", variant: "A" });
+  });
+
+  it("leave on web push: a locked bus that switches variant clears the lock and another bus can fire", async () => {
+    const t = setup();
+    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } };
+    const rule = { mode: "minutes", n: 10, kind: "leave", marginMin: 3, fallbackWalkMin: 6, dynamicWalk: true };
+    expect((await t.post({ p: payload, sub, rule })).status).toBe(201);
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000, { delay_s: 0 })];
+    await t.poll();
+    expect(t.pushed).toHaveLength(1);
+
+    t.live.vehicles = [
+      bus("s3", 2.5, t.now() + 35_000, { variant: "B", delay_s: 0 }),
+      bus("s3", 2.5, t.now() + 35_000, { id: "v2", trip_id: "t2", delay_s: 0 }),
+    ];
+    await t.poll();
+    expect(t.pushed).toHaveLength(2);
+    expect(t.pushed[1].data.title).toBe("Φύγε τώρα για το 622");
+    expect(t.saved()?.alerts[0].leaveSent).toMatchObject({ vehicleId: "v2", variant: "A" });
+  });
+
+  it("leave on web push with everyBus: fires for every eligible bus once, without a lock", async () => {
+    const t = setup();
+    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } };
+    const rule = { mode: "minutes", n: 10, kind: "leave", marginMin: 3, fallbackWalkMin: 6, dynamicWalk: true };
+    expect((await t.post({ p: payload, sub, rule, everyBus: true })).status).toBe(201);
+    t.live.vehicles = [
+      bus("s3", 2.5, T0 + 35_000, { delay_s: 0 }),
+      bus("s3", 2.5, T0 + 35_000, { id: "v2", trip_id: "t2", delay_s: 0 }),
+    ];
+    await t.poll();
+    expect(t.pushed).toHaveLength(2);
+    expect(t.pushed.every(p => p.data.title === "Φύγε τώρα για το 622")).toBe(true);
+    expect(t.saved()?.alerts[0].leaveSent).toBeUndefined();
+    t.live.vehicles = [
+      bus("s3", 2.5, t.now() + 35_000, { delay_s: 0 }),
+      bus("s3", 2.5, t.now() + 35_000, { id: "v2", trip_id: "t2", delay_s: 0 }),
+    ];
+    await t.poll();
+    expect(t.pushed).toHaveLength(2);
+  });
+
   it("leave from a Telegram link: confirms where to leave and sends the app's wording", async () => {
     const t = setup();
     const p = encodeLeave(ix, 6, 3, [{ line: "622", variants: [{ id: "A", i: 4 }] }])!;

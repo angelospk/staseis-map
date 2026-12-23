@@ -20,9 +20,10 @@ export function routineFavStop(stops: FavStop[], place: Pt | null | undefined): 
 
 export const ROUTINE_FRESH_GPS_S = 90;
 
-// A next arrival counts as fresh live when the city has live data and its fix is fresh (the app's hasFreshLive).
+// A next arrival counts as fresh live when the city has live data and its fix has a real fresh timestamp.
 export const routineFreshLive = (positionAt: number | null | undefined, nowS: number, timetableOnly: boolean) =>
-  !timetableOnly && (positionAt == null || positionAt === 0 || nowS - positionAt <= ROUTINE_FRESH_GPS_S);
+  !timetableOnly && typeof positionAt === "number" && Number.isFinite(positionAt) && positionAt > 0 &&
+  nowS - positionAt <= ROUTINE_FRESH_GPS_S;
 
 export const routineLive = (favStop: FavStop | null, hasFreshLive: boolean, timetableOnly: boolean) =>
   favStop ? hasFreshLive && !timetableOnly : !timetableOnly;

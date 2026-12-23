@@ -72,8 +72,11 @@ export interface SavedAlert {
   rule?: ApnsRule;      // iPhone v3: the app's own rule (minutes or stops, leave, delay, window); none: the link's n stops
   leaveSent?: LeaveSent; // leave: the first bus that fired (leave now), followed for one delayed update
 }
-// Leave: the locked bus and its initial ETA (Unix s when it fired); delayedNotified: the quiet update went out.
-export interface LeaveSent { vehicleId: string; line: string; etaS: number; atS: number; delayedNotified: boolean }
+// Leave: the locked bus, its variant and initial ETA (Unix s when it fired); seenAt: when it was last seen
+// coming; delayedNotified: the quiet update went out.
+export interface LeaveSent {
+  vehicleId: string; line: string; variant: string; etaS: number; atS: number; seenAt?: number; delayedNotified: boolean;
+}
 // The app's alert rule (lib/core/rules.dart): fire n minutes or n stops before the stop, as "arrive" or "leave now",
 // and a delay warning when the bus runs lateMin minutes late. window: its exact recurring window (Athens), which
 // replaces the link's rounded one. Its fired trips are kept in watch, as AlertWatch keeps them.
@@ -1046,7 +1049,8 @@ export class Bot {
 
   // «Πες μου πότε να φύγω» (RuleKind.leave): the first bus within n minutes fires once ("leave now"); the bot
   // holds that bus (a.leaveSent) and sends one delayed update when its ETA slips by 3 minutes or more; when
-  // the bus passes the stop the alert is done.
+  // the bus passes the stop the alert is done. Every-bus and Telegram alerts fire each eligible bus once,
+  // without a lock (AlertWatch and the app's everyBus rule).
   private leaveCheck(a: SavedAlert, line: string, live: LineLive, stat: LineStatic, nowS: number): { hits: RuleHit[]; passed: boolean; changed: boolean } {
     const none = { hits: [] as RuleHit[], passed: false, changed: false };
     if (nowS > a.spec.until) return none;
@@ -1061,22 +1065,35 @@ export class Bot {
       const eta_s = etaTo(variant, stat, vEta, at.i, nowS, this.citybus);
       return eta_s == null ? null : { left, eta_s, stop: stops[at.i] };
     };
+    let changed = false;
     if (a.leaveSent) {
       const s = a.leaveSent, v = live.vehicles.find(x => x.id === s.vehicleId);
-      if (!v || !(nowS - v.position_at <= MAX_FIX_AGE_S)) return none;
-      const at = l.variants.find(x => x.id === v.variant), variant = at && stat.variants[at.id];
-      if (!at || !variant) return none;
-      if (pastStop(stat, variant.stops, at.i, v)) { delete a.leaveSent; return { hits: [], passed: true, changed: true }; }
-      if (at.name != null && stat.stops[variant.stops[at.i]]?.name.trim() !== at.name) return none;
-      const got = etaAt(v, at, variant);
-      if (!got) return none;
-      const slip = leaveDelaySlipS({ initialEtaS: s.etaS, initialAtS: s.atS, currentEtaS: got.eta_s, nowS, alreadyNotified: s.delayedNotified });
-      if (slip == null) return none;
-      s.delayedNotified = true;
-      return { hits: [{ line, vehicle: v.id, left: got.left, stop: got.stop, delay_s: v.delay_s, eta_s: got.eta_s, leaveDelayS: slip }], passed: false, changed: true };
+      const fresh = !!v && nowS - v.position_at <= MAX_FIX_AGE_S;
+      if (fresh && v!.variant) {
+        const at = l.variants.find(x => x.id === v!.variant), variant = at && stat.variants[at.id];
+        if (v!.variant !== s.variant || !at || !variant) {
+          delete a.leaveSent; changed = true;   // off its variant or unknown data: resume selection
+        } else {
+          if (pastStop(stat, variant.stops, at.i, v!)) { delete a.leaveSent; return { hits: [], passed: true, changed: true }; }
+          if (at.name != null && stat.stops[variant.stops[at.i]]?.name.trim() !== at.name) return none;
+          if (s.seenAt !== Math.floor(nowS)) { s.seenAt = Math.floor(nowS); changed = true; }
+          const got = etaAt(v!, at, variant);
+          if (!got) return { hits: [], passed: false, changed };
+          const slip = leaveDelaySlipS({ initialEtaS: s.etaS, initialAtS: s.atS, currentEtaS: got.eta_s, nowS, alreadyNotified: s.delayedNotified });
+          if (slip == null) return { hits: [], passed: false, changed };
+          s.delayedNotified = true;
+          return { hits: [{ line, vehicle: v!.id, left: got.left, stop: got.stop, delay_s: v!.delay_s, eta_s: got.eta_s, leaveDelayS: slip }], passed: false, changed: true };
+        }
+      } else {
+        const seenAt = s.seenAt ?? s.atS;
+        if (nowS - seenAt < HIT_LOST_S && nowS - s.atS < HIT_MAX_S) return none;
+        delete a.leaveSent; changed = true;   // lost for 3 minutes or followed 20 minutes: resume selection
+      }
     }
     const n = a.rule?.n ?? a.spec.n;
-    const ready: RuleHit[] = [];
+    const fired = new Map(a.watch.until === a.spec.until ? a.watch.fired : []);
+    for (const [k, t] of fired) if (nowS - t > RULE_KEEP_S) fired.delete(k);
+    const ready: { key: string; variant: string; hit: RuleHit }[] = [];
     for (const v of live.vehicles) {
       if (!(nowS - v.position_at <= MAX_FIX_AGE_S) || !v.variant) continue;
       const at = l.variants.find(x => x.id === v.variant), variant = at && stat.variants[at.id];
@@ -1085,13 +1102,27 @@ export class Bot {
       if (pastStop(stat, variant.stops, at.i, v)) continue;
       const got = etaAt(v, at, variant);
       if (!got || got.eta_s > n * 60) continue;
-      ready.push({ line, vehicle: v.id, left: got.left, stop: got.stop, delay_s: v.delay_s, eta_s: got.eta_s, leaveNow: true });
+      const key = alertKey(line, v, at.i), olds = legacyAlertKeys(line, v, at.i);
+      if (fired.has(key) || olds.some(k => fired.has(k))) continue;
+      ready.push({ key, variant: v.variant, hit: { line, vehicle: v.id, left: got.left, stop: got.stop, delay_s: v.delay_s, eta_s: got.eta_s, leaveNow: true } });
     }
-    if (!ready.length) return none;
-    const best = ready.reduce((b, x) => ((x.eta_s ?? Infinity) < (b.eta_s ?? Infinity) ? x : b));
-    a.leaveSent = { vehicleId: best.vehicle, line, etaS: best.eta_s!, atS: nowS, delayedNotified: false };
-    if (a.apns?.la) a.hit = { vehicle: best.vehicle, line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
-    return { hits: [best], passed: false, changed: true };
+    const watchChanged = a.watch.until !== a.spec.until;
+    if (!ready.length) {
+      if (watchChanged || changed) a.watch = { until: a.spec.until, fired: [...fired] };
+      return { hits: [], passed: false, changed: changed || watchChanged };
+    }
+    const firstOnly = (!!a.push || !!a.apns) && !a.everyBus;
+    if (firstOnly) {
+      const best = ready.reduce((b, x) => ((x.hit.eta_s ?? Infinity) < (b.hit.eta_s ?? Infinity) ? x : b));
+      fired.set(best.key, nowS);
+      a.watch = { until: a.spec.until, fired: [...fired] };
+      a.leaveSent = { vehicleId: best.hit.vehicle, line, variant: best.variant, etaS: best.hit.eta_s!, atS: nowS, seenAt: Math.floor(nowS), delayedNotified: false };
+      if (a.apns?.la) a.hit = { vehicle: best.hit.vehicle, line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
+      return { hits: [best.hit], passed: false, changed: true };
+    }
+    for (const x of ready) fired.set(x.key, nowS);
+    a.watch = { until: a.spec.until, fired: [...fired] };
+    return { hits: ready.map(x => x.hit), passed: false, changed: true };
   }
 
   // The hits of an alert with the app's rule on a poll of its line (RuleWatcher.check in the app's rules.dart):
