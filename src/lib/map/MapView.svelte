@@ -1043,7 +1043,6 @@
     });
     const EMPTY_TAP_DELAY_MS = 300;
     let pendingPinTimer: ReturnType<typeof setTimeout> | undefined;
-    let lastTouchEndAt = -Infinity;
     let lastDblClickAt = -Infinity;
     let lastMultiTouchAt = -Infinity;
     const cancelPendingPin = () => {
@@ -1056,9 +1055,7 @@
       cancelPendingPin();
       if (ev.touches.length > 1) lastMultiTouchAt = performance.now();
     };
-    const onTouchEnd = () => { lastTouchEndAt = performance.now(); };
     node.addEventListener("touchstart", onTouchStart, { passive: true, capture: true });
-    node.addEventListener("touchend", onTouchEnd, { passive: true, capture: true });
     m.on("dblclick", () => {
       lastDblClickAt = performance.now();
       cancelPendingPin();
@@ -1229,26 +1226,19 @@
         popup.setLngLat(e.lngLat).setDOMContent(segInfo(p, kmh)).addTo(m);
         return;
       }
-      const ev = e.originalEvent as PointerEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } };
+      const ev = e.originalEvent as PointerEvent;
       const now = performance.now();
       if (ev?.detail >= 2 || now - lastDblClickAt < 350 || now - lastMultiTouchAt < 350) return;
-      const isTouch = ev?.pointerType === "touch"
-        || ev?.sourceCapabilities?.firesTouchEvents === true
-        || now - lastTouchEndAt < 500;
       const at: [number, number] = [e.lngLat.lat, e.lngLat.lng];
       const runEmpty = () => {
         if (disposed || app.stopFix || app.addressPin || Boolean(app.finder)) return;
         if (document.querySelector(".popwrap.planner")) app.closeCards();
         else app.pinNearby(at);
       };
-      if (isTouch) {
-        pendingPinTimer = setTimeout(() => {
-          pendingPinTimer = undefined;
-          runEmpty();
-        }, EMPTY_TAP_DELAY_MS);
-      } else {
+      pendingPinTimer = setTimeout(() => {
+        pendingPinTimer = undefined;
         runEmpty();
-      }
+      }, EMPTY_TAP_DELAY_MS);
     });
     for (const layer of ["route-halo", "routes-hit", "stops", "city-dot", "metro-station", "suburban-station", "speed", "train-dot", "municipal-hit", "municipal-stop"]) {
       m.on("mouseenter", layer, () => (m.getCanvas().style.cursor = "pointer"));
@@ -1320,7 +1310,6 @@
       disposed = true;
       cancelPendingPin();
       node.removeEventListener("touchstart", onTouchStart, true);
-      node.removeEventListener("touchend", onTouchEnd, true);
       clearTimeout(timer);
       node.removeEventListener("webglcontextcreationerror", onNoWebGL, true);
       mapAlive = false;

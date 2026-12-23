@@ -141,6 +141,7 @@ test("address-layer miss: one unfiltered street fallback, preview only", async (
     properties: { name: "Πανεπιστημίου", osm_key: "highway", type: "street", city: "Αθήνα" },
   }] });
   net.answer(/layer=address/, { type: "FeatureCollection", features: [] });
+  net.answer(/\/v2\/stops\/oasa%3A60015/, { stop: { id: "oasa:60015", name: "Σύνταγμα", lat: 37.9755, lon: 23.7348 }, lines: [], arrivals: [] });
   await page.goto("/athens/");
   await openSearch(page);
   const requests: URL[] = [];
@@ -227,6 +228,7 @@ test("manual map pin confirms an unconfirmed number and completes a journey", as
     properties: { name: "Πανεπιστημίου", osm_key: "highway", type: "street", city: "Αθήνα" },
   }] });
   net.answer(/layer=address/, { type: "FeatureCollection", features: [] });
+  net.answer(/\/v2\/stops\/oasa%3A60015/, { stop: { id: "oasa:60015", name: "Σύνταγμα", lat: 37.9755, lon: 23.7348 }, lines: [], arrivals: [] });
   await page.goto("/athens/");
   await openSearch(page);
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Πανεπιστημίου 30");
@@ -275,6 +277,7 @@ test("the planner field refuses an unconfirmed number until a pin is chosen", as
     properties: { name: "Πανεπιστημίου", osm_key: "highway", type: "street", city: "Αθήνα" },
   }] });
   net.answer(/layer=address/, { type: "FeatureCollection", features: [] });
+  net.answer(/\/v2\/stops\/oasa%3A60015/, { stop: { id: "oasa:60015", name: "Σύνταγμα", lat: 37.9755, lon: 23.7348 }, lines: [], arrivals: [] });
   await page.goto("/athens/");
   await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
   const to = page.getByRole("combobox", { name: "Προς" });

@@ -25,7 +25,7 @@ import type { Itinerary, PlanResponse, PlanStep } from "./plan";
 import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, Status, Vehicle } from "./types";
 import { CardNav, railStepsAside, sameCard, type Card } from "./cards";
 import { busId, busNative, isBusId } from "./busNs";
-import { busVehicleCard, cardTitle, legacyOf, routeCard, stationCard, trainCard } from "./legacy";
+import { busVehicleCard, cardTitle, legacyOf, routeCard, stasyKey, stationCard, trainCard } from "./legacy";
 import { stopIndex } from "./stops";
 import { busFavIds, loadFavs, toggleLine as toggleFavLineIn, toggleStop, type FavLine, type FavStop, type Favs } from "./favs";
 import { fold } from "./search";
@@ -627,7 +627,12 @@ export class AppState {
       const id = stationCard(st.name, st.lines).id;
       if (wantId) return id === wantId;
       return id === `stasy:${wantKey}-metro` || id === `stasy:${wantKey}-tram`;
-    });
+    }) ?? (want.mode ? this.metro.stations.find(st => {
+      const servesMode = want.mode === "tram"
+        ? st.lines.some(l => l.startsWith("T"))
+        : st.lines.some(l => l.startsWith("M"));
+      return servesMode && stasyKey(st.name, want.mode!) === wantId;
+    }) : undefined);
     this.pendingStation = null;
     if (s) { this.metroStation = s.name; this.retitle(s.name); }
     else this.notFound("Ο σταθμός δεν βρέθηκε.");   // pending: its card is still the top one (show() clears it)

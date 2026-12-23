@@ -560,6 +560,10 @@ describe("AppState canonical station links", () => {
     show("stasy:μηδειασ-μυκαλησ-tram");
     expect(app.metroStation).toBe("Μηδείας - Μυκάλης");
     expect(app.notice).toBeNull();
+    // Multi-mode interchange station (M2/M3/T6) also resolves tram links
+    show("stasy:συνταγμα-tram");
+    expect(app.metroStation).toBe("ΣΥΝΤΑΓΜΑ");
+    expect(app.notice).toBeNull();
 
     // All 4 metro/tram name collisions resolve to their exact mode's station
     const collisions: [string, string, string][] = [
