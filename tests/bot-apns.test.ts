@@ -137,10 +137,12 @@ const payload = encodeAlert(ix, 3, [{ line: "622", variants: [{ id: "A", i: 4 }]
 const repPayload = encodeAlert(ix, 3, [{ line: "622", variants: [{ id: "A", i: 4 }] }], { days: 31, start: 630, len: 60 })!;   // weekdays 10:30-11:30
 const TOKEN = "a1".repeat(32), LA = "b2".repeat(40);
 
-function setup(o: { apns?: boolean; saved?: BotState; failSave?: () => boolean; t0?: number } = {}) {
+function setup(o: { apns?: boolean; saved?: BotState; failSave?: () => boolean; t0?: number; ix?: TripIndex;
+  moreLive?: Record<string, { vehicles: object[] }>; fail?: (url: string) => boolean } = {}) {
   let now = o.t0 ?? T0;
   let saved: BotState | undefined = o.saved;
   const live: { vehicles: object[] } = { vehicles: [] };
+  const tripIx = o.ix ?? ix;
   const sent: ApnsPush[] = [];
   const pushed: { sub: PushSub; data: Record<string, unknown> }[] = [];
   const tgSent: { method: string; body: Record<string, unknown> }[] = [];
@@ -153,11 +155,20 @@ function setup(o: { apns?: boolean; saved?: BotState; failSave?: () => boolean; 
     ...(o.apns !== false && { apns: async (p: ApnsPush) => { sent.push(JSON.parse(JSON.stringify(p))); return reply(p); } }),
     city: "athens",
     get: async (url): Promise<Fetched> => {
-      if (url === URLS.trips) return { status: 200, body: ix };
-      if (url === `${URLS.static}/lines.json`) return { status: 200, body: { gtfs_version: ix.v, lines: [] } };
-      if (url === `${URLS.static}/lines/622.json`) return { status: 200, body: lineStatic };
-      if (url === `${URLS.api}/v1/lines/622`)
-        return { status: 200, body: { line: "622", updated_at: now / 1000, next_update_at: now / 1000 + 30, vehicles: live.vehicles }, date: now };
+      if (o.fail?.(url)) return { status: 503, body: null };
+      if (url === URLS.trips) return { status: 200, body: tripIx };
+      if (url === `${URLS.static}/lines.json`) return { status: 200, body: { gtfs_version: tripIx.v, lines: [] } };
+      const sm = /\/lines\/([^/]+)\.json$/.exec(url);
+      if (sm && url.startsWith(URLS.static)) {
+        const id = decodeURIComponent(sm[1]);
+        return id === "622" ? { status: 200, body: lineStatic } : { status: 200, body: { ...lineStatic, id } };
+      }
+      const lm = /\/v1\/lines\/([^/]+)$/.exec(url);
+      if (lm && url.startsWith(URLS.api)) {
+        const id = decodeURIComponent(lm[1]);
+        const vehicles = id === "622" ? live.vehicles : o.moreLive?.[id]?.vehicles ?? [];
+        return { status: 200, body: { line: id, updated_at: now / 1000, next_update_at: now / 1000 + 30, vehicles }, date: now };
+      }
       return { status: 404, body: null };
     },
   };
@@ -905,6 +916,31 @@ describe("Bot APNs alerts: the app's rule", () => {
     ];
     await t.poll();
     expect(t.pushed).toHaveLength(2);
+  });
+
+  it("leave on a multi-line alert keeps its lock on its own line while another line is polled", async () => {
+    const ix2: TripIndex = { ...ix, l: { ...ix.l, "623": { A: [0, 1, 2, 3, 4, 5] } } };
+    const p2 = encodeLeave(ix2, 6, 3, [
+      { line: "622", variants: [{ id: "A", i: 4 }] },
+      { line: "623", variants: [{ id: "A", i: 4 }] },
+    ])!;
+    const live623 = { vehicles: [] as object[] };
+    let fail622 = false;
+    const t = setup({ ix: ix2, moreLive: { "623": live623 }, fail: url => fail622 && url.endsWith("/v1/lines/622") });
+    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } };
+    expect((await t.post({ p: p2, sub })).status).toBe(201);
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000, { delay_s: 0 })];
+    await t.poll();
+    expect(t.pushed).toHaveLength(1);
+    expect(t.saved()?.alerts[0].leaveSent).toMatchObject({ line: "622", vehicleId: "v1" });
+
+    // Line 622 does not answer for over 3 minutes; a 623 poll must not clear the 622 lock or fire there.
+    fail622 = true;
+    t.live.vehicles = [];
+    live623.vehicles = [bus("s3", 2.5, t.now() + 200_000, { id: "v2", trip_id: "t2", delay_s: 0 })];
+    await t.poll(200_000);
+    expect(t.pushed).toHaveLength(1);
+    expect(t.saved()?.alerts[0].leaveSent).toMatchObject({ line: "622", vehicleId: "v1" });
   });
 
   it("leave from a Telegram link: confirms where to leave and sends the app's wording", async () => {

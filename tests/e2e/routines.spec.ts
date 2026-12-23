@@ -76,6 +76,37 @@ test("Ρουτίνες stands first with Home and Work rows, next departure, Liv
   expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
 });
 
+test("an earliest timetable row keeps the routine on Πρόγραμμα even with a later fresh live bus", async ({ page, net }) => {
+  await net.replay("athens-line");
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  await page.route("**/trips.json", r => r.fulfill({ json: { v: "2026-11-18",
+    s: [["ΟΜΟΝΟΙΑ", 37.981, 23.73, "9001"]], l: { "040": { a: [0] } } } }));
+  await page.addInitScript(() => {
+    localStorage.setItem("places.v1.athens", JSON.stringify([
+      { kind: "home", place: { label: "Αθηνάς 12", pts: [[37.98, 23.73]], lines: [] } },
+    ]));
+    localStorage.setItem("fav.v2", JSON.stringify({
+      stops: [{ id: "oasa:9001", name: "ΟΜΟΝΟΙΑ", lat: 37.981, lon: 23.73 }], lines: [],
+    }));
+  });
+  net.answer(/\/v1\/stops\/9001(?:\?|$)/, {
+    stop: { id: "9001", name: "ΟΜΟΝΟΙΑ", lat: 37.981, lon: 23.73 }, lines: ["040"],
+    arrivals: [
+      { line: "040", headsign: "ΠΕΙΡΑΙΑΣ", variant: "a", vehicle: "42", at: now + 120, eta_s: 120, delay_s: 0, position_at: now, source: "schedule" },
+      { line: "040", headsign: "ΠΕΙΡΑΙΑΣ", variant: "a", vehicle: "43", at: now + 420, eta_s: 420, delay_s: 0, position_at: now, source: "live" },
+    ],
+    updated_at: now,
+  });
+  await page.goto("/athens/");
+
+  const sheet = await openFavourites(page);
+  const home = sheet.locator('button.routine[data-place="home"]');
+  await expect(home.locator(".rsub")).toContainText("040 → ");
+  await expect(home.locator(".conf")).toHaveText("Πρόγραμμα");
+  expect(net.missing.filter(u => !/fonts|vehicles\/tiles/.test(u))).toEqual([]);
+  expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
+});
+
 test("a saved address without a near favourite stop shows its label and opens the planner", async ({ page, net }) => {
   await net.replay("athens-line");
   await page.addInitScript(() => {

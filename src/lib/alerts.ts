@@ -5,9 +5,8 @@ import { distanceM } from "./glide";
 import { cachedStops, upcomingStops } from "./eta";
 import { evaluateDynamicLeave, leaveDelaySlipS, MAX_PROJECTED_GPS_AGE_S, type DynamicLeaveEstimate } from "./leave";
 import { titleCase } from "./nearby";
-import { athensWall } from "./plan";
 import { pointAt, projectCandidates, shapeLength } from "./predict";
-import { matchDirection, type Schedule } from "./timetable";
+import { athensClock, matchDirection, type Schedule } from "./timetable";
 import type { LineLive, LineStatic, Vehicle, Variant } from "./types";
 
 export const MAX_FIX_AGE_S = 120;   // an older position says nothing about where the bus is now
@@ -259,12 +258,11 @@ export function timetableLeaveEta(
   nowS: number,
 ): number | null {
   if (spec.kind !== "leave" || !schedules) return null;
-  const wall = new Date(athensWall(nowS) * 1000);
-  const wallS = wall.getUTCHours() * 3600 + wall.getUTCMinutes() * 60 + wall.getUTCSeconds();
   let best: number | null = null;
   for (const l of spec.lines) {
     const st = statics[l.line], sched = schedules[l.line];
-    if (!st || !sched || !Array.isArray(sched.directions)) continue;
+    if (!st || !sched || !Array.isArray(sched.directions) || typeof sched.date !== "string") continue;
+    const wallS = athensClock(nowS * 1000, sched.date) * 60;   // seconds since the schedule's Athens midnight
     for (const at of l.variants) {
       const variant = st.variants[at.id];
       if (!variant || at.i < 0 || at.i >= variant.stops.length) continue;
@@ -282,7 +280,6 @@ export function timetableLeaveEta(
         const dep = h * 3600 + m * 60;
         if (dep + run < wallS - 60) continue;
         const eta = Math.round(dep + run - wallS);
-        if (eta > 3600) continue;
         if (best == null || eta < best) best = eta;
       }
     }

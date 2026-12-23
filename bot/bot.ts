@@ -1056,6 +1056,8 @@ export class Bot {
     if (nowS > a.spec.until) return none;
     const l = a.spec.lines.find(x => x.line === line);
     if (!l) return none;
+    // A lock belongs to its own line: other-line polls neither clear it nor fire a bus of another line.
+    if (a.leaveSent && a.leaveSent.line !== line) return none;
     const etaAt = (v: LineLive["vehicles"][number], at: AlertSpec["lines"][number]["variants"][number], variant: LineStatic["variants"][string]) => {
       const stops = variant.stops;
       const left = approaching(stops, at.i, v, nowS, stat);

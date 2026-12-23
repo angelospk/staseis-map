@@ -120,16 +120,16 @@
   });
   const rowsOf = (s: FavStop): StopRow[] => rowsByStop[s.id] ?? [];
   const timetableOnly = $derived(app.cityInfo.service === "timetable");
-  // Whether the board's next arrival is fresh live: the earliest bus arrival's fix age (the app's hasFreshLive).
+  // Whether the board's next arrival is fresh live: the earliest row's source and fix age (the app's hasFreshLive).
   function nextFresh(b: Board | undefined, nowS: number): boolean {
     if (!b) return false;
     if (b.bus) {
-      const a = [...b.bus.arrivals].filter(x => x.source !== "schedule").sort((x, y) => x.at - y.at)[0];
-      return !!a && routineFreshLive(a.position_at, nowS, timetableOnly);
+      const a = [...b.bus.arrivals].sort((x, y) => x.at - y.at)[0];
+      return !!a && a.source !== "schedule" && routineFreshLive(a.position_at, nowS, timetableOnly);
     }
-    const a = [...b.arrivals].filter(x => x.source === "live").sort((x, y) => x.at - y.at)[0];
+    const a = [...b.arrivals].sort((x, y) => x.at - y.at)[0];
     // V2 arrivals carry no GPS fix timestamp: without a real age the badge stays conservative (Πρόγραμμα).
-    return !!a && routineFreshLive(null, nowS, timetableOnly);
+    return !!a && a.source === "live" && routineFreshLive(null, nowS, timetableOnly);
   }
 
   // Pinned Home and Work routines (routines.ts, app favs_screen.dart): the nearest favourite stop within 350 m

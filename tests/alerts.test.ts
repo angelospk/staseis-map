@@ -345,6 +345,20 @@ describe("leaveEstimateForAlert", () => {
     expect(est!.confidence).toBe("scheduled");
     expect(est!.midS).toBeGreaterThan(0);
     expect(est!.highS - est!.lowS).toBe(240);
+    // The next run may be over an hour away: no 3600 s horizon cutoff.
+    const late: Schedule = { ...sched, directions: [{ ...sched.directions[0], departures: [{ t: "12:30", trip: "" }] }] };
+    const far = leaveEstimateForAlert({ ...spec, at: [at(4)[0], at(4)[1]] }, {}, { "040": st }, T, null, false, { "040": late });
+    expect(far?.confidence).toBe("scheduled");
+    expect(far!.midS).toBeGreaterThan(3600);
     expect(leaveEstimateForAlert(spec, {}, { "040": st }, T, null, false, {})).toBeNull();
+  });
+
+  it("reads 24:xx departures on the schedule's service day past midnight", () => {
+    const late: Schedule = { ...sched, directions: [{ ...sched.directions[0], departures: [{ t: "24:10", trip: "" }] }] };
+    const midnight = Date.UTC(2026, 9, 8, 21, 5, 0) / 1000;   // Fri 2026-10-09 00:05 Athens (UTC+3)
+    const est = leaveEstimateForAlert({ ...spec, at: [at(4)[0], at(4)[1]] }, {}, { "040": st }, midnight, null, false, { "040": late });
+    expect(est?.confidence).toBe("scheduled");
+    expect(est!.midS).toBeGreaterThan(0);
+    expect(est!.midS).toBeLessThan(3600);
   });
 });
