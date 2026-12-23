@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  athensDay, dateRange, forLine, forStop, isActive, parseAlerts, shortTitle, strikes, type Disruption,
+  alertAffects, alertDateText, alertImpact, alertImpactLabel, athensDay, dateRange, forLine, forStop,
+  isActive, parseAlerts, shortTitle, sortAlertsForUser, strikes, type Disruption,
 } from "../src/lib/disruptions";
 
 // Tue 2026-11-03 12:00 Athens (UTC+2 in November).
@@ -97,5 +98,68 @@ describe("parseAlerts", () => {
     expect(parseAlerts(body).map(a => a.id)).toEqual(["ok"]);
     expect(parseAlerts({ alerts: "x" })).toEqual([]);
     expect(parseAlerts(null)).toEqual([]);
+  });
+});
+
+describe("alertImpact", () => {
+  it("classifies a notice as strike, skipped stop, diversion or general like the app", () => {
+    expect(alertImpact(alert("a", { title: "Hellenic Train: Απεργία την Παρασκευή" }))).toBe("strike");
+    expect(alertImpact(alert("a", { source: "athenstransport", title: "Ανακοίνωση" }))).toBe("strike");
+    expect(alertImpact(alert("a", { urgent: true, title: "Στάση εργασίας" }))).toBe("strike");
+    expect(alertImpact(alert("a", { title: "Στάσεις εργασίας στα λεωφορεία" }))).toBe("strike");
+    expect(alertImpact(alert("a", { title: "strike today" }))).toBe("strike");
+    expect(alertImpact(alert("a", { title: "Δεν σταματά εδώ η στάση 400012" }))).toBe("stopSkipped");
+    expect(alertImpact(alert("a", { title: "Μη εξυπηρετούμενη στάση" }))).toBe("stopSkipped");
+    expect(alertImpact(alert("a", { title: "Κατάργηση στάσης" }))).toBe("stopSkipped");
+    expect(alertImpact(alert("a", { title: "Stop skipped" }))).toBe("stopSkipped");
+    expect(alertImpact(alert("a"))).toBe("diversion");
+    expect(alertImpact(alert("a", { title: "Εκτροπή λόγω έργων" }))).toBe("diversion");
+    expect(alertImpact(alert("a", { title: "Παράκαμψη" }))).toBe("diversion");
+    expect(alertImpact(alert("a", { title: "Αλλαγή διαδρομής" }))).toBe("diversion");
+    expect(alertImpact(alert("a", { title: "Detour" }))).toBe("diversion");
+    expect(alertImpact(alert("a", { title: "Νέα γραμμή 899" }))).toBe("general");
+  });
+  it("has the app's Greek labels", () => {
+    expect(alertImpactLabel("strike")).toBe("Απεργία");
+    expect(alertImpactLabel("stopSkipped")).toBe("Δεν σταματά εδώ");
+    expect(alertImpactLabel("diversion")).toBe("Εκτροπή");
+    expect(alertImpactLabel("general")).toBe("Ανακοίνωση");
+  });
+});
+
+describe("alertAffects", () => {
+  it("matches favourite lines after namespace, folding and leading zeros, and stops after namespace", () => {
+    const a = alert("a", { lines: ["oasa:040", "oasa:122"], stops: ["oasa:400012"] });
+    expect(alertAffects(a, ["oasa:40"], [])).toBe(true);
+    expect(alertAffects(a, ["40"], [])).toBe(true);
+    expect(alertAffects(a, ["oasa:040"], [])).toBe(true);
+    expect(alertAffects(a, ["oasa:724"], [])).toBe(false);
+    expect(alertAffects(a, [], ["400012"])).toBe(true);
+    expect(alertAffects(a, [], ["oasa:400012"])).toBe(true);
+    expect(alertAffects(a, [], ["oasa:400013"])).toBe(false);
+    expect(alertAffects(alert("b", { lines: [], stops: [] }), ["040"], ["400012"])).toBe(false);
+  });
+});
+
+describe("sortAlertsForUser", () => {
+  it("puts favourites first, then strikes, then the newest published", () => {
+    const oldStrike = alert("strike-old", { source: "athenstransport", urgent: true, published: NOW / 1000 - 5 * DAY });
+    const fav = alert("fav", { lines: ["oasa:724"], published: NOW / 1000 - 4 * DAY });
+    const newest = alert("new", { published: NOW / 1000 - DAY });
+    const older = alert("old", { published: NOW / 1000 - 2 * DAY });
+    const out = sortAlertsForUser([older, oldStrike, newest, fav], ["724"], []);
+    expect(out.map(a => a.id)).toEqual(["fav", "strike-old", "new", "old"]);
+  });
+});
+
+describe("alertDateText", () => {
+  it("writes a date period, a single date, or the published Athens clock time", () => {
+    expect(alertDateText(alert("a", { from: "2026-11-03", until: "2026-11-05" }), NOW)).toBe("2026-11-03 – 2026-11-05");
+    expect(alertDateText(alert("a", { from: "2026-11-03", until: "2026-11-03" }), NOW)).toBe("2026-11-03");
+    expect(alertDateText(alert("a", { from: "2026-11-03" }), NOW)).toBe("2026-11-03");
+    expect(alertDateText(alert("a", { until: "2026-11-05" }), NOW)).toBe("2026-11-05");
+    expect(alertDateText(alert("a", { published: NOW / 1000 - 3600 }), NOW)).toBe("11:00");
+    expect(alertDateText(alert("a", { published: Date.UTC(2026, 10, 2, 10, 0) / 1000 }), NOW)).toBe("2/11 12:00");
+    expect(alertDateText(alert("a", { published: 0 }), NOW)).toBeNull();
   });
 });

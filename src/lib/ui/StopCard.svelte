@@ -20,6 +20,7 @@
   import { stopSource } from "../service";
   import { titleCase } from "../nearby";
   import { repText } from "../tglink";
+  import { leaveCountdownText } from "../leave";
   import { firstEta, landedOn } from "../etaPing";
   import { hhmmss, stopPlace } from "../lineStop";
   import LineChip from "./LineChip.svelte";
@@ -84,7 +85,7 @@
 
   // The alert sheet (AlertSheet, loaded on the first bell) for one line, in the tapped row's direction.
   // From the header: every line of the stop (one with no bus near too), the user's lines ticked.
-  let alertFor = $state.raw<{ line?: string; toward?: string; lines: ReturnType<typeof alertLinesAt>; ticked?: string[] } | null>(null);
+  let alertFor = $state.raw<{ line?: string; toward?: string; lines: ReturnType<typeof alertLinesAt>; ticked?: string[]; etaS?: number | null } | null>(null);
   // «Όλες οι γραμμές εδώ» of the favourites panel opens the stop with all its lines (ref "all").
   $effect(() => { void i; alertFor = null; const t = untrack(() => app.stack.at(-1)); all = t?.kind === "stop" && t.ref === "all"; });
   const alertLines = $derived(app.cityInfo.alerts && ix && i != null ? alertLinesAt(ix, i) : []);   // the bot watches only some cities
@@ -92,7 +93,8 @@
     const l = alertLines.find(x => x.line === g.line);
     if (!l) return;
     const same = l.variants.filter(v => v.id === g.variant);
-    alertFor = { line: g.line, toward: dest(g).to, lines: [{ line: g.line, variants: same.length ? same : l.variants }] };
+    alertFor = { line: g.line, toward: dest(g).to, lines: [{ line: g.line, variants: same.length ? same : l.variants }],
+      etaS: g.times[0].here ? 0 : g.times[0].min * 60 };
   }
   const REFRESH_MS = 20_000, QUICK_RETRY_MS = 2_000;
   let failed = $state(false);
@@ -248,7 +250,7 @@
     <DisruptionRows alerts={disruptions} lines={lineIds} />
     {#if app.alert}
       {@const a = app.alert}
-      <p class="on"><Bell /> Ειδοποίηση: {a.lines.map(l => l.line).join(", ")}, {a.n === 1 ? "στην προηγούμενη στάση" : `${a.n} στάσεις πριν`} από {a.label}{a.rep ? ` (${repText(a.rep)})` : ""}.
+      <p class="on"><Bell /> Ειδοποίηση: {a.lines.map(l => l.line).join(", ")}{#if a.kind === "leave"}, {app.alertLeave ? leaveCountdownText(app.alertLeave) : "Φύγε εγκαίρως"} για τη στάση {a.label}{:else}, {a.n === 1 ? "στην προηγούμενη στάση" : `${a.n} στάσεις πριν`} από {a.label}{/if}{a.rep ? ` (${repText(a.rep)})` : ""}.
         <button type="button" class="link" onclick={() => app.setAlert(null)}>Ακύρωση</button></p>
     {/if}
     {#if mine.length && mine.length < lines.length}
@@ -347,7 +349,7 @@
   {#if alertFor}
     {@const a = alertFor}
     {#await import("./AlertSheet.svelte") then m}
-      <m.default {app} lines={a.lines} label={name} line={a.line} toward={a.toward} ticked={a.ticked} onclose={() => (alertFor = null)} />
+      <m.default {app} lines={a.lines} label={name} line={a.line} toward={a.toward} ticked={a.ticked} etaS={a.etaS} onclose={() => (alertFor = null)} />
     {/await}
   {/if}
 {/if}

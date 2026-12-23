@@ -18,7 +18,7 @@ import { BACKOFF_MS, ClockOffset } from "./schedule";
 import { CityTiles, loadTiles, viewTiles, type Tile, type View } from "./tiles";
 import { isTheme, type Theme } from "./theme";
 import { MAX_LINES, selectionIds, splitKnown, toggle } from "./selection";
-import { hitText, type AlertHit, type AlertSpec } from "./alerts";
+import { alertHitWording, hitText, leaveEstimateForAlert, type AlertHit, type AlertSpec } from "./alerts";
 import type { Rep } from "./tglink";
 import { assignSlots, colorOf, type LineColor } from "./lineColors";
 import { retryStops, stopPush, type TripShareSpec } from "./push";
@@ -154,6 +154,8 @@ export class AppState {
     this.cityId === "athens" ? stored<unknown>("favorites", null, () => true) : null));
   // The favourites panel (★ in the top bar); it shows while no card is open.
   favsOpen = $state(false);
+  // «Ενημερώσεις σήμερα» (AlertsToday, web#124): the active /v2/alerts notices, opened from settings.
+  alertsTodayOpen = $state(false);
   // «Κοντά σου» (NearbyPanel): the stops near the user, shown while no card and no favourites are open. myPos: the
   // last location fix ([lat, lon]); locState: the locate button's state. Both written by MapView.
   myPos = $state.raw<[number, number] | null>(null);
@@ -177,7 +179,7 @@ export class AppState {
   // the page loaded right after a hand pick of the city (setCity with fly): no «Κοντά σου» on open
   cityPicked = false;
   // The search modal (B8): closed, or open on a kind filter.
-  finder = $state<"all" | "lines" | "stops" | "places" | "saveHome" | null>(null);
+  finder = $state<"all" | "lines" | "stops" | "places" | "saveHome" | "saveWork" | null>(null);
   // A trip start reminder (TripPlanner): armed at a unix second, announced once then cleared. Kept in localStorage.
   tripRemind = $state.raw<TripRemind | null>(null);
   tripReminded = $state.raw<{ key: string; text: string } | null>(null);
@@ -201,24 +203,25 @@ export class AppState {
   selectedPlace = $state.raw<Place | null>(null);
   // Map-pin confirmation for an unconfirmed number or ambiguous address (PlaceCard): the place and the chosen point [lat, lon].
   addressPin = $state.raw<{ place: Place; at: [number, number] } | null>(null);
-  // Set only by the direct «save home» search flow. The confirmed map point is saved after the user picks it.
-  saveHomeAfterPin = $state(false);
+  // Set only by the direct «save home» / «save work» search flow. The confirmed map point is saved after the user picks it.
+  savePlaceAfterPin = $state<"home" | "work" | null>(null);
   startAddressPin(place: Place) {
     if (place.pts.length) this.addressPin = { place, at: place.pts[0] };
   }
   moveAddressPin(at: [number, number]) {
     if (this.addressPin) this.addressPin = { ...this.addressPin, at };
   }
-  cancelAddressPin() { this.addressPin = null; this.saveHomeAfterPin = false; }
+  cancelAddressPin() { this.addressPin = null; this.savePlaceAfterPin = null; }
   confirmAddressPin() {
     const pin = this.addressPin;
     if (!pin) return;
     this.addressPin = null;
     const confirmed = confirmPlacePin(pin.place, pin.at);
     this.selectedPlace = confirmed;
-    if (this.saveHomeAfterPin) {
-      this.savePlace(confirmed, "home", undefined, "🏠");
-      this.saveHomeAfterPin = false;
+    if (this.savePlaceAfterPin) {
+      const kind = this.savePlaceAfterPin;
+      this.savePlace(confirmed, kind, undefined, kind === "home" ? "🏠" : "💼");
+      this.savePlaceAfterPin = null;
     }
   }
   savedPlaces = $state.raw(loadSavedPlaces(stored(savedPlacesKey(this.cityId), [], Array.isArray)));
@@ -311,6 +314,11 @@ export class AppState {
     const lines = a?.push ? a.lines : a?.lines.filter(l => this.selected.includes(l.line)) ?? [];
     if (!a || !lines.length || (!a.rep && this.serverNow / 1000 > a.until)) return null;
     return lines.length === a.lines.length ? a : { ...a, lines };
+  });
+  // The live leave estimate of the alert (alerts.ts), for «Φύγε σε …′» / «Φύγε τώρα» in its state.
+  alertLeave = $derived.by(() => {
+    const a = this.alert;
+    return a?.kind === "leave" ? leaveEstimateForAlert(a, this.live, this.statics, this.serverTick / 1000, this.myPos) : null;
   });
   hits = $state.raw<ShownHit[]>([]);
   private railSpec = $state.raw<RailAlert | null>(stored("railAlert", null, isRailAlert));
@@ -766,7 +774,7 @@ export class AppState {
     this.favsOpen = false;
     this.nearOpen = false;
     this.addressPin = null;
-    this.saveHomeAfterPin = false;
+    this.savePlaceAfterPin = null;
     // Search suggestions add the category to the hint; retain the stored address itself.
     this.selectedPlace = this.savedPlaces.find(s => placeKey(s.place) === placeKey(p))?.place ?? p;
     void this.loadStops();
@@ -1098,7 +1106,7 @@ export class AppState {
   }
 
   alertHit(h: AlertHit, stop: string) {
-    const text = hitText(h, stop);
+    const text = h.leaveNow || h.leaveDelayS != null ? (() => { const w = alertHitWording(h, stop); return `${w.title} · ${w.body}`; })() : hitText(h, stop);
     this.hits = [...this.hits, { id: ++this.hitId, text }].slice(-3);
     return text;
   }

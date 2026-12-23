@@ -53,7 +53,7 @@
 
   function close() {
     app.cancelAddressPin();
-    app.saveHomeAfterPin = false;
+    app.savePlaceAfterPin = null;
     app.selectedPlace = null;
   }
 

@@ -4,9 +4,9 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { apnsClient, apnsFromEnv, apnsJwt, apnsRequest, JwtCache, type ApnsPush, type ApnsResult } from "../bot/apns";
 import { cardState, endState, passedState, shortStop } from "../bot/apnsCard";
-import { Bot, type BotDeps, type BotState, type Fetched, type SavedAlert } from "../bot/bot";
+import { Bot, type BotDeps, type BotState, type Fetched, type PushSub, type SavedAlert } from "../bot/bot";
 import { loadAccents } from "../src/lib/nearby";
-import { encodeAlert } from "../src/lib/tglink";
+import { encodeAlert, encodeLeave } from "../src/lib/tglink";
 import type { TripIndex } from "../src/lib/trip";
 
 beforeAll(() => loadAccents());   // as bot/main.ts does: stop names in title case with their accents
@@ -142,12 +142,14 @@ function setup(o: { apns?: boolean; saved?: BotState; failSave?: () => boolean; 
   let saved: BotState | undefined = o.saved;
   const live: { vehicles: object[] } = { vehicles: [] };
   const sent: ApnsPush[] = [];
+  const pushed: { sub: PushSub; data: Record<string, unknown> }[] = [];
+  const tgSent: { method: string; body: Record<string, unknown> }[] = [];
   let reply: (p: ApnsPush) => ApnsResult = () => ({ status: 200 });
   const deps: BotDeps = {
     urls: URLS, now: () => now, sleep: async () => {},
     save: s => { if (o.failSave?.()) throw new Error("ENOSPC"); saved = JSON.parse(JSON.stringify(s)); },
-    tg: async () => ({ ok: true }),
-    push: async () => 201,
+    tg: async (method, body) => { tgSent.push({ method, body }); return { ok: true, result: { message_id: 7 } }; },
+    push: async (sub, data) => { pushed.push({ sub, data: JSON.parse(data) }); return 201; },
     ...(o.apns !== false && { apns: async (p: ApnsPush) => { sent.push(JSON.parse(JSON.stringify(p))); return reply(p); } }),
     city: "athens",
     get: async (url): Promise<Fetched> => {
@@ -164,7 +166,7 @@ function setup(o: { apns?: boolean; saved?: BotState; failSave?: () => boolean; 
   // A poll: past the line's next update, so it asks the line again.
   const poll = async (ms = 35_000) => { now += ms; await bot.tick(); await bot.flush(); };
   return {
-    bot, live, sent, post, poll, saved: () => saved, now: () => now,
+    bot, live, sent, pushed, tgSent, post, poll, saved: () => saved, now: () => now,
     advance: (ms: number) => void (now += ms),
     reply: (f: typeof reply) => void (reply = f),
     alerts: () => sent.filter(p => p.type === "alert"),
@@ -775,7 +777,7 @@ const msg = (p: ApnsPush) => (p.payload as { aps: { alert: { title: string; body
 const SLOW = { path_speeds: [1] };   // 1 m/s: about 1000 s a stop, so the minutes and the stops disagree
 
 describe("Bot APNs alerts: the app's rule", () => {
-  it("refuses a rule of the wrong shape, and any rule off the iPhone", async () => {
+  it("refuses a rule of the wrong shape, and accepts a valid rule for the iPhone and web push", async () => {
     const t = setup();
     const bad = [
       null, 5, "minutes", [], {}, { mode: "hours", n: 5 }, { mode: "minutes" }, { mode: "minutes", n: 0 }, { mode: "minutes", n: 61 },
@@ -785,16 +787,82 @@ describe("Bot APNs alerts: the app's rule", () => {
       { mode: "stops", n: 3, window: { days: 128, startMin: 0, endMin: 60 } }, { mode: "stops", n: 3, window: { days: 1, startMin: 1439, endMin: 1440 } },
       { mode: "stops", n: 3, window: { days: 1, startMin: 600, endMin: 600 } }, { mode: "stops", n: 3, window: { days: 1, startMin: 600, endMin: 1441 } },
       { mode: "stops", n: 3, window: { days: 1, startMin: 600.5, endMin: 700 } }, { mode: "stops", n: 3, window: { days: 1, startMin: 600 } },
+      // leave-only fields are refused for other kinds and modes, and leave bounds are validated
+      { mode: "minutes", n: 5, marginMin: 3 }, { mode: "stops", n: 3, kind: "leave" }, { mode: "minutes", n: 5, kind: "leave", marginMin: 0 },
+      { mode: "minutes", n: 5, kind: "leave", marginMin: 11 }, { mode: "minutes", n: 5, kind: "leave", fallbackWalkMin: 0 },
+      { mode: "minutes", n: 5, kind: "leave", fallbackWalkMin: 61 }, { mode: "minutes", n: 5, kind: "leave", dynamicWalk: "yes" },
+      { mode: "minutes", n: 121, kind: "leave" },
     ];
     for (const rule of bad) expect((await t.post({ p: payload, apns: apns(), rule })).status, JSON.stringify(rule)).toBe(400);
     const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } };
-    expect((await t.post({ p: payload, sub, rule: { mode: "stops", n: 3 } })).status).toBe(400);
+    expect((await t.post({ p: payload, sub, rule: { mode: "hours", n: 5 } })).status).toBe(400);
+    expect((await t.post({ p: payload, sub, rule: { mode: "stops", n: 3 } })).status).toBe(201);
+    expect(t.saved()?.alerts.at(-1)?.rule).toEqual({ mode: "stops", n: 3 });
+    t.advance(3000);
+    const leave = { mode: "minutes", n: 9, kind: "leave", marginMin: 3, fallbackWalkMin: 6, dynamicWalk: true };
+    expect((await t.post({ p: payload, sub, rule: leave })).status).toBe(201);
+    expect(t.saved()?.alerts.at(-1)?.rule).toEqual(leave);
+    t.advance(3000);
     expect((await t.post({ p: payload, sub })).status).toBe(201);
-    expect(t.saved()?.alerts.every(a => a.rule === undefined)).toBe(true);
+    expect(t.saved()?.alerts.at(-1)?.rule).toBeUndefined();
     t.advance(3000);
     const ok = await t.post({ p: payload, apns: apns(), rule: { mode: "minutes", n: 60, kind: "arrive", lateMin: null, window: { days: 1, startMin: 0, endMin: 1440 } } });
     expect(ok.status).toBe(201);
     expect(t.saved()?.alerts.at(-1)?.rule).toEqual({ mode: "minutes", n: 60, kind: "arrive", window: { days: 1, startMin: 0, endMin: 1440 } });
+  });
+
+  it("leave on web push: fires leave now once, sends one delayed update when the bus slips, and ends when it passes", async () => {
+    const t = setup();
+    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) } };
+    const rule = { mode: "minutes", n: 10, kind: "leave", marginMin: 3, fallbackWalkMin: 6, dynamicWalk: true };
+    expect((await t.post({ p: payload, sub, rule })).status).toBe(201);
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000, { delay_s: 0 })];
+    await t.poll();
+    expect(t.pushed).toHaveLength(1);
+    expect(t.pushed[0].data.title).toBe("Φύγε τώρα για το 622");
+    expect(String(t.pushed[0].data.body)).toMatch(/^Για να είσαι στη στάση ΣΤΑΣΗ 4 πριν έρθει \(σε ~\d+′\)\.$/);
+    expect(t.saved()?.alerts).toHaveLength(1);
+    expect(t.saved()?.alerts[0].leaveSent).toMatchObject({ vehicleId: "v1", line: "622", delayedNotified: false });
+
+    // A restart keeps the lock; the bus fell back, so its ETA slipped by over 3 minutes.
+    const u = setup({ saved: t.saved(), t0: t.now() });
+    u.live.vehicles = [bus("s2", 1.5, u.now() + 60_000)];
+    await u.poll(60_000);
+    expect(u.pushed).toHaveLength(1);
+    expect(String(u.pushed[0].data.title)).toMatch(/^622: καθυστέρηση \+\d+′$/);
+    expect(String(u.pushed[0].data.body)).toMatch(/^Πλησιάζει στη στάση Στάση 4 σε \d+′\.$/);
+    expect(u.saved()?.alerts[0].leaveSent).toMatchObject({ delayedNotified: true });
+
+    // Only once, across another restart.
+    const v = setup({ saved: u.saved(), t0: u.now() });
+    v.live.vehicles = [bus("s2", 1.5, v.now() + 40_000)];
+    await v.poll(40_000);
+    expect(v.pushed).toEqual([]);
+    // Past the stop: the alert ends, and a later bus does not fire again.
+    v.live.vehicles = [bus("s5", 4.5, v.now() + 40_000)];
+    await v.poll(40_000);
+    expect(v.saved()?.alerts).toEqual([]);
+    v.live.vehicles = [bus("s4", 3.8, v.now() + 40_000, { id: "v2", trip_id: "t2" })];
+    await v.poll(40_000);
+    expect(v.pushed).toEqual([]);
+    expect(v.saved()?.alerts).toEqual([]);
+  });
+
+  it("leave from a Telegram link: confirms where to leave and sends the app's wording", async () => {
+    const t = setup();
+    const p = encodeLeave(ix, 6, 3, [{ line: "622", variants: [{ id: "A", i: 4 }] }])!;
+    await t.bot.handle([{ update_id: 1, message: { chat: { id: 1, type: "private" }, text: `/start ${p}` } }]);
+    await t.bot.flush();
+    expect(t.tgSent.some(m => m.method === "sendMessage" && String(m.body.text).includes("Θα σου πούμε πότε να φύγεις για το 622"))).toBe(true);
+    expect(t.saved()?.alerts[0]).toMatchObject({
+      rule: { mode: "minutes", n: 9, kind: "leave", marginMin: 3, fallbackWalkMin: 6, dynamicWalk: true },
+      spec: { kind: "leave", n: 9 },
+    });
+    t.live.vehicles = [bus("s3", 2.5, T0 + 35_000)];
+    await t.poll();
+    const msg = t.tgSent.filter(m => m.method === "sendMessage").at(-1)!;
+    expect(String(msg.body.text)).toContain("Φύγε τώρα για το 622");
+    expect(String(msg.body.text)).toContain("Για να είσαι στη στάση ΣΤΑΣΗ 4");
   });
 
   it("keeps the link's n stops and the old wording without a rule", async () => {

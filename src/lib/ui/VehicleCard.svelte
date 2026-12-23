@@ -87,12 +87,12 @@
   }
 
   // The alert form at one of those stops (AlertForm, loaded on the first bell): the stop's id and its place.
-  let alertAt = $state.raw<{ id: string; i: number; from: number | null; name: string; line: string; variant: string } | null>(null);
+  let alertAt = $state.raw<{ id: string; i: number; from: number | null; name: string; line: string; variant: string; etaS?: number | null } | null>(null);
   $effect(() => { void card?.id; alertAt = null; });
-  async function bellAt(a: { id: string; i: number; name: string }) {
+  async function bellAt(a: { id: string; i: number; name: string; at: number }) {
     const variant = bus?.v.variant;
     if (!bus || !variant || (alertAt?.id === a.id && alertAt.i === a.i)) { alertAt = null; return; }
-    const at = { id: a.id, i: a.i, name: a.name, line: bus.line, variant };
+    const at = { id: a.id, i: a.i, name: a.name, line: bus.line, variant, etaS: Math.max(0, a.at - app.serverNow / 1000) };
     alertAt = { ...at, from: null };
     const ix = await app.loadStops();
     if (alertAt?.id !== a.id || alertAt.i !== a.i) return;
@@ -259,7 +259,7 @@
   {@const a = alertAt}
   {@const from = alertAt.from}
   {#await import("./AlertSheet.svelte") then m}
-    <m.default {app} label={a.name} line={a.line} toward={sheetHs ? toward(sheetHs) : undefined} onclose={() => (alertAt = null)}
+    <m.default {app} label={a.name} line={a.line} toward={sheetHs ? toward(sheetHs) : undefined} etaS={a.etaS} onclose={() => (alertAt = null)}
       lines={[{ line: a.line, variants: [{ id: a.variant, i: a.i, from }] }]} />
   {/await}
 {/if}

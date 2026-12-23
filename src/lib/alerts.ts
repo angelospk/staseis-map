@@ -3,6 +3,8 @@
 
 import { distanceM } from "./glide";
 import { cachedStops, upcomingStops } from "./eta";
+import { evaluateDynamicLeave, leaveDelaySlipS, type DynamicLeaveEstimate } from "./leave";
+import { titleCase } from "./nearby";
 import { pointAt, projectCandidates, shapeLength } from "./predict";
 import type { LineLive, LineStatic, Vehicle, Variant } from "./types";
 
@@ -12,6 +14,9 @@ const PASSED_M = 30;                // GPS noise: a bus this close past a stop i
 const ALONG_FIX_M = 200;            // along_m farther than this from the fix is another shape
 const ALONG_END_M = 50;             // along_m past the shape's end is another shape
 const FIRST_DONE = "\0first";      // everyBus false: the first bus fired, no more alerts
+
+// A leave alert's first bus: followed for its single delayed update until it passes the stop.
+interface LeaveLock { line: string; vehicle: string; key: string; etaS: number; atS: number; delayedNotified: boolean }
 
 // The vehicle's place along its variant shape from the server's along_m, or null when it does not fit.
 function alongPosition(variant: Variant, v: Vehicle): number | null {
@@ -74,8 +79,15 @@ export function approaching(stops: string[], i: number, v: Vehicle, nowS: number
 
 // until: Unix s. name: the boarding stop's name in the planner's index; a static file with another
 // name there is from other GTFS data, so its stop positions do not match.
-export interface AlertSpec { n: number; until: number; lines: { line: string; variants: { id: string; i: number; name?: string }[] }[]; everyBus?: boolean }
-export interface AlertHit { line: string; vehicle: string; left: number; stop: string; delay_s: number | null; eta_s?: number | null }
+export interface AlertSpec {
+  n: number; until: number; lines: { line: string; variants: { id: string; i: number; name?: string }[] }[]; everyBus?: boolean;
+  kind?: "leave"; marginMin?: number; walkMin?: number;   // «Πες μου πότε να φύγω»: n = walk + margin
+  at?: [number, number];   // the boarding stop [lat, lon], for the dynamic walk from the rider's position
+}
+export interface AlertHit {
+  line: string; vehicle: string; left: number; stop: string; delay_s: number | null; eta_s?: number | null;
+  leaveNow?: boolean; leaveDelayS?: number;
+}
 
 // The key of a vehicle's run to stop i of an alert line (the app keys RuleWatcher per vehicle):
 // the vehicle id, so a trip id that shows up or changes mid-trip changes nothing.
@@ -91,21 +103,26 @@ export const legacyAlertKeys = (line: string, v: Vehicle, i: number, variant = v
 export class AlertWatch {
   private fired: Map<string, number>;   // vehicle key → when fired (s)
   private until: number;
+  private lock: LeaveLock | null;       // leave: the first bus it fired for, followed until it passes
+  private done: boolean;                // leave: that bus passed; the alert fired its one bus
 
   // From snapshot(): a restarted server must not fire the same trips again.
-  constructor(saved?: { until: number; fired: [string, number][] }) {
+  constructor(saved?: { until: number; fired: [string, number][]; lock?: LeaveLock | null; done?: boolean }) {
     this.until = saved?.until ?? NaN;
     this.fired = new Map(saved?.fired ?? []);
+    this.lock = saved?.lock ?? null;
+    this.done = saved?.done === true;
   }
 
   snapshot() {
-    return { until: this.until, fired: [...this.fired] };
+    return { until: this.until, fired: [...this.fired], ...(this.lock && { lock: this.lock }), ...(this.done && { done: true }) };
   }
 
   check(spec: AlertSpec, live: Record<string, LineLive>, statics: Record<string, LineStatic>, nowS: number, useSpeed = false): AlertHit[] {
-    if (spec.until !== this.until) { this.fired.clear(); this.until = spec.until; }
+    if (spec.until !== this.until) { this.fired.clear(); this.until = spec.until; this.lock = null; this.done = false; }
     for (const [k, at] of this.fired) if (nowS - at > KEEP_S) this.fired.delete(k);
     const hits: AlertHit[] = [];
+    if (spec.kind === "leave") return this.checkLeave(spec, live, statics, nowS, useSpeed);
     if (nowS > spec.until || (spec.everyBus === false && this.fired.has(FIRST_DONE))) return hits;
     for (const { line, variants } of spec.lines) {
       const st = statics[line];
@@ -145,6 +162,65 @@ export class AlertWatch {
     }
     return hits;
   }
+
+  // Leave: fire once when the bus's live ETA is within n minutes (n = walk + margin); follow that first bus
+  // for a single delayed update; when it passes the stop the alert fired its one bus and stays silent.
+  private checkLeave(spec: AlertSpec, live: Record<string, LineLive>, statics: Record<string, LineStatic>, nowS: number, useSpeed: boolean): AlertHit[] {
+    if (nowS > spec.until || this.done) return [];
+    const etaOf = (variant: Variant, st: LineStatic, v: Vehicle, i: number) => {
+      const left = approaching(variant.stops, i, v, nowS, st);
+      if (left == null || left < 1) return null;
+      const recovered = variant.stops[i - left + 1];
+      const vEta = recovered && recovered !== v.next_stop_id ? { ...v, next_stop_id: recovered } : v;
+      const up = upcomingStops(variant, st.stops, vEta, useSpeed).find(x => x.i === i);
+      return up ? { left, eta_s: Math.max(0, up.at - nowS) } : null;
+    };
+    if (this.lock) {
+      const lock = this.lock;
+      const l = spec.lines.find(x => x.line === lock.line), st = statics[lock.line];
+      const v = live[lock.line]?.vehicles.find(x => x.id === lock.vehicle);
+      if (!l || !st || !v) return [];   // a bus missing from a poll keeps its lock
+      const at = l.variants.find(x => x.id === v.variant), variant = at && st.variants[at.id], stops = variant?.stops;
+      if (nowS - v.position_at <= MAX_FIX_AGE_S && v.variant &&
+          (!at || (variant && stops && pastStop(st, stops, at.i, v)))) {
+        this.lock = null; this.done = true;
+        return [];
+      }
+      if (!(nowS - v.position_at <= MAX_FIX_AGE_S) || !at || !variant || !stops ||
+          (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name)) return [];
+      const got = etaOf(variant, st, v, at.i);
+      if (!got) return [];
+      const slip = leaveDelaySlipS({ initialEtaS: lock.etaS, initialAtS: lock.atS, currentEtaS: got.eta_s, nowS, alreadyNotified: lock.delayedNotified });
+      if (slip == null) return [];
+      lock.delayedNotified = true;
+      return [{ line: lock.line, vehicle: v.id, left: got.left, stop: stops[at.i], delay_s: v.delay_s, eta_s: got.eta_s, leaveDelayS: slip }];
+    }
+    const ready: { hit: AlertHit; key: string }[] = [];
+    for (const { line, variants } of spec.lines) {
+      const st = statics[line];
+      if (!st) continue;
+      for (const v of live[line]?.vehicles ?? []) {
+        if (!(nowS - v.position_at <= MAX_FIX_AGE_S)) continue;
+        const at = variants.find(x => x.id === v.variant), variant = at && st.variants[at.id], stops = variant?.stops;
+        if (!at || !variant || !stops || (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name)) continue;
+        if (pastStop(st, stops, at.i, v)) continue;
+        const got = etaOf(variant, st, v, at.i);
+        if (!got || got.eta_s > spec.n * 60) continue;
+        const key = alertKey(line, v, at.i), old = legacyAlertKeys(line, v, at.i).find(k => this.fired.has(k));
+        if (this.fired.has(key) || old != null) continue;
+        ready.push({ key, hit: { line, vehicle: v.id, left: got.left, stop: stops[at.i], delay_s: v.delay_s, eta_s: got.eta_s, leaveNow: true } });
+      }
+    }
+    if (!ready.length) return [];
+    if (spec.everyBus === false) {
+      const best = ready.reduce((b, x) => ((x.hit.eta_s ?? Infinity) < (b.hit.eta_s ?? Infinity) ? x : b));
+      this.fired.set(best.key, nowS);
+      this.lock = { line: best.hit.line, vehicle: best.hit.vehicle, key: best.key, etaS: best.hit.eta_s!, atS: nowS, delayedNotified: false };
+      return [best.hit];
+    }
+    for (const x of ready) this.fired.set(x.key, nowS);
+    return ready.map(x => x.hit);
+  }
 }
 
 // The notification title of a stop hit: "622 → ΑΓΟΡΑ".
@@ -157,4 +233,54 @@ export function hitText(h: AlertHit, stop: string): string {
   const m = h.eta_s != null ? Math.round(h.eta_s / 60) : 0;
   const eta = m > 0 ? `, σε ~${m}′` : "";
   return `Το ${h.line} είναι ${h.left} στάσεις πριν από ${stop}${late}${eta}.`;
+}
+
+// The live leave estimate of an alert (the app's evaluateDynamicLeave on the nearest bus of its lines),
+// for the alert's wording in the page: «Φύγε σε 3–6′» or «Φύγε τώρα».
+export function leaveEstimateForAlert(
+  spec: AlertSpec, live: Record<string, LineLive>, statics: Record<string, LineStatic>,
+  nowS: number, me?: [number, number] | null, useSpeed = false,
+): DynamicLeaveEstimate | null {
+  if (spec.kind !== "leave") return null;
+  let best: { etaS: number; positionAt: number } | null = null;
+  for (const l of spec.lines) {
+    const st = statics[l.line], lv = live[l.line];
+    if (!st || !lv) continue;
+    for (const v of lv.vehicles) {
+      if (!(nowS - v.position_at <= MAX_FIX_AGE_S) || !v.variant) continue;
+      const at = l.variants.find(x => x.id === v.variant), variant = at && st.variants[at.id], stops = variant?.stops;
+      if (!at || !variant || !stops) continue;
+      if (at.name != null && st.stops[stops[at.i]]?.name.trim() !== at.name) continue;
+      if (pastStop(st, stops, at.i, v)) continue;
+      const up = upcomingStops(variant, st.stops, v, useSpeed).find(x => x.i === at.i);
+      if (!up) continue;
+      const etaS = Math.max(0, up.at - nowS);
+      if (!best || etaS < best.etaS) best = { etaS, positionAt: v.position_at };
+    }
+  }
+  if (!best) return null;
+  return evaluateDynamicLeave({
+    rule: { n: spec.n, marginMin: spec.marginMin ?? 3, fallbackWalkMin: spec.walkMin ?? null, dynamicWalk: true },
+    nowS, me: me ?? null, stopPt: spec.at ?? null,
+    vehicleEtaS: best.etaS, vehiclePositionAt: best.positionAt,
+  });
+}
+
+// The notification title and body of a hit: the leave wording ("leave now", the single delayed update),
+// else the arrival wording (the app's ruleHitText / ruleLeaveDelayed* strings).
+export function alertHitWording(h: AlertHit, stop: string, lang: "el" | "en" = "el"): { title: string; body: string } {
+  const raw = stop.trim(), stopName = titleCase(raw);
+  if (h.leaveDelayS != null) {
+    const min = Math.round(h.leaveDelayS / 60), eta = h.eta_s != null ? Math.round(h.eta_s / 60) : 0;
+    return lang === "en"
+      ? { title: `${h.line}: delayed +${min}′`, body: `Now reaching ${stopName} in ${eta}′.` }
+      : { title: `${h.line}: καθυστέρηση +${min}′`, body: `Πλησιάζει στη στάση ${stopName} σε ${eta}′.` };
+  }
+  if (h.leaveNow) {
+    const m = h.eta_s != null ? Math.round(h.eta_s / 60) : 0;
+    return lang === "en"
+      ? { title: `Leave now for the ${h.line}`, body: `To be at ${raw} before it arrives${m > 0 ? ` (in ~${m} min)` : ""}.` }
+      : { title: `Φύγε τώρα για το ${h.line}`, body: `Για να είσαι στη στάση ${raw} πριν έρθει${m > 0 ? ` (σε ~${m}′)` : ""}.` };
+  }
+  return { title: alertTitle(h.line, stop), body: hitText(h, stop) };
 }

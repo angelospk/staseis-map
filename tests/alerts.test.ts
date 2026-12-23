@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertTitle, AlertWatch, approaching, hitText } from "../src/lib/alerts";
+import { alertHitWording, alertTitle, AlertWatch, approaching, hitText } from "../src/lib/alerts";
 import type { LineStatic, Vehicle } from "../src/lib/types";
 
 const NOW = 1_000_000;
@@ -200,5 +200,56 @@ describe("AlertWatch", () => {
     expect(h).toMatchObject({ left: 2, stop: "s4" });
     expect(h.eta_s).toBeGreaterThan(0);
     expect(hitText(h, "ΑΓΟΡΑ")).toBe(`Το 622 είναι 2 στάσεις πριν από ΑΓΟΡΑ, σε ~${Math.round(h.eta_s! / 60)}′.`);
+  });
+
+  it("leave: fires when the live ETA reaches n minutes, keeps one first bus, updates once when it slips and ends when it passes", () => {
+    const at = (k: number): [number, number] => [38 + k / 100, 23.7];
+    const st: LineStatic = {
+      id: "622",
+      variants: { A: { headsign: "", direction: 0, shape: stops.map((_, k) => at(k)), stops } },
+      stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: at(k)[0], lon: at(k)[1] }])),
+    };
+    const liveAt = (vs: Vehicle[], nowS: number) => ({ "622": { line: "622", updated_at: nowS, next_update_at: nowS + 30, vehicles: vs } });
+    const leaveSpec = { ...spec, n: 10, kind: "leave" as const, marginMin: 3, walkMin: 6, everyBus: false,
+      lines: [{ line: "622", variants: [{ id: "A", i: 4 }] }] };
+    const w = new AlertWatch();
+    const first = veh({ id: "v1", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1] });
+    const [h] = w.check(leaveSpec, liveAt([first], NOW), { "622": st }, NOW);
+    expect(h).toMatchObject({ line: "622", vehicle: "v1", stop: "s4", leaveNow: true });
+    expect(h.eta_s!).toBeGreaterThan(0);
+    expect(h.eta_s!).toBeLessThanOrEqual(600);
+    expect(w.check(leaveSpec, liveAt([first], NOW), { "622": st }, NOW)).toEqual([]);
+    // Another bus does not fire while the first is locked.
+    const other = veh({ id: "v2", trip_id: "t2", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1] });
+    expect(w.check(leaveSpec, liveAt([other], NOW), { "622": st }, NOW)).toEqual([]);
+
+    const back = new AlertWatch(JSON.parse(JSON.stringify(w.snapshot())));
+    // The locked bus fell behind: its ETA slips by well over 3 minutes.
+    const later = NOW + 60;
+    const moved = veh({ id: "v1", next_stop_id: "s2", lat: at(1.5)[0], lon: at(1.5)[1], position_at: later - 10 });
+    const delayed = back.check(leaveSpec, liveAt([moved], later), { "622": st }, later);
+    expect(delayed).toHaveLength(1);
+    expect(delayed[0].leaveDelayS).toBeGreaterThanOrEqual(180);
+    expect(delayed[0].eta_s!).toBeGreaterThan(h.eta_s!);
+    // Only once.
+    const again = veh({ id: "v1", next_stop_id: "s2", lat: at(1.5)[0], lon: at(1.5)[1], position_at: later + 25 });
+    expect(back.check(leaveSpec, liveAt([again], later + 35), { "622": st }, later + 35)).toEqual([]);
+    // Past the stop: the lock goes, and a later bus does not fire again for this alert.
+    const passed = veh({ id: "v1", next_stop_id: "s5", lat: at(4.5)[0], lon: at(4.5)[1], position_at: later + 45 });
+    expect(back.check(leaveSpec, liveAt([passed], later + 50), { "622": st }, later + 50)).toEqual([]);
+    const next = veh({ id: "v3", trip_id: "t3", next_stop_id: "s3", lat: at(2.5)[0], lon: at(2.5)[1], position_at: later + 60 });
+    expect(back.check(leaveSpec, liveAt([next], later + 65), { "622": st }, later + 65)).toEqual([]);
+  });
+
+  it("leave: stays silent while the ETA is more than n minutes", () => {
+    const at = (k: number): [number, number] => [38 + k / 100, 23.7];
+    const st: LineStatic = {
+      id: "622", variants: { A: { headsign: "", direction: 0, shape: stops.map((_, k) => at(k)), stops } },
+      stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: at(k)[0], lon: at(k)[1] }])),
+    };
+    const live = (vs: Vehicle[]) => ({ "622": { line: "622", updated_at: NOW, next_update_at: NOW + 30, vehicles: vs } });
+    const leaveSpec = { ...spec, n: 1, kind: "leave" as const, everyBus: false, lines: [{ line: "622", variants: [{ id: "A", i: 4 }] }] };
+    const far = veh({ next_stop_id: "s1", lat: at(0.5)[0], lon: at(0.5)[1] });   // many minutes away
+    expect(new AlertWatch().check(leaveSpec, live([far]), { "622": st }, NOW)).toEqual([]);
   });
 });

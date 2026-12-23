@@ -45,7 +45,8 @@
 
   const kind = $derived(app.finder ?? "all");
   const isOpen = $derived(!!app.finder);
-  const saveHomeMode = $derived(kind === "saveHome");
+  const savePlaceKind = $derived(kind === "saveHome" ? "home" : kind === "saveWork" ? "work" : null);
+  const saveHomeMode = $derived(savePlaceKind != null);
   const byId = $derived(new Map(lines.map(l => [l.id, l])));
   const stopById = $derived(new Map(stops.map(s => [s[0], s])));
   // A searched city name suggests switching city (other cities only); the search comes back in the new city.
@@ -64,7 +65,7 @@
   $effect(() => { if (wantPlaces) places.set(query); else places.stop(); });
   $effect(() => () => places.stop());
   const saved = $derived(geo.q === query.trim() && geo.places[0]?.address ? []
-    : savedSuggestions(saveHomeMode ? app.savedPlaces.filter(s => s.kind === "home") : app.savedPlaces, query));
+    : savedSuggestions(savePlaceKind ? app.savedPlaces.filter(s => s.kind === savePlaceKind) : app.savedPlaces, query));
   const foundPlaces = $derived(wantPlaces ? [...saved, ...(geo.q === query.trim() ? geo.places : [])]
     .filter((p, i, all) => all.findIndex(x => x.pts[0]?.join() === p.pts[0]?.join()) === i) : []);
   const placesBusy = $derived(wantPlaces && geo.busy && geo.q === query.trim());
@@ -144,15 +145,16 @@
   }
   // A searched place: centre and pin it on the map with «Διαδρομή προς εδώ» and nearby stops (PlaceCard).
   function openPlace(p: Place) {
-    if (saveHomeMode) {
+    const saveKind = app.finder === "saveHome" ? "home" : app.finder === "saveWork" ? "work" : null;
+    if (saveKind) {
       if (needsAddressPin(p)) {
         close(false);
         app.openPlace(p);
-        app.saveHomeAfterPin = true;
+        app.savePlaceAfterPin = saveKind;
         return;
       }
       const existing = savedPlaceOf(app.savedPlaces, p);
-      app.savePlace(p, "home", existing?.name, existing?.emoji?.trim() || "🏠");
+      app.savePlace(p, saveKind, existing?.name, existing?.emoji?.trim() || (saveKind === "home" ? "🏠" : "💼"));
       close(false);
       app.openPlace(p);
       return;
@@ -360,7 +362,7 @@
         <div class="field" class:has-q={!!query}>
           <input bind:this={input} bind:value={query} type="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
             placeholder={saveHomeMode ? "Γράψε διεύθυνση ή περιοχή" : "Στάση, γραμμή ή μέρος, π.χ. Σύνταγμα, 040"}
-            aria-label={saveHomeMode ? "Αναζήτηση σπιτιού" : "Αναζήτηση γραμμής, στάσης ή μέρους"}
+            aria-label={savePlaceKind === "work" ? "Αναζήτηση δουλειάς" : savePlaceKind === "home" ? "Αναζήτηση σπιτιού" : "Αναζήτηση γραμμής, στάσης ή μέρους"}
             aria-activedescendant={activeId} />
           {#if query}
             <button type="button" class="clear" aria-label="Καθαρισμός αναζήτησης"
@@ -375,7 +377,7 @@
             <button type="button" aria-pressed={kind === k} onclick={() => (app.finder = k)}>{t}</button>
           {/each}
         </div>
-      {:else}<p class="save-prompt">Πού είναι το σπίτι σου; Διάλεξε ένα αποτέλεσμα για να το αποθηκεύσω.</p>{/if}
+      {:else}<p class="save-prompt">{savePlaceKind === "work" ? "Πού είναι η δουλειά σου; Διάλεξε ένα αποτέλεσμα για να το αποθηκεύσω." : "Πού είναι το σπίτι σου; Διάλεξε ένα αποτέλεσμα για να το αποθηκεύσω."}</p>{/if}
       {#if app.cityInfo.rail && !saveHomeMode}<!-- one mode only (buses) elsewhere: no chips -->
       <div class="chips" role="group" aria-label="Μέσο">
         <button type="button" class="chip" aria-pressed={!chips.length} onclick={() => (chips = [])}>Όλα</button>
@@ -405,7 +407,7 @@
 
         {#if empty}
           {#if saved.length && (kind === "all" || kind === "places" || saveHomeMode) && !chips.length}
-            <h3>{saveHomeMode ? "Αποθηκευμένο σπίτι" : "Αποθηκευμένα μέρη"}</h3>
+            <h3>{savePlaceKind === "work" ? "Αποθηκευμένη δουλειά" : savePlaceKind === "home" ? "Αποθηκευμένο σπίτι" : "Αποθηκευμένα μέρη"}</h3>
             <ul>{#each saved as p}{@render placeRow(p)}{/each}</ul>
           {/if}
           {#if !saveHomeMode}

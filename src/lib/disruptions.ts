@@ -77,3 +77,66 @@ export function shortTitle(a: Disruption): string {
   if (t.includes("τροποποιησ") || t.includes("εκτροπ")) return "Εκτροπή";
   return a.title;
 }
+
+// The app's short impact classification (lib/core/alerts.dart AlertImpact).
+export type AlertImpact = "strike" | "stopSkipped" | "diversion" | "general";
+
+export function alertImpact(a: Pick<Disruption, "urgent" | "source" | "title">): AlertImpact {
+  const f = fold(a.title);
+  if (a.urgent || a.source === "athenstransport" || f.includes("απεργ") || (f.includes("στασ") && f.includes("εργασ")) || f.includes("strike"))
+    return "strike";
+  if (f.includes("μη εξυπηρετ") || f.includes("δεν θα εξυπηρετ") || f.includes("δεν σταματ") ||
+      (f.includes("καταργησ") && f.includes("στασ")) || f.includes("μεταφορα στασ") ||
+      f.includes("stop skip") || f.includes("suspended stop")) return "stopSkipped";
+  if (f.includes("τροποποιησ") || f.includes("εκτροπ") || f.includes("παρακαμψ") ||
+      (f.includes("αλλαγ") && f.includes("διαδρομ")) || f.includes("diver") || f.includes("detour")) return "diversion";
+  return "general";
+}
+
+export const alertImpactLabel = (impact: AlertImpact) =>
+  ({ strike: "Απεργία", stopSkipped: "Δεν σταματά εδώ", diversion: "Εκτροπή", general: "Ανακοίνωση" })[impact];
+
+const stripNs = (id: string) => {
+  const i = id.indexOf(":");
+  return i >= 0 && i < id.length - 1 ? id.slice(i + 1) : id;
+};
+const normLine = (id: string) => fold(stripNs(id).trim()).replace(/^0+(?=.)/, "");
+
+// True when this notice affects any favourite line or stop (the app's ServiceAlert.affects).
+export function alertAffects(a: Pick<Disruption, "lines" | "stops">, favLines: string[], favStops: string[]): boolean {
+  if (favLines.length) {
+    const want = new Set(favLines.map(normLine));
+    if (a.lines.some(l => want.has(normLine(l)))) return true;
+  }
+  if (favStops.length) {
+    const want = new Set(favStops.map(stripNs));
+    if (a.stops.some(s => want.has(stripNs(s)))) return true;
+  }
+  return false;
+}
+
+// Favourite notices first, then strikes/urgent, then newest published (the app's sortAlertsForUser).
+export function sortAlertsForUser(alerts: Disruption[], favLines: string[], favStops: string[]): Disruption[] {
+  const out = [...alerts];
+  const rank = (a: Disruption) => (alertAffects(a, favLines, favStops) ? 2 : 0) + (alertImpact(a) === "strike" ? 1 : 0);
+  out.sort((a, b) => rank(b) - rank(a) || b.published - a.published);
+  return out;
+}
+
+const clockFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function athensClock(ms: number) {
+  const p = Object.fromEntries(clockFmt.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  const hh = String(p.hour), mm = String(p.minute);
+  return { hm: `${hh}:${mm}`, dm: `${+p.day}/${+p.month}` };
+}
+
+// A notice's date: its period («2026-11-03 – 2026-11-05») or single date, else the published Athens
+// clock of that day or «2/11 12:00» (dataClock in the app).
+export function alertDateText(a: Disruption, nowMs: number): string | null {
+  if (a.from && a.until) return a.from === a.until ? a.from : `${a.from} – ${a.until}`;
+  if (a.from) return a.from;
+  if (a.until) return a.until;
+  if (!(a.published > 0)) return null;
+  const ms = a.published * 1000, c = athensClock(ms);
+  return athensDay(ms) === athensDay(nowMs) ? c.hm : `${c.dm} ${c.hm}`;
+}
