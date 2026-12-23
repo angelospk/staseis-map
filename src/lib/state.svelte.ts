@@ -264,6 +264,9 @@ export class AppState {
   // Whether the current selection/card should auto-frame the camera: false for direct map taps
   // (keeps the user's zoom/pan while exploring), true for search, favourites, planner, links and in-card taps.
   frameSelection = true;
+  // «Όλη η γραμμή» as a stored toggle: when on, opening cards frames the map as before; off keeps the view.
+  autoFrame = $state(stored("autoFrame", false, isBool));
+  setAutoFrame(on: boolean) { this.autoFrame = on; store("autoFrame", on); }
   // Map filters; the selected vehicle is always shown.
   only = $state.raw<Only>(stored("only", { fresh: false, onTime: false },
     v => !!v && isBool((v as Only).fresh) && isBool((v as Only).onTime)));
@@ -568,19 +571,19 @@ export class AppState {
 
   // A map tap: a new stack with this card. A tap in a card: the card goes on top.
   open(c: Card, opts?: { frame?: boolean }) {
-    this.frameSelection = opts?.frame ?? true;
+    this.frameSelection = this.autoFrame || (opts?.frame ?? true);
     this.nav?.open(c);
   }
-  push(c: Card, opts?: { frame?: boolean }) { this.frameSelection = opts?.frame ?? false; this.nav?.push(c); }
-  back() { this.frameSelection = false; this.nav?.back(); }
+  push(c: Card, opts?: { frame?: boolean }) { this.frameSelection = this.autoFrame || (opts?.frame ?? false); this.nav?.push(c); }
+  back() { this.frameSelection = this.autoFrame; this.nav?.back(); }
   closeCards() {
     this.tripPreviewLeg = null;
-    this.frameSelection = false;
+    this.frameSelection = this.autoFrame;
     for (const line of [...this.cardFocus.keys()]) this.clearCardFocus(line);
     this.nav?.close();
   }
   // Swaps the top card for another in the same history entry (a line card's direction).
-  replaceTop(c: Card, opts?: { frame?: boolean }) { this.frameSelection = opts?.frame ?? false; this.nav?.replaceTop(c); }
+  replaceTop(c: Card, opts?: { frame?: boolean }) { this.frameSelection = this.autoFrame || (opts?.frame ?? false); this.nav?.replaceTop(c); }
 
   // A train's card, from what its feed says about it.
   cardOfTrain(sel: TrainSel): Card {

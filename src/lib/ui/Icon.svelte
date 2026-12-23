@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type IconName = "star" | "star-filled" | "bus" | "metro" | "tram" | "suburban" | "pin" | "stop" | "area" | "street" | "dot" | "walk" | "chevron" | "swap" | "directions" | "route" | "warn" | "close" | "near" | "stairs" | "exit" | "lift" | "sliders" | "clock" | "home" | "fit";
+  export type IconName = "star" | "star-filled" | "bus" | "metro" | "tram" | "suburban" | "pin" | "stop" | "area" | "street" | "dot" | "walk" | "chevron" | "swap" | "directions" | "route" | "warn" | "close" | "near" | "stairs" | "exit" | "lift" | "sliders" | "clock" | "home" | "fit" | "map";
 </script>
 
 <script lang="ts">
@@ -56,6 +56,8 @@
     <path d="M3 9.5 10 3l7 6.5v7H12v-4H8v4H3z" />
   {:else if name === "fit"}
     <path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" /><path d="M7 7h6v6H7z" />
+  {:else if name === "map"}
+    <path d="M3 5.5 7.5 3l5 2.5L17 3v11.5L12.5 17l-5-2.5L3 17z" /><path d="M7.5 3v11.5M12.5 5.5V17" />
   {:else if name === "area"}
     <circle cx="10" cy="10" r="7" /><circle cx="10" cy="10" r="3" />
   {:else if name === "street"}
