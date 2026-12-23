@@ -3,6 +3,7 @@
 
 import type { FeatureCollection, LineString } from "geojson";
 import { clock } from "./format";
+import { distM } from "./geo";
 import { titleCase } from "./nearby";
 import type { V2Line, V2Stop } from "./v2";
 
@@ -26,6 +27,7 @@ export interface PlanLeg {
   run?: string;
   hops?: number;
   source?: string;
+  alt_lines?: string[];
 }
 
 export interface Itinerary {
@@ -67,6 +69,7 @@ export interface PlanRide {
   headsign: string;   // these three in title case: OASA and citybus.gr write them in capitals
   from: string;
   to: string;
+  altLines?: { label: string; bg: string; fg: string }[];
 }
 
 // A row's chain: each walk in minutes and each ride (an index into rides), in order.
@@ -81,6 +84,7 @@ export interface PlanSummary {
   walk_m: number;
   rides: PlanRide[];
   chain: ChainItem[];
+  altLines?: { label: string; bg: string; fg: string }[];
 }
 
 export interface PlannerBoardInfo {
@@ -166,7 +170,82 @@ export const planKey = ([lat, lon]: [number, number]) => `${String(snap(lat))},$
 
 export function planUrl(base: string, from: [number, number], to: [number, number], afterS?: number, last = false): string {
   const after = afterS == null ? "" : `&after=${Math.floor(afterS / 60) * 60}`;
-  return `${base}/v2/plan?from=${planKey(from)}&to=${planKey(to)}&n=3${after}${last ? "&last=true" : ""}`;
+  return `${base}/v2/plan?from=${planKey(from)}&to=${planKey(to)}&n=5${after}${last ? "&last=true" : ""}`;
+}
+
+const CORRIDOR_DEPART_S = 15 * 60;
+const CORRIDOR_DURATION_S = 5 * 60;
+const CORRIDOR_STOP_M = 100;
+
+const samePoint = (a: PlanPoint, b: PlanPoint): boolean => {
+  if (a.stop != null && b.stop != null && a.stop === b.stop) return true;
+  if (a.lat === 0 && a.lon === 0 && b.lat === 0 && b.lon === 0) return false;
+  return distM([a.lat, a.lon], [b.lat, b.lon]) < CORRIDOR_STOP_M;
+};
+
+const rideLegsOf = (it: Itinerary) => it.legs.filter(l => l.kind === "ride");
+
+const sameModes = (a: Itinerary, b: Itinerary, aRides: PlanLeg[], bRides: PlanLeg[]): boolean => {
+  const ma = a.modes?.length ? a.modes : aRides.map(l => l.mode ?? "");
+  const mb = b.modes?.length ? b.modes : bRides.map(l => l.mode ?? "");
+  return ma.length === mb.length && ma.every((m, i) => m === mb[i]);
+};
+
+/** Collapse co-serving corridor options that share stops, transfers, modes, timing (<= 15 min) and duration (+/- 5 min)
+ * into one card with `alt_lines`, while never merging two departures of the exact same line. */
+export function groupCorridorPlans<T extends Itinerary>(plans: readonly T[]): T[] {
+  const groups: { plan: T; rides: PlanLeg[]; rideIdxs: number[] }[] = [];
+  for (const cand of plans) {
+    const cRides = rideLegsOf(cand);
+    const match = groups.find(g => {
+      const rep = g.plan;
+      if (rep.transfers !== cand.transfers) return false;
+      if (Math.abs(rep.depart_at - cand.depart_at) > CORRIDOR_DEPART_S) return false;
+      if (Math.abs(rep.duration_s - cand.duration_s) > CORRIDOR_DURATION_S) return false;
+      if (g.rides.length === 0 || g.rides.length !== cRides.length) return false;
+      if (!sameModes(rep, cand, g.rides, cRides)) return false;
+      for (let i = 0; i < g.rides.length; i++) {
+        if (!samePoint(g.rides[i].from, cRides[i].from) || !samePoint(g.rides[i].to, cRides[i].to)) return false;
+      }
+      return g.rides.some((rl, i) => {
+        const cl = cRides[i].line ?? "";
+        if (!cl || cl === (rl.line ?? "")) return false;
+        return !(rl.alt_lines ?? []).includes(cl);
+      });
+    });
+
+    if (!match) {
+      const rideIdxs: number[] = [];
+      cand.legs.forEach((l, idx) => { if (l.kind === "ride") rideIdxs.push(idx); });
+      groups.push({ plan: cand, rides: cRides, rideIdxs });
+      continue;
+    }
+
+    const nextLegs = [...match.plan.legs];
+    let changed = false;
+    match.rideIdxs.forEach((legIdx, i) => {
+      const rl = match.rides[i];
+      const cl = cRides[i];
+      const seen = new Set<string>(rl.line ? [rl.line] : []);
+      const merged: string[] = [];
+      for (const id of [...(rl.alt_lines ?? []), cl.line ?? "", ...(cl.alt_lines ?? [])]) {
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        merged.push(id);
+      }
+      const prevLen = rl.alt_lines?.length ?? 0;
+      if (merged.length !== prevLen || merged.some((id, k) => id !== rl.alt_lines?.[k])) {
+        const updated = { ...rl, alt_lines: merged };
+        nextLegs[legIdx] = updated;
+        match.rides[i] = updated;
+        changed = true;
+      }
+    });
+    if (changed) {
+      match.plan = { ...match.plan, legs: nextLegs };
+    }
+  }
+  return groups.map(g => g.plan);
 }
 
 /** Rider-score ordering for alternatives. Transfers cost eight minutes. A short non-rail first ride
@@ -185,7 +264,7 @@ export function rankPlans<T extends Itinerary>(plans: readonly T[]): T[] {
   const directDuration = direct?.duration_s;
   const ranked = plans.map((plan, index) => ({ plan, index, score: riderScore(plan, directDuration) }))
     .sort((a, b) => a.score - b.score || a.plan.arrive_at - b.plan.arrive_at || a.plan.transfers - b.plan.transfers || a.index - b.index);
-  return ranked.map(x => x.plan);
+  return groupCorridorPlans(ranked.map(x => x.plan));
 }
 
 export function parsePlan(body: unknown): PlanResponse | null {
@@ -218,16 +297,33 @@ const minutes = (s: number) => Math.max(1, Math.round(s / 60));
 const walkMinutes = (s: number) => Math.max(1, Math.ceil(s / 60));
 const isWalk = (l: PlanLeg) => l.kind === "walk" && (l.distance_m ?? 0) >= WALK_MIN_M;
 
+function lineLabelFor(id: string, mode: string, known: V2Line | undefined): string {
+  const raw = idLabel(id);
+  const rawLabel = known?.label || raw;
+  const suburban = mode === "suburban" || mode === "rail" || id.startsWith("proastiakos:");
+  return suburban
+    ? SUBURBAN_CORRIDOR_LABELS[rawLabel] ?? known?.label ?? SUBURBAN_CORRIDOR_LABELS[raw] ?? (known?.name || rawLabel)
+    : rawLabel;
+}
+
 function planRide(l: PlanLeg, r: PlanResponse): PlanRide {
   const line = l.line ?? "";
   const known = r.lines[line];
   const mode = l.mode ?? known?.mode ?? "";
-  const raw = idLabel(line);
-  const rawLabel = known?.label || raw;
-  const suburban = mode === "suburban" || mode === "rail" || line.startsWith("proastiakos:");
-  const label = suburban
-    ? SUBURBAN_CORRIDOR_LABELS[rawLabel] ?? known?.label ?? SUBURBAN_CORRIDOR_LABELS[raw] ?? (known?.name || rawLabel)
-    : rawLabel;
+  const label = lineLabelFor(line, mode, known);
+  const seenAlts = new Set<string>([line]);
+  const altLines: { label: string; bg: string; fg: string }[] = [];
+  for (const altId of l.alt_lines ?? []) {
+    if (!altId || seenAlts.has(altId)) continue;
+    seenAlts.add(altId);
+    const altKnown = r.lines[altId];
+    const altMode = l.mode ?? altKnown?.mode ?? "";
+    altLines.push({
+      label: lineLabelFor(altId, altMode, altKnown),
+      bg: altKnown?.color || COLOR,
+      fg: altKnown?.text_color || TEXT,
+    });
+  }
   return {
     line,
     label,
@@ -238,6 +334,7 @@ function planRide(l: PlanLeg, r: PlanResponse): PlanRide {
     headsign: titleCase(l.headsign ?? ""),
     from: stopName(r, l.from.stop ?? ""),
     to: stopName(r, l.to.stop ?? ""),
+    ...(altLines.length ? { altLines } : {}),
   };
 }
 
@@ -246,6 +343,15 @@ export function planSummary(it: Itinerary, r: PlanResponse, nowS: number): PlanS
   for (const l of it.legs) {
     if (l.kind === "ride") { chain.push({ kind: "ride", ride: rides.length }); rides.push(planRide(l, r)); }
     else if (isWalk(l)) chain.push({ kind: "walk", min: walkMinutes(l.arrive_at - l.depart_at) });
+  }
+  const altSeen = new Set<string>();
+  const altLines: { label: string; bg: string; fg: string }[] = [];
+  for (const ride of rides) {
+    for (const alt of ride.altLines ?? []) {
+      if (altSeen.has(alt.label)) continue;
+      altSeen.add(alt.label);
+      altLines.push(alt);
+    }
   }
   return {
     depart: hhmm(it.depart_at),
@@ -256,6 +362,7 @@ export function planSummary(it: Itinerary, r: PlanResponse, nowS: number): PlanS
     walk_m: it.walk_m,
     rides,
     chain,
+    ...(altLines.length ? { altLines } : {}),
   };
 }
 

@@ -153,7 +153,7 @@ test("without Home and favourites the card asks where home is and opens the plac
 
   const card = page.getByRole("button", { name: /Πού είναι το σπίτι σου;/ });
   await expect(card).toBeVisible();
-  await expect(card).toContainText("Αρκεί μια περιοχή. Μένει μόνο στο κινητό σου.");
+  await expect(card).toContainText("Αρκεί μια περιοχή. Μένει μόνο στη συσκευή σου.");
   await card.click();
   const dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
   await expect(dialog).toBeVisible();
