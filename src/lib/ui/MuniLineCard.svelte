@@ -71,7 +71,7 @@
 
   let showTimes = $state(true);
   let showStops = $state(false);
-  const pick = (d: 0 | 1) => app.replaceTop({ ...card!, dir: d });
+  const pick = (d: 0 | 1) => app.replaceTop({ ...card!, dir: d }, { frame: false });
   const report = () => {
     if (!mc?.table || !line) return;
     const shown = runs.filter(r => !r.past).slice(0, 3).map(r => `${r.time}${r.at ? ` από ${r.at}` : ""}`);
@@ -81,7 +81,10 @@
 </script>
 
 {#if card}
-  <CardSheet {app} key={card.id}>
+  <CardSheet {app} key={card.id} onfit={() => {
+    const pts = route ? stitch(route.shape).map(([lat, lon]) => [lon, lat] as [number, number]) : [];
+    if (pts.length) app.fitPoints(pts);
+  }}>
     {#snippet header()}
       <span class="pill" style:--c="#8c7fa6" style:--t="#fff">{mc?.ref ?? "Δ"}</span>
       <h2>{mc?.name ?? ""}</h2>
@@ -148,7 +151,7 @@
           Στάσεις · {stopList.length} <svg viewBox="0 0 12 8" width="9" height="6" aria-hidden="true" class={{ up: showStops }}><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </button>
         {#if showStops}<ol id="muni-stops" class="stops">{#each stopList as s, i (i)}<li><button type="button"
-          onclick={() => app.push({ kind: "stop", id: `muni:${s.id.replace(/^osm:/, "")}`, title: s.name })}>{s.name}</button></li>{/each}</ol>{/if}
+          onclick={() => app.push({ kind: "stop", id: `muni:${s.id.replace(/^osm:/, "")}`, title: s.name }, { frame: false })}>{s.name}</button></li>{/each}</ol>{/if}
       {/if}
 
       <div class="foot">

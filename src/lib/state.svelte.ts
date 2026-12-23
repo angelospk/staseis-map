@@ -239,7 +239,7 @@ export class AppState {
   favOnly = $state(stored("favOnly", true, isBool));
   favHintSeen = $state(stored("favHintSeen", false, isBool));
   cityOn = $state(stored("cityOn", true, isBool) && !(this.favOnly && busFavIds(this.favs).length > 0));
-  others = $state<Others>(stored("others", "hide", v => v === "normal" || v === "dim" || v === "hide"));
+  others = $state<Others>(stored("others", "dim", v => v === "normal" || v === "dim" || v === "hide"));
   // «Ηλικία θέσης» for every GPS vehicle (B4); the old bus-only `showAges` checkbox moves over once.
   ageMode = $state<AgeMode>(ageModeOf(stored("ageMode", null, () => true), stored("showAges", null, () => true)));
   // Off: every vehicle stays at its last GPS fix (no motion in between); its age is always shown.
@@ -350,6 +350,9 @@ export class AppState {
   // card pushes, and the browser's Back pops one. Today's cards still read /v1 data: show() sets the
   // field each one reads (legacy.ts) from the top card.
   stack = $state.raw<Card[]>([]);
+  // Focus set by a card is temporary. Keep the previous focus so a trip's focus survives
+  // while a card is open and is restored when the card closes.
+  private cardFocus = new Map<string, string[] | null>();
   // Trains and stations on the map: the rider's choice, but not while a bus or a bus line is open.
   railAside = $derived(railStepsAside(this.stack.at(-1), isBusId));
   railShown = $derived(this.trainsOn && !this.railAside);
@@ -463,7 +466,13 @@ export class AppState {
     if (ids.length > MAX_LINES) this.say(`Ο σύνδεσμος είχε ${ids.length} γραμμές. Κράτησα τις πρώτες ${MAX_LINES}.`);
     // Not document.title: a prerendered stop or line page (scripts/seo.ts) has the card in its title already.
     this.baseTitle = `Στάσεις · ${CITIES[this.cityId].name}`;
-    this.nav = new CardNav(history, s => { this.stack = s; this.show(s[s.length - 1] ?? null); },
+    this.nav = new CardNav(history, s => {
+      const previous = this.stack.at(-1);
+      const next = s[s.length - 1];
+      if (previous && (!next || this.cardLine(previous) !== this.cardLine(next))) this.clearCardFocusFor(previous);
+      this.stack = s;
+      this.show(next ?? null);
+    },
       s => withPageExtras(pageUrl(this.cityId, s[s.length - 1] ?? null, this.selected), location.search, location.hash));
     addEventListener("popstate", e => this.nav?.popped(e.state));
     addEventListener("online", () => this.backOnline());
@@ -518,6 +527,7 @@ export class AppState {
     this.selected = next;
     this.writeUrl();
     if (next.includes(id)) {
+      this.frameSelection = true;
       this.startLine(id);
       void fetchLineStatic(id).then(() => this.fit([id]), () => {});
     } else {
@@ -558,11 +568,15 @@ export class AppState {
     this.frameSelection = opts?.frame ?? true;
     this.nav?.open(c);
   }
-  push(c: Card) { this.frameSelection = true; this.nav?.push(c); }
-  back() { this.frameSelection = true; this.nav?.back(); }
-  closeCards() { this.frameSelection = true; this.nav?.close(); }
+  push(c: Card, opts?: { frame?: boolean }) { this.frameSelection = opts?.frame ?? false; this.nav?.push(c); }
+  back() { this.frameSelection = false; this.nav?.back(); }
+  closeCards() {
+    this.frameSelection = false;
+    for (const line of [...this.cardFocus.keys()]) this.clearCardFocus(line);
+    this.nav?.close();
+  }
   // Swaps the top card for another in the same history entry (a line card's direction).
-  replaceTop(c: Card) { this.nav?.replaceTop(c); }
+  replaceTop(c: Card, opts?: { frame?: boolean }) { this.frameSelection = opts?.frame ?? false; this.nav?.replaceTop(c); }
 
   // A train's card, from what its feed says about it.
   cardOfTrain(sel: TrainSel): Card {
@@ -700,7 +714,7 @@ export class AppState {
   // through the stop, with the given bus selected, or else the route of the first variant.
   // Goes on the stack: the bus's card, else the line's.
   openLineAt(line: string, variants: string[], vehicle?: string) {
-    if (variants.length) this.setFocus(line, variants);
+    if (variants.length) this.setCardFocus(line, variants);
     this.push(vehicle ? busVehicleCard(line, vehicle) : variants.length ? routeCard(line, variants[0]) : { kind: "line", id: busId(line), title: line });
   }
 
@@ -1234,6 +1248,28 @@ export class AppState {
   }
 
   // Show one direction of a line (variants), or all (null). Keeps the selection consistent.
+  setCardFocus(line: string, variants: string[]) {
+    if (!this.cardFocus.has(line)) this.cardFocus.set(line, this.focus[line] ?? null);
+    this.setFocus(line, variants);
+  }
+
+  private cardLine(c: Card): string | null {
+    const l = legacyOf(c);
+    return l?.kind === "bus-vehicle" || l?.kind === "route" ? l.line : null;
+  }
+
+  private clearCardFocusFor(c: Card) {
+    const line = this.cardLine(c);
+    if (line) this.clearCardFocus(line);
+  }
+
+  private clearCardFocus(line: string) {
+    if (!this.cardFocus.has(line)) return;
+    const previous = this.cardFocus.get(line) ?? null;
+    this.cardFocus.delete(line);
+    this.setFocus(line, previous);
+  }
+
   setFocus(line: string, variants: string[] | null) {
     const { [line]: _, ...rest } = this.focus;
     this.focus = variants ? { ...rest, [line]: variants } : rest;

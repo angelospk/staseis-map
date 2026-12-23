@@ -195,7 +195,11 @@
   });
 </script>
 
-<svelte:window onkeydown={e => { if (e.key !== "Escape") return; if (fixing) endFix(); else if ((stop || early) && !alertFor) app.closeCards(); }} />
+<svelte:window onkeydown={e => {
+  if (e.key !== "Escape") return;
+  if (fixing) endFix();
+  else if ((stop || early) && !alertFor) { if (app.stack.length > 1) app.back(); else app.closeCards(); }
+}} />
 
 {#snippet check()}
   <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true" class="tick"><path d="M2 6.5l2.5 2.5L10 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -216,9 +220,13 @@
       <Back {app} />
       <div class="t">
         <h2>{name}</h2>
-        {#if dir && (dir.towards.length || dir.bearing != null)}<p class="dir"><Toward {dir} /></p>{/if}
-        {#if across}<p class="sub"><button type="button" class="across"
-          onclick={() => { const s = ix?.s[across.i]; if (s?.[3]) app.push(busStopCard(s[3], s[0])); }}>Απέναντι στάση · {across.m} μ</button></p>{/if}
+        {#if (dir && (dir.towards.length || dir.bearing != null)) || across}
+          <div class="dirline">
+            {#if dir && (dir.towards.length || dir.bearing != null)}<p class="dir"><Toward {dir} /></p>{/if}
+            {#if across}<p class="sub"><button type="button" class="across"
+              onclick={() => { const s = ix?.s[across.i]; if (s?.[3]) app.push(busStopCard(s[3], s[0]), { frame: false }); }}>Απέναντι · {across.m} μ</button></p>{/if}
+          </div>
+        {/if}
       </div>
       {#if alertLines.length}
         <button type="button" class="bell" class:on={!!alertFor && !alertFor.line} title="Ειδοποίηση άφιξης σε αυτή τη στάση"
@@ -349,14 +357,15 @@
   .grab span { display: block; width: 40px; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--border); }
   header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
   .t { flex: 1; min-width: 0; }
-  /* Under Back, the name gets a row of its own: Back and the buttons above, the full width for the name. */
+  /* The stop title and its actions share one compact header row. */
   header:has(> :global(.back)) > :global(.back) { margin-right: auto; }
-  header:has(> :global(.back)) .t { order: 1; flex-basis: 100%; }
   h2 { margin: 0; font-size: var(--fs-title-lg); font-weight: 700; letter-spacing: -0.015em; line-height: 1.2; overflow: hidden; overflow-wrap: break-word;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   p { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
   .sub { margin: 2px 0 0; font-size: 13px; }
-  .dir { margin: 2px 0 0; font-size: 16px; }
+  .dirline { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+  .dirline p { margin: 0; }
+  .dir { font-size: 16px; }
   .across { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; text-underline-offset: 3px; }
   .back { font-weight: 500; color: var(--muted); }
   .across:hover { text-decoration: underline; }
@@ -370,6 +379,7 @@
   .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
   ul { list-style: none; margin: 0; padding: 0; }
   .arr li { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); }
+  .arr .row { min-height: 48px; }
   .row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 0; border: 0; background: none;
     color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .row:hover .to { text-decoration: underline; text-underline-offset: 3px; }
@@ -384,7 +394,7 @@
   .bell { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%;
     background: var(--control); color: var(--fg); cursor: pointer; }
   .bell:hover, .bell.on { background: var(--control-hover); color: var(--accent); }
-  h3 { margin: 16px 0 2px; color: var(--muted); font-size: var(--fs-eyebrow); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  h3 { margin: 10px 0 2px; color: var(--muted); font-size: var(--fs-eyebrow); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
   .also .row { width: 100%; min-height: 40px; padding: 3px 0; }
   .also .to { flex: 1; color: var(--muted); font-weight: 400; }
   .also .w { flex: none; font-size: 16px; font-variant-numeric: tabular-nums; }
@@ -411,7 +421,7 @@
   .fixbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid var(--border);
     border-radius: 17px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
   .fixbtn:hover { background: var(--control); color: var(--fg); }
-  .acts { display: flex; gap: 8px; margin: 0 0 10px; }
+  .acts { display: flex; gap: 8px; min-height: 36px; margin: 0 0 6px; }
   .acts button { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px;
     padding: 0 10px; border: 0; border-radius: 10px; background: var(--control); color: var(--fg); font: inherit; font-size: 13px;
     font-weight: 600; cursor: pointer; white-space: nowrap; }

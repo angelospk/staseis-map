@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { CardNav, MAX_DEPTH, cardFromQuery, cardQuery, pushCard, railStepsAside, sameCard, type Card, type Hist } from "../src/lib/cards";
+import { CardNav, MAX_DEPTH, cardFromQuery, cardQuery, emptyMapAction, pushCard, railStepsAside, sameCard, type Card, type Hist } from "../src/lib/cards";
 
 const stop = (id: string, title?: string): Card => ({ kind: "stop", id, ...(title ? { title } : {}) });
 const line = (id: string, extra: Partial<Extract<Card, { kind: "line" }>> = {}): Card => ({ kind: "line", id, ...extra });
@@ -256,5 +256,15 @@ describe("railStepsAside", () => {
     expect(railStepsAside(vehicle("stasy:1", "stasy:M1"), bus)).toBe(false);
     expect(railStepsAside(line("stasy:M1"), bus)).toBe(false);
     expect(railStepsAside(undefined, bus)).toBe(false);
+  });
+});
+
+describe("emptyMapAction", () => {
+  it("closes an open card before it can pin a nearby stop", () => {
+    expect(emptyMapAction(1, false)).toBe("close");
+    expect(emptyMapAction(0, true)).toBe("close");
+  });
+  it("pins only on an empty map", () => {
+    expect(emptyMapAction(0, false)).toBe("pin");
   });
 });

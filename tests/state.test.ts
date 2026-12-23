@@ -516,9 +516,9 @@ describe("AppState other vehicles while one is selected", () => {
     removeItem: (k: string) => void mem.delete(k),
   }));
 
-  it("hides them by default, and keeps a choice made before", () => {
+  it("dims them by default, and keeps a choice made before", () => {
     mem.clear();
-    expect(new AppState().others).toBe("hide");
+    expect(new AppState().others).toBe("dim");
     mem.set("others", '"dim"');
     expect(new AppState().others).toBe("dim");
   });
@@ -629,6 +629,26 @@ describe("AppState map-tap framing", () => {
     expect(fits).toEqual([["ZL2"], ["ZL3"]]);
 
     vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+
+  it("does not frame in-card pushes, Back, or direction replacements", () => {
+    const app = new AppState();
+    const c = routeCard("ZL1", "v1");
+    app.push(c);
+    expect(app.frameSelection).toBe(false);
+    app.replaceTop(routeCard("ZL1", "v2"), { frame: false });
+    expect(app.frameSelection).toBe(false);
+    app.back();
+    expect(app.frameSelection).toBe(false);
+  });
+
+  it("clears card focus and restores a trip focus when cards close", () => {
+    const app = new AppState();
+    app.setFocus("ZL1", ["trip"]);
+    app.setCardFocus("ZL1", ["card"]);
+    expect(app.focus).toEqual({ ZL1: ["card"] });
+    app.closeCards();
+    expect(app.focus).toEqual({ ZL1: ["trip"] });
   });
 });
 

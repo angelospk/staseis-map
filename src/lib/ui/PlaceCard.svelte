@@ -59,7 +59,9 @@
 
   function openStop(id: string, name: string) {
     app.selectedPlace = null;
-    app.open({ kind: "stop", id: busId(id), title: name });
+    const card = { kind: "stop" as const, id: busId(id), title: name };
+    if (app.stack.length) app.push(card, { frame: false });
+    else app.open(card, { frame: false });
   }
 </script>
 

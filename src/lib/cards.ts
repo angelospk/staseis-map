@@ -13,6 +13,10 @@ export const MAX_DEPTH = 6;
 export const railStepsAside = (top: Card | undefined, isBus: (id: string) => boolean): boolean =>
   !!top && (top.kind === "vehicle" || top.kind === "line") && isBus(top.id);
 
+/** Decide what an empty map tap does before the map starts a nearby-stop pin. */
+export const emptyMapAction = (stackLength: number, plannerOpen: boolean): "close" | "pin" =>
+  stackLength > 0 || plannerOpen ? "close" : "pin";
+
 export function sameCard(a: Card, b: Card): boolean {
   return a.kind === b.kind && a.id === b.id;
 }

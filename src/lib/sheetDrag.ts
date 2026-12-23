@@ -163,7 +163,7 @@ export interface BottomSheet {
  *  of its scrolling part (--sheet-room) as large as the part off the screen, so all of it can still be scrolled to. */
 export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
   let o = opts, want: Place = "half", place: Place = "half", y = 0, start = 0, stop = () => {}, key = opts.key;
-  const half = () => Math.min((typeof innerHeight === "number" ? innerHeight : 844) * 0.55, 480);
+  const half = () => Math.min((typeof innerHeight === "number" ? innerHeight : 844) * 0.46, 420);
   const head = () => {
     const hs = node.querySelectorAll<HTMLElement>(o.handle);
     if (!hs.length) return 96;

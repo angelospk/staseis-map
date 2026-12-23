@@ -39,7 +39,7 @@
   import { bounds, routesFC, stopsFC, variantFC, type DrawnLine } from "./layers";
   import { STOPS_ZOOM, busStopsFC } from "../stops";
   import { STOP_ZOOM, VEHICLE_ZOOM, focusZoom, sheetReserve, stopPin } from "../focus";
-  import type { Card } from "../cards";
+  import { emptyMapAction, type Card } from "../cards";
   import { busStopCard, busVehicleCard, railStationCard, routeCard, stationCard } from "../legacy";
   import { savedPlaceEmoji, savedPlaceLabel } from "../savedPlaces";
   // Rail stations show from these zooms, small like the bus stops (from STOPS_ZOOM); there are fewer of them.
@@ -344,10 +344,11 @@
     m.addLayer({ id: "metro-line", type: "line", source: "metro", filter: ["==", ["get", "kind"], "line"],
       layout: { "line-join": "round", "line-cap": "round", visibility: app.railTracks && !app.railAside ? "visible" : "none" },
       paint: { "line-color": ["get", "color"], "line-width": byZoom([10, 2, 14, 4, 17, 6]), "line-opacity": 0.85 } });
-    const stationVis = app.railShown ? "visible" : "none";
+    const stationVis = app.trainsOn ? "visible" : "none";
     m.addLayer({ id: "metro-station", type: "circle", source: "metro", filter: ["==", ["get", "kind"], "station"], minzoom: RAIL_ZOOM,
       layout: { visibility: stationVis },
-      paint: { "circle-radius": byZoom([RAIL_ZOOM, sel(6, ["case", ["get", "hub"], 4, 3.5]), 14, sel(10, 9), 17, sel(16, 15)]),
+      paint: { "circle-opacity": app.railAside ? 0.5 : 1,
+        "circle-radius": byZoom([RAIL_ZOOM, sel(6, ["case", ["get", "hub"], 4, 3.5]), 14, sel(10, 9), 17, sel(16, 15)]),
         "circle-color": ["case", ["get", "hub"], "#2b2f36", ["get", "color"]], "circle-stroke-color": sel(accent, ring),
         "circle-stroke-width": byZoom([RAIL_ZOOM, sel(3, 1), 17, sel(3.5, 1.5)]) } });
     // Close in, the station shows its mode's mark (metro or tram) on its disc.
@@ -358,7 +359,7 @@
       filter: ["==", ["get", "kind"], "station"],
       layout: { "text-field": ["get", "name"], "text-font": boldFont(provider), "text-size": 10,
         "text-offset": [0, 0.9], "text-anchor": "top", "text-optional": true, visibility: stationVis },
-      paint: { "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } });
+      paint: { "text-opacity": app.railAside ? 0.5 : 1, "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } });
   }
 
   // Suburban rail: its stations as small dots filled with their corridor's colour, from SUBURBAN_ZOOM (moved
@@ -367,20 +368,20 @@
     const sel = (a: unknown, b: unknown) => ["case", ["get", "sel"], a, b] as ExpressionSpecification;
     const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#3b5bdb";
     const byZoom = (stops: unknown[]) => ["interpolate", ["linear"], ["zoom"], ...stops] as ExpressionSpecification;
-    const vis = app.railShown ? "visible" : "none";
+    const vis = app.trainsOn ? "visible" : "none";
     m.addSource("suburban", { type: "geojson", data: EMPTY });
     m.addLayer({ id: "suburban-line", type: "line", source: "suburban", filter: ["==", ["get", "kind"], "line"],
       layout: { "line-join": "round", "line-cap": "round", visibility: app.railTracks && !app.railAside ? "visible" : "none" },
       paint: { "line-color": ["get", "color"], "line-width": byZoom([10, 2, 14, 4, 17, 6]), "line-opacity": 0.85 } });
     m.addLayer({ id: "suburban-station", type: "circle", source: "suburban", filter: ["==", ["get", "kind"], "station"], minzoom: SUBURBAN_ZOOM,
       layout: { visibility: vis },
-      paint: { "circle-radius": byZoom([SUBURBAN_ZOOM, sel(5, 3), 17, sel(8, 6)]), "circle-color": ["get", "color"],
+      paint: { "circle-opacity": app.railAside ? 0.5 : 1, "circle-radius": byZoom([SUBURBAN_ZOOM, sel(5, 3), 17, sel(8, 6)]), "circle-color": ["get", "color"],
         "circle-stroke-color": sel(accent, "#ffffff"), "circle-stroke-width": byZoom([SUBURBAN_ZOOM, sel(3, 1.5), 17, sel(3.5, 2)]) } });
     m.addLayer({ id: "suburban-label", type: "symbol", source: "suburban", minzoom: RAIL_ZOOM + 1,
       filter: ["==", ["get", "kind"], "station"],
       layout: { "text-field": ["get", "name"], "text-font": boldFont(provider), "text-size": 10,
         "text-offset": [0, 0.9], "text-anchor": "top", "text-optional": true, visibility: vis },
-      paint: { "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } });
+      paint: { "text-opacity": app.railAside ? 0.5 : 1, "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } });
   }
 
   // My location's accuracy circle: a circle in map metres, px = metres · 2^zoom / metres-per-pixel at zoom 0.
@@ -596,8 +597,12 @@
     };
     return hits.sort((a, b) => d(a) - d(b))[0] ?? null;
   }
+  const openMapCard = (card: Card) => {
+    if (app.stack.length) app.push(card, { frame: false });
+    else app.open(card, { frame: false });
+  };
   const openTrain = (f: MapGeoJSONFeature) =>
-    app.open(app.cardOfTrain({ kind: f.properties.kind === "metro" ? "metro" : "suburban", id: String(f.properties.id) }), { frame: false });
+    openMapCard(app.cardOfTrain({ kind: f.properties.kind === "metro" ? "metro" : "suburban", id: String(f.properties.id) }));
 
   // The metro or suburban station under a click, with a finger-sized margin r; the nearest if several.
   function nearestStation(m: MlMap, p: { x: number; y: number }, r = 10) {
@@ -609,8 +614,8 @@
     return hits.reduce<(typeof hits)[number] | null>((b, f) => (!b || d(f) < d(b) ? f : b), null);
   }
   const openStation = (f: MapGeoJSONFeature) =>
-    app.open(f.layer.id === "suburban-station" ? railStationCard(String(f.properties.id), String(f.properties.name))
-      : stationCard(String(f.properties.name), String(f.properties.lines ?? "").split(" ")), { frame: false });
+    openMapCard(f.layer.id === "suburban-station" ? railStationCard(String(f.properties.id), String(f.properties.name))
+      : stationCard(String(f.properties.name), String(f.properties.lines ?? "").split(" ")));
 
 
   // The bus stop under a click, with a finger-sized margin; the nearest if several.
@@ -930,7 +935,7 @@
     el.onclick = ev => {
       if (app.stopFix || app.addressPin) return;   // the map dispatcher puts the pin under the finger
       ev.stopPropagation();
-      app.open(busVehicleCard(e.line, e.id), { frame: false });
+      openMapCard(busVehicleCard(e.line, e.id));
     };
     // The same shape as a city vehicle (its mode's pictogram, the delay a dot on its shoulder), in the line's colour,
     // its line under it. In Athens and Thessaloniki the live level is a ring round it instead of the dot (app.css).
@@ -1142,6 +1147,7 @@
     m.on("click", e => {
       cancelPendingPin();
       if (!loaded) return;   // the style is being replaced: our layers are not there to hit
+      if (app.tripFollow != null) return;
       // «Λάθος θέση;»: a tap puts the blue pin there (a tap on the pin itself does nothing); nothing else opens.
       if (app.stopFix) {
         if (!(e.originalEvent.target as Element | null)?.closest?.(".fix-pin")) {
@@ -1172,7 +1178,7 @@
       const city = nearestCity(m, e.point);
       if (city) {
         popup.remove();
-        app.open(busVehicleCard(String(city.properties.line), String(city.properties.id)), { frame: false });
+        openMapCard(busVehicleCard(String(city.properties.line), String(city.properties.id)));
         return;
       }
       const stop = m.queryRenderedFeatures(e.point, { layers: ["stops"] })[0];
@@ -1180,14 +1186,14 @@
         // Its card at once: it shows from the stop's board until the stop index loads (AppState.show, which also
         // drops a late index answer once another card is on top).
         popup.remove();
-        app.open(busStopCard(String(stop.properties.id), String(stop.properties.name)), { frame: false });
+        openMapCard(busStopCard(String(stop.properties.id), String(stop.properties.name)));
         return;
       }
       const bus = nearestBusStop(m, e.point);
       if (bus) {
         popup.remove();
         const i = Number(bus.properties.i), s = app.stopIx?.s[i];
-        if (s?.[3]) return app.open(busStopCard(s[3], s[0]), { frame: false });
+        if (s?.[3]) return openMapCard(busStopCard(s[3], s[0]));
         return;
       }
       const station = nearestStation(m, e.point);
@@ -1216,7 +1222,7 @@
         return;
       }
       const route = m.queryRenderedFeatures(e.point, { layers: ["routes-hit"] })[0];
-      if (route) return app.open(routeCard(String(route.properties.line), String(route.properties.variant)), { frame: false });
+      if (route) return openMapCard(routeCard(String(route.properties.line), String(route.properties.variant)));
       if (app.municipalOn) {
         const near = (r: number) => m.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]],
           { layers: ["municipal-stop", "municipal-hit"] });
@@ -1225,7 +1231,7 @@
         const c = muni?.properties.kind === "stop"
           ? { kind: "stop" as const, id: `muni:${String(muni.properties.sid).replace(/^osm:/, "")}`, title: String(muni.properties.name) }
           : muni ? muniCardOf(String(muni.properties.rid)) : null;
-        if (c) { popup.remove(); return app.open(c, { frame: false }); }
+        if (c) { popup.remove(); return openMapCard(c); }
       }
       const box: [[number, number], [number, number]] = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
       const seg = app.speedOn ? m.queryRenderedFeatures(box, { layers: ["speed"] })[0] : undefined;
@@ -1241,7 +1247,7 @@
       const at: [number, number] = [e.lngLat.lat, e.lngLat.lng];
       const runEmpty = () => {
         if (disposed || app.stopFix || app.addressPin || Boolean(app.finder)) return;
-        if (document.querySelector(".popwrap.planner")) app.closeCards();
+        if (emptyMapAction(app.stack.length, !!document.querySelector(".popwrap.planner")) === "close") app.closeCards();
         else app.pinNearby(at);
       };
       pendingPinTimer = setTimeout(() => {
@@ -1369,6 +1375,16 @@
       "suburban-station", "suburban-label"]) map!.setLayoutProperty(id, "visibility", vis);
     // Tracks have their own opt-in. Stations, vehicles and selected routes keep their current visibility.
     if (loaded) for (const id of ["metro-line", "suburban-line"]) map!.setLayoutProperty(id, "visibility", app.railTracks && !app.railAside ? "visible" : "none");
+    if (loaded) {
+      const stationVis = app.trainsOn ? "visible" : "none";
+      for (const id of ["metro-station", "metro-station-glyph", "metro-label", "suburban-station", "suburban-label"])
+        map!.setLayoutProperty(id, "visibility", stationVis);
+      map!.setPaintProperty("metro-station", "circle-opacity", app.railAside ? 0.5 : 1);
+      map!.setPaintProperty("metro-station-glyph", "icon-opacity", app.railAside ? 0.5 : 1);
+      map!.setPaintProperty("metro-label", "text-opacity", app.railAside ? 0.5 : 1);
+      map!.setPaintProperty("suburban-station", "circle-opacity", app.railAside ? 0.5 : 1);
+      map!.setPaintProperty("suburban-label", "text-opacity", app.railAside ? 0.5 : 1);
+    }
   });
 
   $effect(() => { const f = ageFilter(app.ageMode); if (loaded) map!.setFilter("train-age", f); });

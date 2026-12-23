@@ -169,7 +169,7 @@
   {@const line = native(card.line)}
   <CardSheet {app} {key} closeOnEscape={!alertAt}>
     {#snippet header()}
-      {@render label(line, app.lineColor(line).bg, app.lineColor(line).fg, () => app.push(bus?.v.variant ? routeCard(line, bus.v.variant) : { kind: "line", id: card.line, title: line }))}
+      {@render label(line, app.lineColor(line).bg, app.lineColor(line).fg, () => app.push(bus?.v.variant ? routeCard(line, bus.v.variant) : { kind: "line", id: card.line, title: line }, { frame: false }))}
       <h2 class="wrap">{busDest ? `→ ${busDest}` : tc(app.lineInfo.get(line)?.name ?? "")}</h2>
       {#if bus}<span class="fresh" class:warn={busAge > 90}>{ageLabel(busAge)}</span>{/if}
     {/snippet}
@@ -190,12 +190,12 @@
           onscroll={e => scrolled(e.currentTarget)}>
           {#each passed as a (a.id + "/" + a.i)}
             <li class="passed">
-              <span class="t"></span><button type="button" class="name" title="Η στάση {tc(a.name)}" onclick={() => app.push(busStopCard(a.id, a.name))}>{tc(a.name)}</button>
+              <span class="t"></span><button type="button" class="name" title="Η στάση {tc(a.name)}" onclick={() => app.push(busStopCard(a.id, a.name), { frame: false })}>{tc(a.name)}</button>
             </li>
           {/each}
           {#each ahead as a, k (a.id + "/" + a.i)}
             <li class:next={k === 0}>
-              <span class="t">{busStale && a.at * 1000 <= app.serverNow ? "—" : minutesText(a.at, app.serverNow)}</span><button type="button" class="name" title="Η στάση {tc(a.name)}" onclick={() => app.push(busStopCard(a.id, a.name))}>{tc(a.name)}</button>
+              <span class="t">{busStale && a.at * 1000 <= app.serverNow ? "—" : minutesText(a.at, app.serverNow)}</span><button type="button" class="name" title="Η στάση {tc(a.name)}" onclick={() => app.push(busStopCard(a.id, a.name), { frame: false })}>{tc(a.name)}</button>
               {#if app.cityInfo.alerts}<button type="button" class="bell" class:on={alertAt?.id === a.id && alertAt.i === a.i} aria-expanded={alertAt?.id === a.id && alertAt.i === a.i}
                 title="Ειδοποίηση άφιξης σε αυτή τη στάση" aria-label="Ειδοποίηση άφιξης του {line} στη στάση {a.name}"
                 onclick={() => bellAt(a)}><Bell /></button>{/if}
@@ -219,7 +219,7 @@
 {:else if card && isRail}
   <CardSheet {app} {key} closeOnEscape={!railAt}>
     {#snippet header()}
-      {@render label(railLabel, rail.detail?.line.color ?? "#3b5bdb", rail.detail?.line.text_color ?? "#ffffff", () => app.push({ kind: "line", id: card.line, title: railLabel }))}
+      {@render label(railLabel, rail.detail?.line.color ?? "#3b5bdb", rail.detail?.line.text_color ?? "#ffffff", () => app.push({ kind: "line", id: card.line, title: railLabel }, { frame: false }))}
       <h2>{railHead ? `→ ${railHead}` : ""}</h2>
       {#if railFresh}<span class="fresh" class:warn={railFresh.warn}>{railFresh.text}</span>{/if}
     {/snippet}
@@ -239,7 +239,7 @@
           {#each rail.ahead as a, k (a.stop + "/" + k)}
             {@const nm = rail.detail?.stops[a.stop]?.name ?? a.stop}
             <li class:next={k === 0} class:sched={!a.live}>
-              <span class="t">{whenText(a.at, app.serverNow)}</span><button type="button" class="name" title="Η στάση {nm}" onclick={() => app.push({ kind: "stop", id: a.stop, title: nm })}>{nm}</button>
+              <span class="t">{whenText(a.at, app.serverNow)}</span><button type="button" class="name" title="Η στάση {nm}" onclick={() => app.push({ kind: "stop", id: a.stop, title: nm }, { frame: false })}>{nm}</button>
               {#if a.platform}<span class="plat">Αποβ. {a.platform}</span>{/if}
               <button type="button" class="bell" class:on={railAt?.stop === a.stop} aria-expanded={railAt?.stop === a.stop}
                 title="Ειδοποίηση άφιξης σε αυτή τη στάση" aria-label="Ειδοποίηση άφιξης του {railLabel} στη στάση {nm}"

@@ -461,7 +461,7 @@
   .favpill button:hover { background: var(--control); }
   @media (pointer: coarse) { .favpill { min-height: 44px; } .favpill button { min-height: 40px; min-width: 44px; } }
   .shapes svg { flex: none; margin-right: 4px; vertical-align: -1px; }
-  .favseg { display: flex; gap: 2px; margin-top: 8px; padding: 2px; border-radius: 10px; background: var(--control); }
+  .favseg { display: flex; gap: 2px; margin-top: 4px; min-height: 34px; padding: 2px; border-radius: 10px; background: var(--control); }
   .favseg button { flex: 1; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: inherit;
     font: inherit; font-size: 13px; cursor: pointer; }
   .favseg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
@@ -542,7 +542,7 @@
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
   [hidden] { display: none !important; }
   @media (max-width: 719px) {
-    .panel { left: 8px; right: 60px; width: auto; max-width: none; padding: 10px 12px; }
+    .panel { left: 8px; right: 60px; width: auto; max-width: none; padding: 6px 8px; }
     .panel.compact { right: auto; max-width: calc(100% - 68px); }
     .rail { top: calc(50px + env(safe-area-inset-top)); }   /* no zoom buttons above it */
     .popwrap { top: calc(12px + env(safe-area-inset-top)); left: 8px; right: 60px; width: auto; max-width: none;

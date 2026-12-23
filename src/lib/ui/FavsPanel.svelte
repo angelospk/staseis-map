@@ -123,9 +123,9 @@
   $effect(() => { if (open && app.favs.stops.some(s => (rowsByStop[s.id]?.length ?? 0) > 0)) firstEta("fav"); });
 
   function openRow(r: StopRow) {
-    if (r.vehicle && isBusId(r.line)) app.push(busVehicleCard(native(r.line), native(r.vehicle)));
-    else if (r.vehicle) app.push({ kind: "vehicle", id: r.vehicle, line: r.line });
-    else app.push({ kind: "line", id: r.line, dir: r.dir ?? undefined });
+    if (r.vehicle && isBusId(r.line)) app.push(busVehicleCard(native(r.line), native(r.vehicle)), { frame: true });
+    else if (r.vehicle) app.push({ kind: "vehicle", id: r.vehicle, line: r.line }, { frame: true });
+    else app.push({ kind: "line", id: r.line, dir: r.dir ?? undefined }, { frame: true });
   }
 </script>
 
@@ -154,7 +154,7 @@
         {@const code = bus ? signCode(bus.stop.code, bus.stop.id, app.cityId === "athens") : null}
         <section class="stop" aria-label="Στάση {s.name}">
           <div class="shead">
-            <button type="button" class="name" onclick={() => app.push({ kind: "stop", id: s.id, title: s.name })}>{s.name}<Toward dir={towardsOfId(app.stopIx, s.id)} sep /></button>
+            <button type="button" class="name" onclick={() => app.push({ kind: "stop", id: s.id, title: s.name }, { frame: true })}>{s.name}<Toward dir={towardsOfId(app.stopIx, s.id)} sep /></button>
             <button type="button" class="unstar" title="Αφαίρεση από τα αγαπημένα" aria-label="Αφαίρεση της στάσης {s.name} από τα αγαπημένα"
               onclick={() => app.toggleFavStop(s)}><Icon name="star-filled" size={20} /></button>
           </div>
@@ -179,13 +179,13 @@
               </button>
             {/each}
             {#each fallback as f}
-              <button type="button" class="row other" onclick={() => app.push({ kind: "line", id: `${BUS_NS}:${f.line}` })}>
+              <button type="button" class="row other" onclick={() => app.push({ kind: "line", id: `${BUS_NS}:${f.line}` }, { frame: true })}>
                 <span class="head">{f.line} → {f.headsign}<br />{f.text}</span>
               </button>
             {/each}
             {#if !rows.length && !fallback.length}<p class="muted">{coverageKnown ? "Καμία άφιξη τώρα." : "Δεν υπάρχουν στοιχεία αφίξεων."}</p>{/if}
             {#if quiet.length}<p class="muted">{coverageKnown ? "Χωρίς λεωφορείο κοντά τώρα" : "Γραμμές της στάσης"}: {quiet.map(l => l.label ?? l.name ?? native(l.id)).join(", ")}</p>{/if}
-            <button type="button" class="all" onclick={() => app.push({ kind: "stop", id: s.id, title: s.name, ...(isBusId(s.id) ? { ref: "all" } : {}) })}>Όλες οι γραμμές εδώ ({boards[s.id].stop.lines.length}) ›</button>
+            <button type="button" class="all" onclick={() => app.push({ kind: "stop", id: s.id, title: s.name, ...(isBusId(s.id) ? { ref: "all" } : {}) }, { frame: true })}>Όλες οι γραμμές εδώ ({boards[s.id].stop.lines.length}) ›</button>
           {/if}
         </section>
       {/each}
@@ -196,7 +196,7 @@
       {#each app.favs.lines as l (l.id)}
         {@const bd = badge(l.id)}
         {@const vs = vehicles[l.id]}
-        <button type="button" class="row" onclick={() => app.push({ kind: "line", id: l.id, title: label(l.id) })}>
+        <button type="button" class="row" onclick={() => app.push({ kind: "line", id: l.id, title: label(l.id) }, { frame: true })}>
           <span class="pill" style:--c={bd.bg} style:--t={bd.fg}>{label(l.id)}</span>
           {#if forLine(app.disruptions, l.id, app.serverMinute).length}<span class="warn" role="img" aria-label="Ανακοίνωση για τη γραμμή"
             title="Ανακοίνωση για τη γραμμή: δες την κάρτα της"><Icon name="warn" size={14} /></span>{/if}

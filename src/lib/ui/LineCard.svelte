@@ -149,22 +149,23 @@
 
   function open(v: V2Vehicle) {
     if (isBus) {
-      app.push(busVehicleCard(nativeLine, native(v.id)));   // the map moves to the bus (MapView)
+      app.push(busVehicleCard(nativeLine, native(v.id)), { frame: false });   // the map stays where the rider is exploring
     } else {
-      app.push({ kind: "vehicle", id: v.id, line: card!.id, title: `${label} → ${headsignName(v.headsign, detail?.stops)}` });
+      app.push({ kind: "vehicle", id: v.id, line: card!.id, title: `${label} → ${headsignName(v.headsign, detail?.stops)}` }, { frame: false });
       app.flyTo([v.position.lon, v.position.lat]);
     }
   }
   // A bus line's map shows the chosen direction only (as a line opened from a stop does).
   function pick(d: 0 | 1) {
     const c = card!, g = groups[d];
-    app.replaceTop({ ...c, dir: d, pattern: undefined });
-    if (g && groups.length === 2) app.setFocus(nativeLine, g.variants);   // the segments are the two groups
+    app.replaceTop({ ...c, dir: d, pattern: undefined }, { frame: false });
+    if (g && groups.length === 2) app.setCardFocus(nativeLine, g.variants);   // the segments are the two groups
   }
 </script>
 
 {#if card}
   <CardSheet {app} key={card.id} closeOnEscape={!stripList} starred={starred} starLabel={starred ? "Αφαίρεση από τις αγαπημένες" : "Προσθήκη στις αγαπημένες"}
+    onfit={() => app.fit([nativeLine])}
     onstar={() => app.toggleFavLine({ id: card.id, label })}>
     {#snippet header()}
       {#if isBus}<LineChip {label} bg={color.bg} fg={color.fg} />
@@ -197,7 +198,7 @@
           <p class="muted">{rows ? "Κανένα όχημα σε αυτή την κατεύθυνση τώρα." : vFailed ? "Δεν φόρτωσαν τα οχήματα. Νέα προσπάθεια σε λίγο." : "Φόρτωση…"}</p>
         {/if}
         <StopStrip bind:listOpen={stripList} {strip} stops={detail.stops} {color} {isBus} {tc} onvehicle={open}
-          onstop={isBus ? (id, name) => app.push(busStopCard(native(id), name)) : undefined} />
+          onstop={isBus ? (id, name) => app.push(busStopCard(native(id), name), { frame: false }) : undefined} />
       {/if}
       {@const rest = strip ? (rows ?? []).filter(r => strip.elsewhere.includes(r.vehicle)) : rows ?? []}
       {#if rest.length}

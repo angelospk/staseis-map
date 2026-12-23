@@ -19,7 +19,7 @@
   import Back from "./Back.svelte";
   import Icon from "./Icon.svelte";
 
-  let { app, key, header, children, starred, onstar, starLabel, closeOnEscape = true, onclose, bar = false }: {
+  let { app, key, header, children, starred, onstar, starLabel, onfit, closeOnEscape = true, onclose, bar = false }: {
     app: AppState;
     key: string;                       // a new key opens the sheet again
     header: Snippet;
@@ -27,6 +27,7 @@
     starred?: boolean;                 // with onstar: the star button
     onstar?: () => void;
     starLabel?: string;
+    onfit?: () => void;
     closeOnEscape?: boolean;
     onclose?: () => void;              // × and Escape; default: close the cards
     bar?: boolean;                     // a home sheet: on a phone it stands above the bar at the foot (BottomBar)
@@ -38,7 +39,10 @@
   const peek = $derived(narrow.current && place === "peek");
 </script>
 
-<svelte:window onkeydown={e => { if (e.key === "Escape" && closeOnEscape) close(); }} />
+<svelte:window onkeydown={e => {
+  if (e.key !== "Escape" || !closeOnEscape) return;
+  if (app.stack.length > 1) app.back(); else close();
+}} />
 
 <section class="card" class:peek class:bar aria-label="Λεπτομέρειες"
   use:bottomSheet={{ handle: ".top", scroll: ".body", on: narrow.current, key, onplace: p => (place = p) }}>
@@ -49,6 +53,9 @@
     <header>
       <Back {app} />
       <div class="hd">{@render header()}</div>
+      {#if onfit}
+        <button type="button" class="fit" title="Όλη η γραμμή" aria-label="Όλη η γραμμή" onclick={onfit}><Icon name="route" size={19} /></button>
+      {/if}
       {#if onstar}
         <button type="button" class="star" class:on={starred} aria-pressed={starred} title={starLabel} aria-label={starLabel} onclick={onstar}><Icon name={starred ? "star-filled" : "star"} size={20} /></button>
       {/if}
@@ -73,9 +80,8 @@
   .card.peek .body { opacity: 0; }   /* no sliver of it under the header */
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
   .hd { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
-  /* Under Back, the badge and title get a row of their own: Back and the buttons above. */
+  /* The header stays one row so the title and actions remain visible together. */
   header:has(> :global(.back)) > :global(.back) { margin-right: auto; }
-  header:has(> :global(.back)) .hd { order: 1; flex-basis: 100%; }
   header :global(.pill) { flex: none; padding: 2px 8px; border-radius: 10px; background: var(--c); color: var(--t); font-weight: 700; }
   header :global(h2) { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; }
@@ -91,6 +97,8 @@
     cursor: pointer; border-radius: 8px; }
   .star:hover { background: var(--control); }
   .star.on { color: var(--star); }
+  .fit { flex: none; width: 36px; height: 36px; margin: -8px -4px -8px 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+  .fit:hover { background: var(--control); color: var(--accent); }
   @media (prefers-reduced-motion: reduce) { .card { transition: none !important; } }
   @media (max-width: 719px) {
     /* GreekCaptain's fork: it floats 8 px in, rounded all round; as tall as its content, at most the screen. */

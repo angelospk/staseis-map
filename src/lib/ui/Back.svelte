@@ -9,17 +9,14 @@
 
 {#if below}
   <button type="button" class="back" title="Πίσω: {cardTitle(below)}" aria-label="Πίσω στο {cardTitle(below)}"
-    onclick={() => app.back()}><span aria-hidden="true">‹</span><span class="t">{cardTitle(below)}</span></button>
+    onclick={() => app.back()}><span aria-hidden="true">‹</span></button>
 {/if}
 
 <style>
   .back {
-    flex: none; display: inline-flex; align-items: center; gap: 2px; max-width: 60%; min-height: 32px; padding: 0 8px 0 4px;
+    flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; min-height: 40px; padding: 0;
     border: 0; border-radius: 8px; background: var(--control); color: var(--fg); font: inherit; font-size: 13px; cursor: pointer;
   }
-  .back span[aria-hidden] { font-size: 20px; line-height: 1; }
-  .back .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .back span[aria-hidden] { font-size: 24px; line-height: 1; }
   .back:hover { background: var(--control-hover); }
-  /* Back has a row of its own with the card's buttons (CardSheet, StopCard), so the label fits on a phone too. */
-  @media (max-width: 480px) { .back { min-height: 44px; } }
 </style>

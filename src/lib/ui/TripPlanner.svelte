@@ -546,7 +546,7 @@
   // the steps are back). Without a card id the map just goes to its point.
   function openStopCard(stopId: string | null, name: string, at?: [number, number]) {
     const card = stopCardOf(stopId, name, app.metro);
-    if (card) app.push(card);
+    if (card) app.push(card, { frame: true });
     else if (at) app.flyTo([at[1], at[0]]);
     folded = true;
     (document.activeElement as HTMLElement | null)?.blur?.();
