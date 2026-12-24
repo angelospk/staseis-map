@@ -20,6 +20,25 @@ async function plan(page: Page) {
   }
 }
 
+test("the top-ranked timed trip shows «Καλύτερη επιλογή» only when more than one option is shown", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  const cards = page.locator(".cards .card");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first().locator(".bestbadge")).toHaveText("Καλύτερη επιλογή");
+  await expect(cards.nth(1).locator(".bestbadge")).toHaveCount(0);
+  await expect(cards.nth(2).locator(".bestbadge")).toHaveCount(0);
+});
+
+test("a single timed trip shows no best-choice badge", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  net.edit(PLAN, b => ({ ...b, itineraries: [b.itineraries[0]] }));
+  await plan(page);
+  const cards = page.locator(".cards .card");
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first().locator(".bestbadge")).toHaveCount(0);
+});
+
 test("timed trips show as cards, then «Άλλες διαδρομές» without the old notes", async ({ page, net }) => {
   await net.replay("athens-trip");
   await plan(page);
