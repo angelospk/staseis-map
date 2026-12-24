@@ -12,7 +12,7 @@
   import { fetchLines, fetchV2Stop, getJSON } from "../api";
   import { API_BASE } from "../config";
   import { loadAccents, titleCase } from "../nearby";
-  import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
+  import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText, rankPlans,
     planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, rideKind, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
@@ -332,9 +332,12 @@
     void accents;
     if (!plan) return [];
     const its = plan.r.itineraries.filter(it => it.depart_at > nowS - 60);
-    return its.map((it, i) => {
+    // «Αργότερα» merges pages sorted by departure; the badge stays on the ranked best trip, not the first card.
+    const bestAt = its.length > 1 ? itKey(rankPlans(its)[0]) : null;
+    return its.map(it => {
       const s = planSummary(it, plan!.r, nowS);
-      return { at: itKey(it), ...s, tight: planTight(it, s), best: its.length > 1 && i === 0 };
+      const at = itKey(it);
+      return { at, ...s, tight: planTight(it, s), best: at === bestAt };
     });
   });
   type BoardArrival = { line: string; at: number; source: string; run?: string | null };

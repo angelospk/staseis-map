@@ -154,6 +154,32 @@ describe("device rider progress (#127)", () => {
     expect(r).toEqual({ variantId: "detour", fromIdx: 0, toIdx: 1 });
   });
 
+  it("picks the exact direct variant even when a detour variant comes first", () => {
+    const direct: [number, number][] = [[37.97, 23.7], [37.971, 23.7], [37.972, 23.7], [37.973, 23.7], [37.974, 23.7]];
+    const detour: [number, number][] = [[37.97, 23.7], [37.971, 23.7], [37.971, 23.702], [37.973, 23.702], [37.973, 23.7], [37.974, 23.7]];
+    const competing: RiderLine = {
+      id: "g2", stops: { a: { name: "A", lat: 37.97, lon: 23.7 }, e: { name: "E", lat: 37.974, lon: 23.7 } },
+      variants: {
+        extra: { headsign: "E", direction: 0, shape: detour, stops: ["a", "e"] },
+        direct: { headsign: "E", direction: 0, shape: direct, stops: ["a", "e"] },
+      },
+    };
+    const r = resolveRideVariant(competing, {
+      kind: "ride", line: "oasa:g2", from: { stop: "oasa:a", lat: 37.97, lon: 23.7 },
+      to: { stop: "oasa:e", lat: 37.974, lon: 23.7 }, shape: direct, hops: 1, depart_at: 0, arrive_at: 600,
+    });
+    expect(r).toEqual({ variantId: "direct", fromIdx: 0, toIdx: 1 });
+  });
+
+  it("clamps the next stop to the active leg's alighting stop", () => {
+    const p = estimateRiderProgress({
+      line: LINE, variantId: "v", position: [23.7, 37.9735], accuracyM: 5, fromIdx: 1, toIdx: 4, targetStopIdx: 3,
+    });
+    expect(p).not.toBeNull();
+    expect(p!.nextStopIdx).toBe(3);
+    expect(p!.stopsLeft).toBe(1);
+  });
+
   it("projects only on the active leg bounds for repeated geometry", () => {
     const repeated: RiderLine = {
       id: "rep",

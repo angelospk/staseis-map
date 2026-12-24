@@ -164,7 +164,7 @@ export class AppState {
   // The latest full device fix (accuracy, time, speed), for device rider progress and onboard fusion.
   myFix = $state.raw<Fix | null>(null);
   private riderAlong = new Map<string, number>();
-  private riderCache = new Map<string, { at: number; variant: string; target: number | null; p: RiderProgress | null }>();
+  private riderCache = new Map<string, { at: number; p: RiderProgress | null }>();
   // Device rider progress on a ride leg, shared by the follow card and the onboard marker fusion. Freshness
   // uses the device clock (the GPS timestamp's clock), not the corrected server clock. Cached per fix so
   // the animation frame does not re-project it, and remembers the previous along_m.
@@ -175,12 +175,12 @@ export class AppState {
     if (!st) return null;
     const key = `${line}|${variantId}|${fromIdx}-${toIdx}`;
     const cached = this.riderCache.get(key);
-    if (cached && cached.at === fix.at && cached.variant === variantId && cached.target === toIdx) return cached.p;
+    if (cached && cached.at === fix.at) return cached.p;
     const p = estimateRiderProgress({
       line: st, variantId, position: fix.pos, accuracyM: fix.acc, fromIdx, toIdx, targetStopIdx: toIdx,
       speedMps: fix.speed, previousAlongM: this.riderAlong.get(key),
     });
-    this.riderCache.set(key, { at: fix.at, variant: variantId, target: toIdx, p });
+    this.riderCache.set(key, { at: fix.at, p });
     if (p) this.riderAlong.set(key, p.alongM);
     return p;
   }
@@ -598,10 +598,10 @@ export class AppState {
   // an old copy. The poller is kept, so its pacing survives. A followed trip's bus line stays polled
   // and keeps its live data so its onboard marker remains available while the card is closed.
   private closeLine(id: string) {
+    this.setFocus(id, null);
     if (this.followStarted.has(id)) return;
     this.pollers.get(id)?.stop();
     this.empty.delete(id);
-    this.setFocus(id, null);
     const { [id]: _, ...rest } = this.live;
     this.live = rest;
   }

@@ -39,6 +39,23 @@ test("a single timed trip shows no best-choice badge", async ({ page, net }) => 
   await expect(cards.first().locator(".bestbadge")).toHaveCount(0);
 });
 
+test("«Αργότερα» keeps the best-choice badge on the ranked best trip, not the earliest card", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  net.edit(/\/v2\/plan\?.*&after=\d+$/, b => ({
+    ...b,
+    itineraries: b.itineraries.map((it: { transfers: number; depart_at: number }) =>
+      it.transfers === 0 ? { ...it, duration_s: 2700, arrive_at: it.depart_at + 2700 } : it),
+  }));
+  await plan(page);
+  const cards = page.locator(".cards .card");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first().locator(".bestbadge")).toHaveText("Καλύτερη επιλογή");
+  await page.getByRole("button", { name: "Αργότερα" }).click();
+  await expect(cards).toHaveCount(6);
+  await expect(cards.first().locator(".bestbadge")).toHaveCount(0);
+  await expect(cards.nth(4).locator(".bestbadge")).toHaveText("Καλύτερη επιλογή");
+});
+
 test("timed trips show as cards, then «Άλλες διαδρομές» without the old notes", async ({ page, net }) => {
   await net.replay("athens-trip");
   await plan(page);

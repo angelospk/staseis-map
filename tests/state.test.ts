@@ -357,6 +357,24 @@ describe("AppState followed rides with device GPS", () => {
     expect(app.live["040"]).toBeUndefined();
   });
 
+  it("clears a line's direction filter when unpicking a followed bus, and keeps it live", () => {
+    const app = new AppState();
+    app.selected = ["040"];
+    app.statics = { "040": { id: "040", variants: {
+      v: { headsign: "B", direction: 0, stops: ["a", "b"], shape: [[37.97, 23.7], [37.98, 23.7]] },
+      x: { headsign: "A", direction: 0, stops: ["b", "a"], shape: [[37.98, 23.7], [37.97, 23.7]] },
+    }, stops: { a: { name: "A", lat: 37.97, lon: 23.7 }, b: { name: "B", lat: 37.98, lon: 23.7 } } } } as never;
+    app.startTripFollow(follow());
+    hook(app).onData("040", feed("040"));
+    app.setFocus("040", ["x"]);
+    expect(app.vehicles).toEqual([]);
+    app.toggleLine("040");
+    expect(app.selected).toEqual([]);
+    expect(app.focus).toEqual({});
+    expect(app.live["040"]).toBeDefined();
+    expect(app.vehicles.map(p => p.v.id)).toEqual(["1"]);
+  });
+
   it("measures GPS fix freshness with the device clock, not corrected server clock skew", () => {
     const app = new AppState();
     app.statics = { "040": { id: "040", variants: { v: { headsign: "B", direction: 0, stops: ["a", "b"],

@@ -142,6 +142,7 @@ export function estimateRiderProgress(o: RiderProgressOptions): RiderProgress | 
   let next = 0;
   while (next < offsets.length && offsets[next] < along - atStopM) next++;
   if (next >= offsets.length) next = offsets.length - 1;
+  if (o.fromIdx != null && o.toIdx != null && target != null && next > target) next = target;
   const stopsLeft = target == null ? Math.max(1, offsets.length - next) : Math.max(0, target - next + 1);
   const distance = target == null ? 0 : Math.max(0, offsets[target] - along);
   const speed = typeof o.speedMps === "number" && Number.isFinite(o.speedMps) && o.speedMps > 0.8
@@ -212,33 +213,23 @@ export function variantLegRoute(line: LineStatic, variantId: string, fromIdx: nu
   return route.length >= 2 ? { route, startM } : null;
 }
 
-// How far a candidate ride leg's geometry is from the plan leg's shape, in metres (sampled).
+// How far a candidate ride leg's geometry is from the plan leg's shape, in metres. Both paths are
+// sampled at the same progress fractions, so a candidate with an extra loop or detour does not tie.
 function legGeometryScore(line: LineStatic, variantId: string, fromIdx: number, toIdx: number, leg: PlanLeg): number {
+  if (leg.shape.length < 2) return 0;
   const legRoute = variantLegRoute(line, variantId, fromIdx, toIdx);
-  if (legRoute && leg.shape.length >= 2) {
-    const cum = cumulativeLL(legRoute.route);
-    const n = leg.shape.length, step = Math.max(1, Math.floor(n / 24));
-    let sum = 0, count = 0;
-    for (let i = 0; i < n; i += step) {
-      const p = leg.shape[i];
-      sum += project(legRoute.route, cum, [p[1], p[0]]).off;
-      count++;
-    }
-    const last = leg.shape[n - 1];
-    if ((n - 1) % step !== 0) {
-      sum += project(legRoute.route, cum, [last[1], last[0]]).off;
-      count++;
-    }
-    return sum / Math.max(1, count);
+  if (!legRoute) return Infinity;
+  const legLL: LngLat[] = leg.shape.map(([lat, lon]) => [lon, lat]);
+  const legCum = cumulativeLL(legLL), legLen = legCum[legCum.length - 1] ?? 0;
+  const candCum = cumulativeLL(legRoute.route), candLen = candCum[candCum.length - 1] ?? 0;
+  if (!(legLen > 0) || !(candLen > 0)) return Infinity;
+  const samples = 16;
+  let sum = 0;
+  for (let i = 0; i <= samples; i++) {
+    const f = i / samples;
+    sum += distanceM(pointAtLL(legRoute.route, candCum, candLen * f), pointAtLL(legLL, legCum, legLen * f));
   }
-  const fs = line.stops[nativeStop(leg.from.stop)], ts = line.stops[nativeStop(leg.to.stop)];
-  let score = 0;
-  if (fs && leg.shape.length) score += distanceM([leg.shape[0][1], leg.shape[0][0]], [fs.lon, fs.lat]);
-  if (ts && leg.shape.length) {
-    const last = leg.shape[leg.shape.length - 1];
-    score += distanceM([last[1], last[0]], [ts.lon, ts.lat]);
-  }
-  return score;
+  return sum / (samples + 1);
 }
 
 // The static variant and ordered stop occurrences of a plan ride leg, resolved from its (possibly

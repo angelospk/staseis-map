@@ -891,7 +891,8 @@
           backendPosition: raw, route: onboard.route, riderAlongM: onboard.riderAlongM,
           backendAgeS: Math.max(0, now - e.at), riderOffRouteM: onboard.offRouteM,
         });
-        if (pos[0] !== raw[0] || pos[1] !== raw[1]) fixing = true;
+        const shown = doms.get(e.key);
+        if (!shown || shown.lon !== pos[0] || shown.lat !== pos[1]) fixing = true;
       }
       if (moved) fixing = true;
       // A trail is drawn like its vehicle: not for one filtered out, hidden or dimmed by a selection.
