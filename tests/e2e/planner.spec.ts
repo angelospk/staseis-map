@@ -226,6 +226,98 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
   expect(net.errors.filter(e => !e.includes("404"))).toEqual([]);
 });
 
+test("a bus step's inline board reads /v1 stops: warming retries in 2 s, then 20 s refreshes", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  net.edit(PLAN, b => {
+    const it = b.itineraries[0];
+    const from = { stop: "oasa:10179", lat: 37.98832, lon: 23.74753 };
+    const to = { stop: "oasa:250", lat: 37.98512, lon: 23.7432 };
+    const legs = [
+      { kind: "walk", from: { stop: null, lat: b.from.lat, lon: b.from.lon }, to: from,
+        depart_at: it.depart_at, arrive_at: it.depart_at + 240, distance_m: 300,
+        shape: [[b.from.lat, b.from.lon], [from.lat, from.lon]] },
+      { kind: "ride", line: "oasa:025", mode: "bus", headsign: "ΜΟΥΣΕΙΟ", from, to,
+        depart_at: it.depart_at + 300, arrive_at: it.depart_at + 900, hops: 4, source: "timetable",
+        shape: [[from.lat, from.lon], [to.lat, to.lon]] },
+      { kind: "walk", from: to, to: { stop: null, lat: b.to.lat, lon: b.to.lon },
+        depart_at: it.depart_at + 900, arrive_at: it.depart_at + 1020, distance_m: 180,
+        shape: [[to.lat, to.lon], [b.to.lat, b.to.lon]] },
+    ];
+    return {
+      ...b,
+      lines: { ...b.lines, "oasa:025": { id: "oasa:025", mode: "bus", label: "025", name: "ΓΡΑΜΜΗ 25", name_en: null,
+        color: "#2f6b3f", text_color: "#ffffff", source: "oasa" } },
+      stops: {
+        ...b.stops,
+        "oasa:10179": { id: "oasa:10179", name: "ΙΠΠΟΚΡΑΤΟΥΣ", name_en: "Ippokratous", lat: from.lat, lon: from.lon,
+          modes: ["bus"], lines: ["oasa:025", "oasa:230"], source: "oasa" },
+        "oasa:250": { id: "oasa:250", name: "ΜΟΥΣΕΙΟ", name_en: "Mouseio", lat: to.lat, lon: to.lon,
+          modes: ["bus"], lines: ["oasa:025"], source: "oasa" },
+      },
+      itineraries: [{ ...it, arrive_at: it.depart_at + 1020, duration_s: 1020, transfers: 0, walk_m: 480,
+        modes: ["bus"], legs }],
+    };
+  });
+  const stop = { id: "10179", name: "ΙΠΠΟΚΡΑΤΟΥΣ", lat: 37.98832, lon: 23.74753, code: "010179" };
+  const v1 = /\/v1\/stops\/10179(?:\?|$)/;
+  net.answer(v1, { stop, lines: ["025", "230"], arrivals: [], usual: [], warming: true, updated_at: now });
+  net.answer(/\/v2\/stops\/oasa(?:%3A|:)10179(?:\?|$)/, {
+    stop: { id: "oasa:10179", name: "Ιπποκράτους", name_en: null, lat: 37.98832, lon: 23.74753,
+      modes: ["bus"], lines: ["oasa:025"], source: "oasa" },
+    lines: [{ id: "oasa:025", mode: "bus", label: "025", name: "ΓΡΑΜΜΗ 25", name_en: null,
+      color: "#2f6b3f", text_color: "#ffffff", source: "oasa" }],
+    arrivals: [{ line: "oasa:025", stop: "oasa:10179", headsign: "ΜΟΥΣΕΙΟ", at: now + 1200, scheduled_at: null,
+      delay_s: 0, source: "live", run: null, vehicle: "oasa:900", vehicle_label: "900", platform: null, status: "on_time" }],
+  });
+  const v2 = /\/v2\/stops\/oasa(?:%3A|:)10179(?:\?|$)/;
+  let hits = 0, v2Hits = 0;
+  page.on("request", r => { if (v1.test(r.url())) hits++; else if (v2.test(r.url())) v2Hits++; });
+  await plan(page);
+  await expect.poll(() => v2Hits).toBeGreaterThanOrEqual(1);   // the planner card's own /v2 stop lookup
+  const card = page.locator(".cards .card").first();
+  await expect(card).toBeVisible();
+  await card.click();
+  const steps = page.getByRole("list", { name: "Βήματα" });
+  await expect(steps).toBeVisible();
+  const v2Before = v2Hits;
+  await steps.locator(".st.ride .sname").first().click();
+  const mini = page.getByRole("region", { name: /Επόμενες αφίξεις · Ιπποκράτους/ });
+  await expect(mini).toBeVisible();
+  await expect(mini).toContainText("Φόρτωση αφίξεων…");
+  await expect.poll(() => hits).toBeGreaterThanOrEqual(1);
+  expect(v2Hits).toBe(v2Before);
+  // The warming board is asked again in 2 s; then its settled arrivals show.
+  net.answer(v1, {
+    stop, lines: ["025", "230"], usual: [], warming: false, refreshing: false, updated_at: now,
+    arrivals: [
+      { line: "025", headsign: "ΜΟΥΣΕΙΟ", variant: "v1", vehicle: "900", eta_s: 180, at: now + 180,
+        delay_s: 0, position_at: now, source: "live", trip_id: "t1" },
+      { line: "025", headsign: "ΜΟΥΣΕΙΟ", variant: "v1", vehicle: "901", eta_s: 600, at: now + 600,
+        delay_s: 0, position_at: now, source: "live", trip_id: "t2" },
+      { line: "230", headsign: "ΑΚΑΔΗΜΙΑ", variant: "v2", vehicle: "910", eta_s: 480, at: now + 480,
+        delay_s: 0, position_at: now, source: "live", trip_id: "t3" },
+      { line: "099", headsign: "ΠΡΟΓΡΑΜΜΑ", variant: "v3", vehicle: "", eta_s: 900, at: now + 900,
+        delay_s: 0, position_at: 0, source: "schedule", trip_id: "t4" },
+    ],
+  });
+  await page.clock.runFor(2100);
+  await expect(mini).toContainText("025");
+  await expect(mini).toContainText("Μουσείο");
+  await expect(mini).toContainText("3′");
+  await expect(mini).toContainText("Επίσης βολεύουν:");
+  await expect(mini).toContainText("230");
+  await expect(mini).not.toContainText("20′");
+  await expect(mini).not.toContainText("099");
+  expect(hits).toBeGreaterThanOrEqual(2);
+  // Refreshed every 20 s while open, still from /v1.
+  const before = hits;
+  await page.clock.runFor(21_000);
+  await expect.poll(() => hits).toBeGreaterThan(before);
+  expect(v2Hits).toBe(v2Before);
+  expect(net.errors).toEqual([]);
+});
+
 test("a tight trip suggests an alternative with its time difference, and «Δες την» opens it", async ({ page, net }) => {
   await net.replay("athens-trip");
   await plan(page);
