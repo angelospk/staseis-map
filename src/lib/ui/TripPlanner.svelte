@@ -12,7 +12,7 @@
   import { fetchLines, fetchV2Stop, getJSON } from "../api";
   import { API_BASE } from "../config";
   import { loadAccents, titleCase } from "../nearby";
-  import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
+  import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText, rankPlans,
     planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, rideKind, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
@@ -331,9 +331,13 @@
   const planRows = $derived.by(() => {
     void accents;
     if (!plan) return [];
-    return plan.r.itineraries.filter(it => it.depart_at > nowS - 60).map(it => {
+    const its = plan.r.itineraries.filter(it => it.depart_at > nowS - 60);
+    // «Αργότερα» merges pages sorted by departure; the badge stays on the ranked best trip, not the first card.
+    const bestAt = its.length > 1 ? itKey(rankPlans(its)[0]) : null;
+    return its.map(it => {
       const s = planSummary(it, plan!.r, nowS);
-      return { at: itKey(it), ...s, tight: planTight(it, s) };
+      const at = itKey(it);
+      return { at, ...s, tight: planTight(it, s), best: at === bestAt };
     });
   });
   type BoardArrival = { line: string; at: number; source: string; run?: string | null };
@@ -1038,6 +1042,7 @@
               <span class="top">
                 <b class="dur">{p.mins}′</b>
                 <span class="span tnum">{p.depart} → {p.arrive}</span>
+                {#if p.best && !p.tight}<span class="bestbadge">Καλύτερη επιλογή</span>{/if}
                 {#if p.tight}<span class="warnbadge" title={p.tight}>Οριακά</span>{/if}
                 {#if leave}<span class="leave" class:now={!p.leaveIn}>{leave}</span>{/if}
               </span>
@@ -1166,6 +1171,8 @@
   .tripback:hover { background: var(--control); }
   .feas { font-weight: 600; }
   .feas.tight { color: var(--late-text); }
+  .bestbadge { padding: 2px 8px; border: 1px solid color-mix(in srgb, var(--ok-text) 45%, transparent); border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--ok-text) 12%, transparent); color: var(--ok-text); font-size: 12px; font-weight: 700; white-space: nowrap; }
   .warnbadge { padding: 2px 7px; border-radius: 10px; background: var(--late-text); color: #fff; font-size: 11.5px; font-weight: 700; }
   .tightbox { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 8px 10px; border: 1px solid var(--late-text);
     border-radius: 12px; background: var(--warn-bg); font-size: 12.5px; }

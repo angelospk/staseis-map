@@ -3,8 +3,12 @@
   // active or previewed step, lets the rider advance, look at the other steps, share it or arm the start
   // reminder, and opens the planner's steps or stops following. Camera control lives in MapView (app.tripFollow).
   import { untrack } from "svelte";
+  import { busNative } from "../busNs";
   import { clock } from "../format";
+  import { distanceM } from "../glide";
+  import { titleCase } from "../nearby";
   import { shareTripTelegram } from "../push";
+  import { rideLegForStep, resolveRideVariant } from "../riderProgress";
   import type { AppState, TripFollow } from "../state.svelte";
   import Bell from "./Bell.svelte";
 
@@ -44,6 +48,28 @@
     if (st.kind === "walk") return `${Math.round(st.m / 10) * 10} μ.${st.first ? ` από ${f.from}` : ""}`;
     if (st.kind === "station") return `${st.min}′ · ${st.entry ? "προς αποβάθρα" : st.exit ? "προς έξοδο" : "αλλαγή γραμμής"}`;
     return `${st.ride.from} → ${st.ride.to} · ${st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}${st.min}′${st.change ? ` · αναμονή ${st.wait}′` : ""}`;
+  });
+  // Device-GPS rider progress on the active bus ride (#127): next stop, stops left and ETA from the
+  // latest fix, and the get-off prompts when the vehicle feed has no stop count.
+  const rideNow = $derived.by(() => {
+    const d = app.tripFollow;
+    if (!d || d.preview != null || arrived) return null;
+    const stp = d.steps[d.active];
+    if (!stp || stp.kind !== "ride" || stp.ride.kind !== "bus") return null;
+    const line = busNative(stp.ride.line);
+    const st = app.statics[line], fix = app.myFix;
+    if (!st || !fix) return null;
+    const leg = rideLegForStep(d.it, stp);
+    if (!leg) return null;
+    const rv = resolveRideVariant(st, leg);
+    if (!rv) return null;
+    const nowS = app.serverNow / 1000;
+    const p = app.riderProgress(line, rv.variantId, fix, rv.fromIdx, rv.toIdx);
+    if (!p) return null;
+    const nextId = st.variants[rv.variantId]?.stops[p.nextStopIdx];
+    const nextName = titleCase(st.stops[nextId]?.name ?? nextId ?? "");
+    const atStop = nowS >= leg.depart_at && distanceM(fix.pos, [leg.to.lon, leg.to.lat]) <= 60;
+    return { p, nextName, targetName: stp.ride.to, atStop, etaMin: Math.max(0, Math.ceil(p.etaS / 60)) };
   });
   const nextTitle = $derived.by(() => {
     if (!f || arrived || shown + 1 >= n) return "";
@@ -138,6 +164,18 @@
     </div>
     <b class="ftitle">{title}</b>
     <small class="fdetail">{detail}</small>
+    {#if rideNow?.atStop}
+      <div class="alight now" role="alert">Κατέβα τώρα: {rideNow.targetName}</div>
+    {:else if rideNow && rideNow.p.stopsLeft === 1}
+      <div class="alight" role="alert">Επόμενη στάση: {rideNow.targetName}</div>
+    {/if}
+    {#if rideNow}
+      <div class="rprogress" role="status">
+        <span>Επόμενη στάση: {rideNow.nextName}</span>
+        <span>{rideNow.p.stopsLeft} {rideNow.p.stopsLeft === 1 ? "στάση" : "στάσεις"} ακόμη</span>
+        <span>~{rideNow.etaMin}′</span>
+      </div>
+    {/if}
     {#if app.tripRerouteBusy}<small class="fdetail" role="status">Εκτός διαδρομής · αναζήτηση νέας διαδρομής…</small>{/if}
     {#if app.tripRerouteError}<small class="fdetail" role="alert">{app.tripRerouteError}</small>{/if}
     {#if app.tripRerouteUndo}
@@ -191,6 +229,11 @@
   .fbadge { padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; }
   .ftitle { font-size: 16px; line-height: 1.25; }
   .fdetail { color: var(--muted); font-size: 12px; }
+  .rprogress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 9px; border: 1px solid var(--border);
+    border-radius: 10px; background: var(--surface); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .alight { padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--late-text) 55%, transparent); border-radius: 10px;
+    background: color-mix(in srgb, var(--late-text) 12%, transparent); color: var(--late-text); font-size: 13px; font-weight: 700; }
+  .alight.now { border-color: var(--bad-text); background: var(--bad-text); color: #fff; }
   .fpill { align-self: flex-start; min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--accent);
     color: var(--on-accent); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
   .fnext { padding-top: 5px; border-top: 1px solid var(--border); font-size: 12.5px; overflow-wrap: anywhere; }

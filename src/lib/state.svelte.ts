@@ -35,7 +35,8 @@ import { busFavIds, loadFavs, toggleLine as toggleFavLineIn, toggleStop, type Fa
 import { fold } from "./search";
 import { parseAlerts, type Disruption } from "./disruptions";
 import { focusLines, loadAccents, nearbyGroups } from "./nearby";
-import type { LocState } from "./locate";
+import type { Fix, LocState } from "./locate";
+import { estimateRiderProgress, type RiderProgress } from "./riderProgress";
 import { CITIES, type CityId } from "./cities";
 import { confirmAddressPin as confirmPlacePin } from "./geo";
 import { loadSavedPlaces, placeKey, savePlace, savedPlacesKey, type PlaceKind } from "./savedPlaces";
@@ -160,6 +161,29 @@ export class AppState {
   // «Κοντά σου» (NearbyPanel): the stops near the user, shown while no card and no favourites are open. myPos: the
   // last location fix ([lat, lon]); locState: the locate button's state. Both written by MapView.
   myPos = $state.raw<[number, number] | null>(null);
+  // The latest full device fix (accuracy, time, speed), for device rider progress and onboard fusion.
+  myFix = $state.raw<Fix | null>(null);
+  private riderAlong = new Map<string, number>();
+  private riderCache = new Map<string, { at: number; p: RiderProgress | null }>();
+  // Device rider progress on a ride leg, shared by the follow card and the onboard marker fusion. Freshness
+  // uses the device clock (the GPS timestamp's clock), not the corrected server clock. Cached per fix so
+  // the animation frame does not re-project it, and remembers the previous along_m.
+  riderProgress(line: string, variantId: string, fix: Fix, fromIdx: number, toIdx: number): RiderProgress | null {
+    const now = Date.now();
+    if (!(fix.at <= now + 2000 && now - fix.at <= 30_000)) return null;
+    const st = this.statics[line];
+    if (!st) return null;
+    const key = `${line}|${variantId}|${fromIdx}-${toIdx}`;
+    const cached = this.riderCache.get(key);
+    if (cached && cached.at === fix.at) return cached.p;
+    const p = estimateRiderProgress({
+      line: st, variantId, position: fix.pos, accuracyM: fix.acc, fromIdx, toIdx, targetStopIdx: toIdx,
+      speedMps: fix.speed, previousAlongM: this.riderAlong.get(key),
+    });
+    this.riderCache.set(key, { at: fix.at, p });
+    if (p) this.riderAlong.set(key, p.alongM);
+    return p;
+  }
   nearOpen = $state(false);
   choosingCity = $state(false);
   nearPin = $state.raw<{ at: [number, number]; label: string } | null>(null);
@@ -195,6 +219,7 @@ export class AppState {
   private tripOff = false;
   private tripOffNear = 0;
   private tripOffAt = -Infinity;
+  private followStarted = new Set<string>();
   tripPlannerDetail = $state.raw<string | null>(null);
   // A place from the search modal to plan a trip to: the panel opens the trip planner, which takes it as its end.
   tripTo = $state.raw<Place | null>(null);
@@ -378,8 +403,22 @@ export class AppState {
   private nav: CardNav | null = null;
   private baseTitle = "";
 
-  // Lines drawn in detail (routes, DOM markers): the picks plus the temporary one.
-  detailLines = $derived(this.tempLine && !this.selected.includes(this.tempLine) ? [...this.selected, this.tempLine] : this.selected);
+  // The followed trip's bus lines: their live data supplies their markers; only the active ride bus is fused.
+  private followBusLines = $derived.by(() => {
+    const f = this.tripFollow, out: string[] = [];
+    if (f) for (const l of f.it.legs) {
+      if (l.kind !== "ride" || !l.line || !isBusId(l.line)) continue;
+      const id = busNative(l.line);
+      if (!out.includes(id)) out.push(id);
+    }
+    return out;
+  });
+  // Lines drawn in detail (routes, DOM markers): the picks plus the temporary one, or the followed bus lines.
+  detailLines = $derived.by(() => {
+    const base = this.tempLine && !this.selected.includes(this.tempLine) ? [...this.selected, this.tempLine] : this.selected;
+    const extra = this.followBusLines.filter(id => !base.includes(id));
+    return extra.length ? [...base, ...extra] : base;
+  });
 
   // Each detail line's colour slot (lineColors.ts); a line keeps its slot while it stays.
   private slotMemo = new Map<string, number>();
@@ -556,11 +595,13 @@ export class AppState {
   }
 
   // Stop a line and forget its data: reopened, it must not show (or hide city vehicles behind)
-  // an old copy. The poller is kept, so its pacing survives.
+  // an old copy. The poller is kept, so its pacing survives. A followed trip's bus line stays polled
+  // and keeps its live data so its onboard marker remains available while the card is closed.
   private closeLine(id: string) {
+    this.setFocus(id, null);
+    if (this.followStarted.has(id)) return;
     this.pollers.get(id)?.stop();
     this.empty.delete(id);
-    this.setFocus(id, null);
     const { [id]: _, ...rest } = this.live;
     this.live = rest;
   }
@@ -984,10 +1025,30 @@ export class AppState {
   }
   clearTripReminded() { this.tripReminded = null; }
 
+  // Keep the followed trip's bus lines polled (live vehicles for the onboard marker) and their static files loaded.
+  private syncFollowLines(f: TripFollow | null) {
+    const want = new Set<string>();
+    if (f) for (const l of f.it.legs) if (l.kind === "ride" && l.line && isBusId(l.line)) want.add(busNative(l.line));
+    for (const id of [...this.followStarted]) {
+      if (want.has(id)) continue;
+      this.followStarted.delete(id);
+      if (!this.selected.includes(id) && this.tempLine !== id) this.closeLine(id);
+    }
+    for (const id of want) {
+      if (!this.statics[id]) this.loadStatic(id);
+      if (!this.followStarted.has(id)) {
+        this.followStarted.add(id);
+        if (!this.selected.includes(id) && this.tempLine !== id) this.startLine(id);
+      }
+    }
+  }
   // «Ακολούθησέ τη»: the trip on the map, followed step by step. The planner closes, its map path and stops stay.
   startTripFollow(f: Omit<TripFollow, "active" | "preview" | "camera">) {
     this.tripPlannerDetail = null;
+    this.riderAlong.clear();
+    this.riderCache.clear();
     this.tripFollow = { ...f, active: 0, preview: null, camera: true };
+    this.syncFollowLines(this.tripFollow);
   }
   async rerouteTrip(from = this.myPos ? [this.myPos[1], this.myPos[0]] as [number, number] : null): Promise<boolean> {
     const old = this.tripFollow;
@@ -1002,7 +1063,10 @@ export class AppState {
       const it = plan?.itineraries[0];
       if (!plan || !it) throw new Error("no route");
       this.tripRerouteUndo = old;
+      this.riderAlong.clear();
+      this.riderCache.clear();
       this.tripFollow = { ...old, it, r: plan, steps: planSteps(it, plan), from: "Η θέση μου", active: 0, preview: null, camera: true };
+      this.syncFollowLines(this.tripFollow);
       clearTimeout(this.tripRerouteTimer);
       this.tripRerouteTimer = setTimeout(() => (this.tripRerouteUndo = null), 10_000);
       return true;
@@ -1016,6 +1080,7 @@ export class AppState {
   undoTripReroute() {
     if (!this.tripRerouteUndo) return;
     this.tripFollow = this.tripRerouteUndo;
+    this.syncFollowLines(this.tripFollow);
     this.tripRerouteUndo = null;
     clearTimeout(this.tripRerouteTimer);
   }
@@ -1026,7 +1091,7 @@ export class AppState {
     const leg = f.it.legs.find(l => l.kind === "ride" && step?.kind === "ride" && l.from.stop === step.fromStop && l.to.stop === step.toStop)
       ?? f.it.legs[Math.min(f.active, f.it.legs.length - 1)];
     const corridor = leg?.shape ?? [];
-    const d = corridorDistanceM([p[1], p[0]], corridor);
+    const d = corridorDistanceM(p, corridor);   // myPos is [lat, lon], as are leg shapes
     const state = offRouteUpdate(d, this.tripOffFixes, this.tripOff, this.tripOffNear);
     this.tripOffFixes = state.farFixes;
     this.tripOffNear = state.nearFixes;
@@ -1051,6 +1116,7 @@ export class AppState {
   stopTripFollow() {
     this.tripPreviewLeg = null;
     this.tripFollow = null;
+    this.syncFollowLines(null);
   }
   // «Όλα τα βήματα» (TripFocusOverlay): back to the planner with this trip's steps open.
   openTripSteps() {
@@ -1058,6 +1124,7 @@ export class AppState {
     if (!f) return;
     this.tripPlannerDetail = f.itKey;
     this.tripFollow = null;
+    this.syncFollowLines(null);
   }
 
   private restoreEveningReminder() {

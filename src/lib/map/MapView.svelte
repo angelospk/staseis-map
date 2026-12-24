@@ -17,15 +17,16 @@
   import { CITIES, nearestCity as cityAt } from "../cities";
   import { onOpen, type Perm } from "../nearby";
   import { distanceM } from "../glide";
-  import { Mover, planOnto } from "../motion";
+  import { cumulativeLL, Mover, planOnto, project } from "../motion";
   import { shapeLength, stopOffsets } from "../predict";
+  import { fuseOnboardBusPosition, rideLegForStep, resolveRideVariant, variantLegRoute } from "../riderProgress";
   import { loadSpeed, SPEED_STOPS, type SpeedData } from "../speed";
   import { lruGet, lruSet } from "../swr";
   import type { MunicipalData } from "../municipal";
   import { resolveDark } from "../theme";
   import { fetchLineStatic, fetchV2LineVehicles } from "../api";
   import { refreshHeld, type Held } from "../held";
-  import { busId } from "../busNs";
+  import { busId, busNative } from "../busNs";
   import { titleCase } from "../nearby";
   import { haloFC, hasLiveQuality, levelClass, levelsByKey, segmentText, type QualityLevel, type Segment, type VehicleQuality } from "../liveQuality";
   import type { LineStatic, Variant } from "../types";
@@ -692,6 +693,8 @@
       me.mover.apply(h, now);
     }
     me.fix = f;
+    app.myFix = f;
+    wakeFrame();   // the onboard marker follows a new device fix even when the onboard bus's own fix is stale
     // The first fix of the page or after a locate tap, in another city's area: the app switches to it. Later fixes
     // leave the city alone, so a hand pick in «Κοντά σου» stays.
     const near = cityOnFix && !app.cityLocked ? cityAt(f.pos) : null;
@@ -721,6 +724,7 @@
     me?.marker.remove();
     me = null;
     app.myPos = null;
+    app.myFix = null;
     (map?.getSource("me-acc") as GeoJSONSource | undefined)?.setData(EMPTY);
   }
 
@@ -798,6 +802,20 @@
       raf = requestAnimationFrame(frame);
     }
   }
+  // The followed trip's active ride on a bus line, with the static variant that matches its leg.
+  function activeFollowRide(f: TripFollow | null) {
+    const step = f?.steps[f.active];
+    if (!f || !step || step.kind !== "ride" || step.ride.kind !== "bus") return null;
+    const line = busNative(step.ride.line);
+    const st = app.statics[line];
+    if (!st) return null;
+    const leg = rideLegForStep(f.it, step);
+    if (!leg) return null;
+    const rv = resolveRideVariant(st, leg);
+    if (!rv) return null;
+    const legRoute = variantLegRoute(st, rv.variantId, rv.fromIdx, rv.toIdx);
+    return legRoute ? { line, variantId: rv.variantId, fromIdx: rv.fromIdx, toIdx: rv.toIdx, route: legRoute.route, startM: legRoute.startM, leg } : null;
+  }
   function frame() {
     raf = 0;
     const m = map;
@@ -806,6 +824,30 @@
     if (t < nextDue) { scheduleNext(nextDue - t); return; }
     const now = app.serverMs() / 1000, z = m.getZoom(), mpp = M_PER_PX_Z0 / 2 ** z;
     const reduced = reducedMotion.matches;
+    // Onboard bus marker fusion (#128): under a followed active ride with a fresh device fix, the
+    // closest bus of that line and variant moves forward with the rider when its backend fix lags.
+    let onboard: { key: string; route: LngLat[]; riderAlongM: number; offRouteM: number } | null = null;
+    const fr = activeFollowRide(app.tripFollow);
+    if (fr && app.myFix) {
+      const prog = app.riderProgress(fr.line, fr.variantId, app.myFix, fr.fromIdx, fr.toIdx);
+      if (prog) {
+        const cum = cumulativeLL(fr.route);
+        const riderAlongM = prog.alongM - fr.startM;
+        const live = new Map((app.live[fr.line]?.vehicles ?? []).map(v => [v.id, v]));
+        let bestKey = "", bestGap = Infinity;
+        for (const e of fleet.entries.values()) {
+          if (e.line !== fr.line) continue;
+          // A live vehicle can name a temporary pattern id; the static variant is its route_code.
+          const routeCode = live.get(e.id)?.route_code;
+          if (e.variant !== fr.variantId && routeCode !== fr.variantId) continue;
+          const base = project(fr.route, cum, e.pos);
+          if (base.off > 120) continue;
+          const gap = Math.abs(base.s - riderAlongM);
+          if (gap < bestGap) { bestGap = gap; bestKey = e.key; }
+        }
+        if (bestKey) onboard = { key: bestKey, route: fr.route, riderAlongM, offRouteM: prog.offRouteM };
+      }
+    }
     let cull: ((p: LngLat) => boolean) | null = null;
     if (z >= 12) {
       const b = m.getBounds(), w = b.getEast() - b.getWest(), h = b.getNorth() - b.getSouth();
@@ -842,6 +884,15 @@
         trail = r.trail;
         alpha = r.alpha;   // under 1 while it fades over to a place it cannot drive to (motion.ts)
         if (e.mover.fixing) fixing = true;
+      }
+      if (onboard && e.key === onboard.key) {
+        const raw = pos;
+        pos = fuseOnboardBusPosition({
+          backendPosition: raw, route: onboard.route, riderAlongM: onboard.riderAlongM,
+          backendAgeS: Math.max(0, now - e.at), riderOffRouteM: onboard.offRouteM,
+        });
+        const shown = doms.get(e.key);
+        if (!shown || shown.lon !== pos[0] || shown.lat !== pos[1]) fixing = true;
       }
       if (moved) fixing = true;
       // A trail is drawn like its vehicle: not for one filtered out, hidden or dimmed by a selection.
