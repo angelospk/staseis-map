@@ -14,7 +14,7 @@
     type PlanResponse, type PlanStep,
   } from "../plan";
   import {
-    eveningBackup, eveningHomeActive, eveningOptions, parseBoardings, walkOnlyS,
+    eveningBackup, eveningHomeActive, eveningOptions, parseBoardings, reminderContext, reminderInContext, walkOnlyS,
     type Boarding, type EveningOption, type LeaveReminder,
   } from "../evening";
   import type { AppState } from "../state.svelte";
@@ -29,6 +29,7 @@
   const TIMETABLE = "βάσει προγράμματος";
   const ALERT_LABEL = "Ειδοποίηση αναχώρησης για το τελευταίο";
   const CANCEL_LABEL = "Ακύρωση ειδοποίησης";
+  const CANCEL_OTHER_LABEL = "Ακύρωση ειδοποίησης για άλλη διαδρομή";
   const ALERT_FAILED = "Δεν ορίστηκε ειδοποίηση αναχώρησης.";
   const LOADING = "Ψάχνω διαδρομές με ώρες…";
   const UNAVAILABLE = "Οι ώρες αναχώρησης δεν είναι διαθέσιμες.";
@@ -44,6 +45,8 @@
     eveningHomeActive({ nowS: app.serverTick / 1000, me, home }));
   const ends = $derived.by(() => active && me && home ? { from: approxPoint(me), to: approxPoint(home) } : null);
   const endsKey = $derived(ends ? `${app.cityId}|${ends.from.join(",")}|${ends.to.join(",")}` : "");
+  // The grid cells of the ends the card plans for, so a reminder armed here is updated here only (web#112).
+  const ctx = $derived(ends ? reminderContext(ends.from, ends.to) : "");
 
   let last = $state.raw<PlanResponse | null>(null);
   let fresh = $state.raw<PlanResponse | null>(null);
@@ -67,6 +70,7 @@
     const e = untrack(() => ends);
     if (!e) return;
     const { from, to } = e;
+    const myCtx = reminderContext(from, to);
     const myGen = ++gen;
     let stopped = false;
     let polling = false;
@@ -104,6 +108,8 @@
       freshLookup: PlanResponse | null,
       isCurrent: (cur: LeaveReminder | null) => boolean,
     ) {
+      // A reminder armed for another origin or destination is not this card's to shift or to clear.
+      if (!reminderInContext(saved, myCtx)) return;
       const trip = untrack(() => options).find(o => o.key === saved.trip);
       if (!trip) {
         // A missing run can still be in the next-rides plan. Only clear it after that lookup succeeds.
@@ -114,7 +120,8 @@
       if (!trip.canCatch(clock())) {
         if (freshLookup) app.setEveningReminder(null, isCurrent);
       } else if (trip.live && trip.leaveAt !== saved.at) {
-        app.setEveningReminder({ trip: trip.key, at: trip.leaveAt }, isCurrent);
+        // A live delay moves the saved time, but the reminder keeps the ends it was armed for.
+        app.setEveningReminder({ trip: trip.key, at: trip.leaveAt, ...(saved.from == null ? {} : { from: saved.from }) }, isCurrent);
       }
     }
 
@@ -147,6 +154,7 @@
         const catchable = next.filter(o => o.canCatch(clock()));
         const lostRecommendation = prevRecommended != null && !catchable.some(o => o.key === prevRecommended);
         const lostReminder = currentAlert() && savedReminder != null && savedReminder.at > clock() &&
+          reminderInContext(savedReminder, myCtx) &&
           !catchable.some(o => o.key === savedReminder.trip);
         let freshLookup: PlanResponse | null = null;
         let freshFailed = false;
@@ -216,8 +224,14 @@
 
   function armed(o: EveningOption): boolean {
     const r = app.eveningReminder;
-    return r != null && r.at >= nowS && r.trip === o.key;
+    return r != null && r.at >= nowS && r.trip === o.key && !!ctx && reminderInContext(r, ctx);
   }
+
+  // A future reminder armed for other ends: the card keeps it, says when it is, and lets the rider clear it.
+  const otherReminder = $derived.by(() => {
+    const r = app.eveningReminder;
+    return r != null && r.at >= nowS && !!ctx && !reminderInContext(r, ctx) ? r : null;
+  });
 
   function stepsOf(o: EveningOption): PlanStep[] {
     return planSteps(o.adjusted, o.plan);
@@ -267,12 +281,20 @@
         if (permission !== "granted") { alertFailed = true; return; }
       }
       if (!active) return;
+      const here = ends;
+      if (!here) return;
       const latest = options.find(x => x.key === o.key);
       if (!latest || !latest.canCatch(clock())) return;
-      app.setEveningReminder({ trip: latest.key, at: latest.leaveAt });
+      app.setEveningReminder({ trip: latest.key, at: latest.leaveAt, from: reminderContext(here.from, here.to) });
     } finally {
       alertBusy = false;
     }
+  }
+
+  // An explicit choice: clear a reminder armed for another start point.
+  function cancelOtherReminder() {
+    alertFailed = false;
+    app.setEveningReminder(null);
   }
 
   function expand() {
@@ -407,6 +429,16 @@
         <p class="eve-status err" role="status">{ALERT_FAILED}</p>
       {/if}
     {/if}
+
+    {#if otherReminder}
+      <p class="eve-other">
+        <span><Bell /> Ειδοποίηση για άλλη διαδρομή · φύγε στις <b class="tnum">{clockHM(otherReminder.at)}</b></span>
+        <button type="button" class="eve-icon cancel" aria-label={CANCEL_OTHER_LABEL} title={CANCEL_OTHER_LABEL}
+          onclick={cancelOtherReminder}>
+          <Icon name="close" size={14} />
+        </button>
+      </p>
+    {/if}
   </section>
 {/if}
 
@@ -458,6 +490,11 @@
     text-align: left; cursor: pointer; }
   .eve-link:hover { text-decoration: underline; text-underline-offset: 3px; }
   .eve-link.reminder { margin-left: -4px; }
+  .eve-other { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 0;
+    padding-top: 6px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px; }
+  .eve-other span { display: inline-flex; align-items: center; gap: 5px; }
+  .eve-other b { color: var(--fg); font-weight: 700; }
+  .eve-icon.cancel { width: 36px; height: 36px; margin: 0; }
   .eve-status { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
   .eve-status.err { color: var(--bad-text); }
   .eve-steps { margin: 6px 0 6px; padding: 6px 0 0; list-style: none; border-top: 1px solid var(--border); }

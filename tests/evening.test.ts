@@ -3,7 +3,7 @@ import type { Itinerary, PlanLeg, PlanResponse } from "../src/lib/plan";
 import { planSummary, planUrl } from "../src/lib/plan";
 import {
   awayFromHome, eveningBackup, eveningHomeActive, eveningHour, eveningOptions, loadLeaveReminder,
-  parseBoardings, planChangeSlacks, walkOnlyS,
+  parseBoardings, planChangeSlacks, reminderContext, reminderInContext, walkOnlyS,
 } from "../src/lib/evening";
 import { AppState } from "../src/lib/state.svelte";
 import type { Pt } from "../src/lib/geo";
@@ -166,6 +166,28 @@ describe("evening leave reminder", () => {
     expect(loadLeaveReminder({ trip: "", at: 123 })).toBeNull();
     expect(loadLeaveReminder({ trip: "a", at: "123" })).toBeNull();
     expect(loadLeaveReminder({ at: 123 })).toBeNull();
+    // The context is the grid cells of the ends, never a precise position.
+    const ctx = reminderContext(from, home);
+    expect(loadLeaveReminder({ trip: "a", at: 123, from: ctx })).toEqual({ trip: "a", at: 123, from: ctx });
+    expect(loadLeaveReminder({ trip: "a", at: 123, from: "" })).toBeNull();
+    expect(loadLeaveReminder({ trip: "a", at: 123, from: 5 })).toBeNull();
+  });
+
+  it("scopes a reminder to the grid cell of each end", () => {
+    const ctx = reminderContext(from, home);
+    expect(ctx).toBe("37.97625,23.73625|37.89375,23.74625");
+    // A step inside the same ~250 m cell is the same context, so the reminder still follows that trip.
+    expect(reminderContext([from[0] + 0.0006, from[1] - 0.0006], home)).toBe(ctx);
+    // Another start point or another home is another context: the reminder there is not ours to change.
+    expect(reminderContext([37.96, 23.76], home)).not.toBe(ctx);
+    expect(reminderContext(from, [37.99, 23.79])).not.toBe(ctx);
+
+    const own = { trip: "a", at: 123, from: ctx };
+    expect(reminderInContext(own, ctx)).toBe(true);
+    expect(reminderInContext(own, reminderContext([37.96, 23.76], home))).toBe(false);
+    // Reminders stored before the context existed carry none and keep the old behaviour.
+    expect(reminderInContext({ trip: "a", at: 123 }, ctx)).toBe(true);
+    expect(reminderInContext({ trip: "a", at: 123 }, reminderContext([37.96, 23.76], home))).toBe(true);
   });
 
   it("fires at leaveAt, reschedules a live delay and guards a newer explicit choice", () => {
