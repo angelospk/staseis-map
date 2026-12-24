@@ -55,6 +55,12 @@ describe("rankPlans", () => {
     expect(rankPlans([short, direct]).map(x => x.transfers)).toEqual([0, 1]);
     expect(riderScore(short, direct.duration_s)).toBe(3760);
   });
+  it("charges the wait for a later departure", () => {
+    const base = plan.itineraries[0];
+    const early = { ...base, depart_at: 1000, arrive_at: 2200, duration_s: 1200, transfers: 0 };
+    const later = { ...base, depart_at: 1800, arrive_at: 2300, duration_s: 500, transfers: 0 };
+    expect(rankPlans([later, early])[0]).toBe(early);
+  });
 });
 
 describe("planUrl", () => {

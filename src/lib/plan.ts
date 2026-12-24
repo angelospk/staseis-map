@@ -260,10 +260,13 @@ export function riderScore(it: Itinerary, directDurationS?: number): number {
     + (smallSaving ? 8 * 60 : 0);
 }
 
+/** Orders by Rider Score plus the wait since the earliest departure; then groups corridors. */
 export function rankPlans<T extends Itinerary>(plans: readonly T[]): T[] {
   const direct = plans.filter(p => p.transfers === 0).sort((a, b) => a.duration_s - b.duration_s)[0];
   const directDuration = direct?.duration_s;
-  const ranked = plans.map((plan, index) => ({ plan, index, score: riderScore(plan, directDuration) }))
+  // The clock starts at the earliest departure: waiting for a later option is cost too.
+  const firstDepart = plans.length ? Math.min(...plans.map(p => p.depart_at)) : 0;
+  const ranked = plans.map((plan, index) => ({ plan, index, score: riderScore(plan, directDuration) + plan.depart_at - firstDepart }))
     .sort((a, b) => a.score - b.score || a.plan.arrive_at - b.plan.arrive_at || a.plan.transfers - b.plan.transfers || a.index - b.index);
   return groupCorridorPlans(ranked.map(x => x.plan));
 }
