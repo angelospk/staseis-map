@@ -1,19 +1,23 @@
 <script lang="ts">
-  // A stop's next lines and minutes, inline under a trip step (the dropdown the rider asked for): the lines
-  // that pass and the next arrival each, asked again every 15 s while open. A button opens the full stop card.
+  // A stop's next lines and minutes, inline under a trip step (the dropdown the rider asked for): a bus stop
+  // reads its /v1 board as the stop card and the app's inline board do (asked again every 20 s, 2 s while
+  // warming/refreshing); a rail stop reads /v2, as it has no /v1 board (every 15 s). A button opens the full
+  // stop card.
   import { untrack } from "svelte";
-  import { fetchV2Stop, peekV2Stop } from "../api";
-  import { busId, isBusId } from "../busNs";
+  import { boardPending, fetchStop, fetchV2Stop, peekStop, peekV2Stop, stopDelay } from "../api";
+  import { busId, busNative, isBusId } from "../busNs";
   import { clock } from "../format";
   import { isWarmingBody } from "../held";
   import { titleCase } from "../nearby";
   import type { AppState } from "../state.svelte";
+  import type { StopBoard } from "../stops";
   import { stopRows, type StopRow, type V2Arrival, type V2Stop } from "../v2";
 
   let { app, stopId, name, line, oncard }: { app: AppState; stopId: string; name: string; line?: string; oncard: () => void } = $props();
 
-  const POLL_MS = 15_000;
+  const POLL_MS = 15_000, BUS_POLL_MS = 20_000;
   const v2Id = $derived(stopId.includes(":") ? stopId : busId(stopId));
+  const isBus = $derived(isBusId(v2Id));
   const labelOf = (line: string) => (line.includes(":") ? line.slice(line.indexOf(":") + 1) : line);
   const colorOf = (line: string) => (isBusId(line) ? app.lineColor(labelOf(line)) : { bg: "#3b5bdb", fg: "#ffffff" });
 
@@ -23,6 +27,7 @@
   let gen = 0;
   let busy = false;   // one request at a time
   let busyGen = 0;
+  let retryFn: () => void = () => {};
 
   type BoardBody = { stop?: V2Stop; lines?: { id: string; label?: string | null }[]; arrivals?: V2Arrival[] };
   function applyBoard(body: unknown, now: number): boolean {
@@ -35,46 +40,85 @@
     return true;
   }
 
-  async function load(id: string, g: number) {
-    if (busy && busyGen === g) return;
-    busy = true;
-    busyGen = g;
-    try {
-      const r = await fetchV2Stop(id);
-      if (g !== gen) return;
-      if (r.status !== 200 || !applyBoard(r.body, untrack(() => app.serverTick / 1000))) {
-        if (!rows.length) status = "error";
-      }
-    } finally {
-      if (busyGen === g) busy = false;
-    }
+  function applyBusBoard(body: unknown, nowMs: number): boolean {
+    const b = body && typeof body === "object" ? body as StopBoard : null;
+    if (!b || typeof b.stop !== "object" || !b.stop || !Array.isArray(b.arrivals)) return false;
+    rows = stopRows(b.arrivals
+      .filter(a => a.source !== "schedule")
+      .map((a): V2Arrival => ({
+        line: busId(a.line), stop: v2Id, headsign: a.headsign, at: a.at, scheduled_at: null,
+        delay_s: a.delay_s ?? null, source: "live", run: a.trip_id ?? null,
+        vehicle: a.vehicle || null, vehicle_label: null, platform: null, status: "",
+      })), nowMs / 1000);
+    lineNames = Array.isArray(b.lines) ? b.lines.filter((l): l is string => typeof l === "string") : [];
+    status = boardPending(b) && !rows.length ? "loading" : "ok";
+    return true;
   }
 
   function reload() {
     status = "loading";
-    void load(v2Id, gen);
+    retryFn();
   }
 
   $effect(() => {
     const id = v2Id;
+    const bus = isBusId(id);
     const g = ++gen;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let quick = 0;
+    let wait = bus ? BUS_POLL_MS : POLL_MS;
     untrack(() => {
       busy = false;
       rows = [];
       lineNames = [];
       status = "loading";
-      const cached = peekV2Stop(id);
-      if (cached?.body) applyBoard(cached.body, app.serverTick / 1000);
-      void load(id, g);
+      if (bus) {
+        const cached = peekStop(busNative(id));
+        if (cached?.body) applyBusBoard(cached.body, app.serverTick);
+      } else {
+        const cached = peekV2Stop(id);
+        if (cached?.body) applyBoard(cached.body, app.serverTick / 1000);
+      }
     });
-    const timer = setInterval(() => { if (!document.hidden) void load(id, g); }, POLL_MS);
-    const wake = () => { if (!document.hidden) void load(id, g); };
+    const load = async () => {
+      if (busy && busyGen === g) return;
+      clearTimeout(timer);
+      if (document.hidden) { timer = setTimeout(() => { void load(); }, wait); return; }
+      busy = true;
+      busyGen = g;
+      try {
+        if (bus) {
+          const r = await fetchStop(busNative(id));
+          if (g !== gen) return;
+          let pending = false;
+          if (r.status === 200 && applyBusBoard(r.body, untrack(() => app.serverTick))) pending = boardPending(r.body);
+          else if (!rows.length) status = "error";
+          const d = stopDelay(pending, quick);
+          quick = d.quick;
+          wait = d.ms;
+        } else {
+          const r = await fetchV2Stop(id);
+          if (g !== gen) return;
+          if (r.status !== 200 || !applyBoard(r.body, untrack(() => app.serverTick / 1000))) {
+            if (!rows.length) status = "error";
+          }
+          wait = POLL_MS;
+        }
+      } finally {
+        if (busyGen === g) busy = false;
+      }
+      if (g !== gen) return;
+      timer = setTimeout(() => { void load(); }, wait);
+    };
+    retryFn = () => { quick = 0; void load(); };
+    void load();
+    const wake = () => { if (!document.hidden) void load(); };
     document.addEventListener("visibilitychange", wake);
     addEventListener("online", wake);
     return () => {
       gen++;
       busy = false;
-      clearInterval(timer);
+      clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
       removeEventListener("online", wake);
     };
@@ -135,7 +179,7 @@
   {:else}
     <p class="muted">Καμία άφιξη τώρα.</p>
   {/if}
-  <small class="poll">Ενημέρωση κάθε 15″</small>
+  <small class="poll">Ενημέρωση κάθε {isBus ? "20″" : "15″"}</small>
 </div>
 
 <style>
