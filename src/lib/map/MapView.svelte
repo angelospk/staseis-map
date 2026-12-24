@@ -19,7 +19,7 @@
   import { distanceM } from "../glide";
   import { cumulativeLL, Mover, planOnto, project } from "../motion";
   import { shapeLength, stopOffsets } from "../predict";
-  import { fuseOnboardBusPosition, rideLegForStep, resolveRideVariant, variantRouteLL } from "../riderProgress";
+  import { fuseOnboardBusPosition, rideLegForStep, resolveRideVariant, variantLegRoute } from "../riderProgress";
   import { loadSpeed, SPEED_STOPS, type SpeedData } from "../speed";
   import { lruGet, lruSet } from "../swr";
   import type { MunicipalData } from "../municipal";
@@ -813,8 +813,8 @@
     if (!leg) return null;
     const rv = resolveRideVariant(st, leg);
     if (!rv) return null;
-    const route = variantRouteLL(st, rv.variantId);
-    return route.length >= 2 ? { line, variantId: rv.variantId, route, leg } : null;
+    const legRoute = variantLegRoute(st, rv.variantId, rv.fromIdx, rv.toIdx);
+    return legRoute ? { line, variantId: rv.variantId, fromIdx: rv.fromIdx, toIdx: rv.toIdx, route: legRoute.route, startM: legRoute.startM, leg } : null;
   }
   function frame() {
     raf = 0;
@@ -829,9 +829,10 @@
     let onboard: { key: string; route: LngLat[]; riderAlongM: number; offRouteM: number } | null = null;
     const fr = activeFollowRide(app.tripFollow);
     if (fr && app.myFix) {
-      const prog = app.riderProgress(fr.line, fr.variantId, app.myFix, now);
+      const prog = app.riderProgress(fr.line, fr.variantId, app.myFix, fr.fromIdx, fr.toIdx);
       if (prog) {
         const cum = cumulativeLL(fr.route);
+        const riderAlongM = prog.alongM - fr.startM;
         const live = new Map((app.live[fr.line]?.vehicles ?? []).map(v => [v.id, v]));
         let bestKey = "", bestGap = Infinity;
         for (const e of fleet.entries.values()) {
@@ -841,10 +842,10 @@
           if (e.variant !== fr.variantId && routeCode !== fr.variantId) continue;
           const base = project(fr.route, cum, e.pos);
           if (base.off > 120) continue;
-          const gap = Math.abs(base.s - prog.alongM);
+          const gap = Math.abs(base.s - riderAlongM);
           if (gap < bestGap) { bestGap = gap; bestKey = e.key; }
         }
-        if (bestKey) onboard = { key: bestKey, route: fr.route, riderAlongM: prog.alongM, offRouteM: prog.offRouteM };
+        if (bestKey) onboard = { key: bestKey, route: fr.route, riderAlongM, offRouteM: prog.offRouteM };
       }
     }
     let cull: ((p: LngLat) => boolean) | null = null;

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PALETTE } from "../src/lib/lineColors";
-import { AppState } from "../src/lib/state.svelte";
+import { AppState, type TripFollow } from "../src/lib/state.svelte";
 import { busStopCard, routeCard, stationCard } from "../src/lib/legacy";
 import type { MetroData } from "../src/lib/metro";
 
@@ -311,6 +311,62 @@ describe("AppState trip", () => {
     await new Promise(r => setTimeout(r, 0));
     expect(fits).toEqual([["T2"]]);
     vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+});
+
+describe("AppState followed rides with device GPS", () => {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  const hook = (app: AppState) => app as unknown as { onData(id: string, d: unknown): void };
+  const feed = (line: string) => ({
+    line, updated_at: 100, next_update_at: 130,
+    vehicles: [{ id: "1", line, lat: 37.971, lon: 23.7, bearing: 0, position_at: 100, route_code: "v", variant: "v",
+      trip_id: "t", trip_label: "040", delay_s: 0, next_stop_id: null, speed: 5, path: null, path_beyond: null,
+      path_stops: null, path_speeds: null, along_m: null }],
+  });
+  const follow = (line = "oasa:040") => ({
+    it: { depart_at: 0, arrive_at: 600, duration_s: 600, transfers: 0, walk_m: 0, modes: ["bus"],
+      legs: [{ kind: "ride", line, mode: "bus", depart_at: 0, arrive_at: 600,
+        from: { stop: "oasa:a", lat: 37.97, lon: 23.7 }, to: { stop: "oasa:b", lat: 37.98, lon: 23.7 },
+        shape: [[37.97, 23.7], [37.98, 23.7]] }] },
+    steps: [], r: {}, itKey: "k", from: "A", to: "B", share: {}, shareText: "", remindKey: "k", remindAt: 0, remindText: "",
+  }) as unknown as Omit<TripFollow, "active" | "preview" | "camera">;
+
+  it("keeps a followed bus line live when its pick closes, and closes it when follow ends", () => {
+    const app = new AppState();
+    app.selected = ["040"];
+    app.startTripFollow(follow());
+    hook(app).onData("040", feed("040"));
+    expect(app.live["040"]).toBeDefined();
+    app.toggleLine("040");
+    expect(app.selected).toEqual([]);
+    expect(app.live["040"]).toBeDefined();
+    app.stopTripFollow();
+    expect(app.live["040"]).toBeUndefined();
+  });
+
+  it("keeps a followed bus line live when a temporary city-vehicle card closes, then closes it", () => {
+    const app = new AppState();
+    app.startTripFollow(follow());
+    hook(app).onData("040", feed("040"));
+    app.selectCityVehicle("040", "1");
+    expect(app.tempLine).toBe("040");
+    app.clearSelection();
+    expect(app.tempLine).toBeNull();
+    expect(app.live["040"]).toBeDefined();
+    app.stopTripFollow();
+    expect(app.live["040"]).toBeUndefined();
+  });
+
+  it("measures GPS fix freshness with the device clock, not corrected server clock skew", () => {
+    const app = new AppState();
+    app.statics = { "040": { id: "040", variants: { v: { headsign: "B", direction: 0, stops: ["a", "b"],
+      shape: [[37.97, 23.7], [37.98, 23.7]] } }, stops: { a: { name: "A", lat: 37.97, lon: 23.7 }, b: { name: "B", lat: 37.98, lon: 23.7 } } } } as never;
+    const clock = (app as unknown as { clock: { observe(...args: number[]): void } }).clock;
+    clock.observe(1090, 1060, 1_000_000, 1_000_000);   // server clock sits 60 s ahead of the device
+    expect(app.serverMs()).toBeGreaterThan(Date.now() + 50_000);
+    const fix = { pos: [23.7, 37.9705] as [number, number], acc: 8, at: Date.now(), speed: 5, heading: 0 };
+    expect(app.riderProgress("040", "v", fix, 0, 1)).not.toBeNull();
+    expect(app.riderProgress("040", "v", { ...fix, at: Date.now() - 31_000 }, 0, 1)).toBeNull();
   });
 });
 

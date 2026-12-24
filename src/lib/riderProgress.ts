@@ -2,7 +2,7 @@
 // ported from the app's core/rider_progress.dart and core/motion.dart. Pure, no DOM.
 // Shapes are [lat, lon]; map positions and routes for fusion are [lon, lat].
 import { distanceM, type LngLat } from "./glide";
-import { cumulativeLL, pointAtLL, project } from "./motion";
+import { cumulativeLL, pointAtLL, project, subLine } from "./motion";
 import { projectCandidates, stopOffsets } from "./predict";
 import type { LineStatic, Variant } from "./types";
 import type { Itinerary, PlanLeg, PlanStep } from "./plan";
@@ -73,6 +73,8 @@ export interface RiderProgressOptions {
   accuracyM: number;
   targetStopId?: string | null;
   targetStopIdx?: number | null;
+  fromIdx?: number | null;
+  toIdx?: number | null;
   speedMps?: number | null;
   previousAlongM?: number | null;
   maxAccuracyM?: number;
@@ -94,7 +96,15 @@ export function estimateRiderProgress(o: RiderProgressOptions): RiderProgress | 
   if (!variant || variant.stops.length === 0) return null;
   const offsets = offsetsFor(line, variantId);
   if (offsets.length !== variant.stops.length) return null;
-  const shape = shapeOf(line, variant);
+  let shape = shapeOf(line, variant);
+  let baseAlongM = 0;
+  if (o.fromIdx != null || o.toIdx != null) {
+    if (o.fromIdx == null || o.toIdx == null) return null;
+    const leg = variantLegRoute(line, variantId, o.fromIdx, o.toIdx);
+    if (!leg) return null;
+    shape = leg.route.map(([lon, lat]) => [lat, lon] as [number, number]);
+    baseAlongM = leg.startM;
+  }
   if (shape.length < 2) return null;
   const candidates = projectCandidates(shape, position).filter(c => c.offM <= maxOffRouteM);
   if (!candidates.length) return null;
@@ -103,18 +113,18 @@ export function estimateRiderProgress(o: RiderProgressOptions): RiderProgress | 
   if (candidates.length === 1) selected = candidates[0];
   else {
     if (previousAlongM == null) return null;
-    const forward = candidates.filter(c => c.s >= previousAlongM - BACKWARD_REJECT_M);
+    const forward = candidates.filter(c => baseAlongM + c.s >= previousAlongM - BACKWARD_REJECT_M);
     if (!forward.length) return null;
     forward.sort((a, b) => {
-      const da = Math.max(0, a.s - previousAlongM), db = Math.max(0, b.s - previousAlongM);
+      const da = Math.max(0, baseAlongM + a.s - previousAlongM), db = Math.max(0, baseAlongM + b.s - previousAlongM);
       return da - db || a.offM - b.offM;
     });
-    const first = forward[0];
-    if (forward.length > 1 && Math.abs(forward[1].s - first.s) > 80 && first.s - previousAlongM > 80) return null;
+    const first = forward[0], firstS = baseAlongM + first.s;
+    if (forward.length > 1 && Math.abs(baseAlongM + forward[1].s - firstS) > 80 && firstS - previousAlongM > 80) return null;
     selected = first;
   }
 
-  let along = selected.s;
+  let along = baseAlongM + selected.s;
   if (previousAlongM != null) {
     const backwards = previousAlongM - along;
     if (backwards > BACKWARD_REJECT_M) return null;
@@ -126,6 +136,7 @@ export function estimateRiderProgress(o: RiderProgressOptions): RiderProgress | 
     const idx = variant.stops.indexOf(o.targetStopId);
     target = idx < 0 ? null : idx;
   }
+  if (target == null && o.fromIdx != null && o.toIdx != null) target = o.toIdx;
   if (target != null && (target < 0 || target >= offsets.length)) target = null;
 
   let next = 0;
@@ -185,24 +196,79 @@ export function rideLegForStep(it: Itinerary, step: PlanStep): PlanLeg | null {
     ?? null;
 }
 
-// The static variant of a plan ride leg, resolved from its (possibly prefixed) stop ids.
+// The geometry of one ride leg on a variant: its shape from the boarding stop to the alighting stop,
+// in map geometry ([lon, lat]), and where that slice starts on the full variant shape.
+export function variantLegRoute(line: LineStatic, variantId: string, fromIdx: number, toIdx: number): { route: LngLat[]; startM: number } | null {
+  const v = line.variants[variantId];
+  if (!v || fromIdx < 0 || toIdx <= fromIdx || toIdx >= v.stops.length) return null;
+  const offsets = offsetsFor(line, variantId);
+  if (offsets.length !== v.stops.length) return null;
+  const startM = offsets[fromIdx], endM = offsets[toIdx];
+  if (!(endM > startM)) return null;
+  const full = variantRouteLL(line, variantId);
+  if (full.length < 2) return null;
+  const cum = cumulativeLL(full);
+  const route = subLine(full, cum, startM, endM);
+  return route.length >= 2 ? { route, startM } : null;
+}
+
+// How far a candidate ride leg's geometry is from the plan leg's shape, in metres (sampled).
+function legGeometryScore(line: LineStatic, variantId: string, fromIdx: number, toIdx: number, leg: PlanLeg): number {
+  const legRoute = variantLegRoute(line, variantId, fromIdx, toIdx);
+  if (legRoute && leg.shape.length >= 2) {
+    const cum = cumulativeLL(legRoute.route);
+    const n = leg.shape.length, step = Math.max(1, Math.floor(n / 24));
+    let sum = 0, count = 0;
+    for (let i = 0; i < n; i += step) {
+      const p = leg.shape[i];
+      sum += project(legRoute.route, cum, [p[1], p[0]]).off;
+      count++;
+    }
+    const last = leg.shape[n - 1];
+    if ((n - 1) % step !== 0) {
+      sum += project(legRoute.route, cum, [last[1], last[0]]).off;
+      count++;
+    }
+    return sum / Math.max(1, count);
+  }
+  const fs = line.stops[nativeStop(leg.from.stop)], ts = line.stops[nativeStop(leg.to.stop)];
+  let score = 0;
+  if (fs && leg.shape.length) score += distanceM([leg.shape[0][1], leg.shape[0][0]], [fs.lon, fs.lat]);
+  if (ts && leg.shape.length) {
+    const last = leg.shape[leg.shape.length - 1];
+    score += distanceM([last[1], last[0]], [ts.lon, ts.lat]);
+  }
+  return score;
+}
+
+// The static variant and ordered stop occurrences of a plan ride leg, resolved from its (possibly
+// prefixed) stop ids, hop count and geometry. Repeated stops on loops resolve to the right pass.
 export function resolveRideVariant(line: LineStatic, leg: PlanLeg): { variantId: string; fromIdx: number; toIdx: number } | null {
   const from = nativeStop(leg.from.stop), to = nativeStop(leg.to.stop);
   if (!from || !to) return null;
-  let best: { variantId: string; fromIdx: number; toIdx: number; score: number } | null = null;
+  const hasHops = typeof leg.hops === "number" && Number.isFinite(leg.hops);
+  const picks: { variantId: string; fromIdx: number; toIdx: number; hopsDiff: number }[] = [];
   for (const [variantId, v] of Object.entries(line.variants)) {
-    const fromIdx = v.stops.indexOf(from), toIdx = v.stops.indexOf(to);
-    if (fromIdx < 0 || toIdx < fromIdx) continue;
-    const fs = line.stops[from], ts = line.stops[to];
-    let score = 0;
-    if (fs && leg.shape.length) score += distanceM([leg.shape[0][1], leg.shape[0][0]], [fs.lon, fs.lat]);
-    if (ts && leg.shape.length) {
-      const last = leg.shape[leg.shape.length - 1];
-      score += distanceM([last[1], last[0]], [ts.lon, ts.lat]);
+    for (let fromIdx = 0; fromIdx < v.stops.length; fromIdx++) {
+      if (v.stops[fromIdx] !== from) continue;
+      for (let toIdx = fromIdx + 1; toIdx < v.stops.length; toIdx++) {
+        if (v.stops[toIdx] !== to) continue;
+        picks.push({ variantId, fromIdx, toIdx, hopsDiff: hasHops ? Math.abs((toIdx - fromIdx) - leg.hops!) : 0 });
+      }
     }
-    if (!best || score < best.score) best = { variantId, fromIdx, toIdx, score };
   }
-  return best ? { variantId: best.variantId, fromIdx: best.fromIdx, toIdx: best.toIdx } : null;
+  if (!picks.length) return null;
+  let pool = picks;
+  if (hasHops) {
+    const minHops = Math.min(...picks.map(p => p.hopsDiff));
+    pool = picks.filter(p => p.hopsDiff === minHops);
+  }
+  let best = pool[0], bestScore = Infinity;
+  for (const p of pool) {
+    const score = legGeometryScore(line, p.variantId, p.fromIdx, p.toIdx, leg);
+    if (score < bestScore) { best = p; bestScore = score; }
+  }
+  return { variantId: best.variantId, fromIdx: best.fromIdx, toIdx: best.toIdx };
 }
 
 // The fusion route of a variant in map geometry ([lon, lat]), falling back to its stop coordinates.

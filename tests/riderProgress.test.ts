@@ -5,6 +5,7 @@ import {
   estimateRiderProgress,
   fuseOnboardBusPosition,
   resolveRideVariant,
+  variantLegRoute,
   type RiderLine,
 } from "../src/lib/riderProgress";
 import type { Itinerary } from "../src/lib/plan";
@@ -16,6 +17,9 @@ const SHAPE: [number, number][] = [
   [37.9720, 23.7000],
   [37.9730, 23.7000],
   [37.9740, 23.7000],
+];
+const STOPS_A_D_A: [number, number][] = [
+  [37.9700, 23.7000], [37.9710, 23.7000], [37.9720, 23.7000], [37.9730, 23.7000], [37.9700, 23.7000],
 ];
 const STOPS = {
   a: { name: "A", lat: 37.9700, lon: 23.7000 },
@@ -114,6 +118,60 @@ describe("device rider progress (#127)", () => {
     };
     const r = resolveRideVariant(LINE, it.legs[0]);
     expect(r).toEqual({ variantId: "v", fromIdx: 2, toIdx: 4 });
+  });
+
+  it("resolves repeated stops on a loop to the ordered pass, not the first occurrence", () => {
+    const loop: RiderLine = {
+      id: "loop",
+      variants: { v: { headsign: "LOOP", direction: 0, shape: STOPS_A_D_A, stops: ["a", "b", "c", "d", "a"] } },
+      stops: STOPS,
+    };
+    const shape = STOPS_A_D_A;
+    expect(resolveRideVariant(loop, {
+      kind: "ride", line: "oasa:loop", from: { stop: "oasa:a", lat: 37.97, lon: 23.7 },
+      to: { stop: "oasa:a", lat: 37.97, lon: 23.7 }, shape, hops: 4, depart_at: 0, arrive_at: 600,
+    })).toEqual({ variantId: "v", fromIdx: 0, toIdx: 4 });
+    expect(resolveRideVariant(loop, {
+      kind: "ride", line: "oasa:loop", from: { stop: "oasa:b", lat: 37.971, lon: 23.7 },
+      to: { stop: "oasa:a", lat: 37.97, lon: 23.7 }, shape: shape.slice(1), hops: 3, depart_at: 0, arrive_at: 600,
+    })).toEqual({ variantId: "v", fromIdx: 1, toIdx: 4 });
+  });
+
+  it("breaks shared-endpoint variant ties by comparing the leg geometry", () => {
+    const direct: [number, number][] = [[37.97, 23.7], [37.971, 23.7], [37.972, 23.7], [37.973, 23.7], [37.974, 23.7]];
+    const detour: [number, number][] = [[37.97, 23.7], [37.971, 23.7], [37.971, 23.702], [37.973, 23.702], [37.973, 23.7], [37.974, 23.7]];
+    const competing: RiderLine = {
+      id: "g", stops: { a: { name: "A", lat: 37.97, lon: 23.7 }, e: { name: "E", lat: 37.974, lon: 23.7 } },
+      variants: {
+        direct: { headsign: "E", direction: 0, shape: direct, stops: ["a", "e"] },
+        detour: { headsign: "E", direction: 0, shape: detour, stops: ["a", "e"] },
+      },
+    };
+    const r = resolveRideVariant(competing, {
+      kind: "ride", line: "oasa:g", from: { stop: "oasa:a", lat: 37.97, lon: 23.7 },
+      to: { stop: "oasa:e", lat: 37.974, lon: 23.7 }, shape: detour, hops: 1, depart_at: 0, arrive_at: 600,
+    });
+    expect(r).toEqual({ variantId: "detour", fromIdx: 0, toIdx: 1 });
+  });
+
+  it("projects only on the active leg bounds for repeated geometry", () => {
+    const repeated: RiderLine = {
+      id: "rep",
+      variants: { v: { headsign: "C", direction: 0, stops: ["a", "b", "c"],
+        shape: [[37.97, 23.7], [37.971, 23.7], [37.972, 23.7], [37.971, 23.7], [37.971, 23.701]] } },
+      stops: { a: { name: "A", lat: 37.97, lon: 23.7 }, b: { name: "B", lat: 37.972, lon: 23.7 }, c: { name: "C", lat: 37.971, lon: 23.701 } },
+    };
+    const position: LngLat = [23.7, 37.971];
+    expect(estimateRiderProgress({ line: repeated, variantId: "v", position, accuracyM: 5 })).toBeNull();
+    const p = estimateRiderProgress({ line: repeated, variantId: "v", position, accuracyM: 5, fromIdx: 1, toIdx: 2 });
+    expect(p).not.toBeNull();
+    expect(p!.nextStopIdx).toBe(2);
+    expect(p!.stopsLeft).toBe(1);
+    expect(p!.targetStopIdx).toBe(2);
+    expect(p!.alongM).toBeGreaterThan(300);
+    const leg = variantLegRoute(repeated, "v", 1, 2)!;
+    expect(leg.startM).toBeGreaterThan(200);
+    expect(distanceM(leg.route[0], [23.7, 37.972])).toBeLessThan(5);
   });
 });
 

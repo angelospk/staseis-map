@@ -165,21 +165,22 @@ export class AppState {
   myFix = $state.raw<Fix | null>(null);
   private riderAlong = new Map<string, number>();
   private riderCache = new Map<string, { at: number; variant: string; target: number | null; p: RiderProgress | null }>();
-  // Device rider progress on a variant, shared by the follow card and the onboard marker fusion. Cached
-  // per fix so the animation frame does not re-project the same fix, and remembers the previous along_m.
-  riderProgress(line: string, variantId: string, fix: Fix, nowS: number, targetStopIdx: number | null = null): RiderProgress | null {
-    const fixS = fix.at / 1000;
-    if (!(fixS <= nowS + 2 && nowS - fixS <= 30)) return null;
+  // Device rider progress on a ride leg, shared by the follow card and the onboard marker fusion. Freshness
+  // uses the device clock (the GPS timestamp's clock), not the corrected server clock. Cached per fix so
+  // the animation frame does not re-project it, and remembers the previous along_m.
+  riderProgress(line: string, variantId: string, fix: Fix, fromIdx: number, toIdx: number): RiderProgress | null {
+    const now = Date.now();
+    if (!(fix.at <= now + 2000 && now - fix.at <= 30_000)) return null;
     const st = this.statics[line];
     if (!st) return null;
-    const key = `${line}|${variantId}`;
+    const key = `${line}|${variantId}|${fromIdx}-${toIdx}`;
     const cached = this.riderCache.get(key);
-    if (cached && cached.at === fix.at && cached.variant === variantId && cached.target === targetStopIdx) return cached.p;
+    if (cached && cached.at === fix.at && cached.variant === variantId && cached.target === toIdx) return cached.p;
     const p = estimateRiderProgress({
-      line: st, variantId, position: fix.pos, accuracyM: fix.acc, targetStopIdx, speedMps: fix.speed,
-      previousAlongM: this.riderAlong.get(key),
+      line: st, variantId, position: fix.pos, accuracyM: fix.acc, fromIdx, toIdx, targetStopIdx: toIdx,
+      speedMps: fix.speed, previousAlongM: this.riderAlong.get(key),
     });
-    this.riderCache.set(key, { at: fix.at, variant: variantId, target: targetStopIdx, p });
+    this.riderCache.set(key, { at: fix.at, variant: variantId, target: toIdx, p });
     if (p) this.riderAlong.set(key, p.alongM);
     return p;
   }
@@ -594,8 +595,10 @@ export class AppState {
   }
 
   // Stop a line and forget its data: reopened, it must not show (or hide city vehicles behind)
-  // an old copy. The poller is kept, so its pacing survives.
+  // an old copy. The poller is kept, so its pacing survives. A followed trip's bus line stays polled
+  // and keeps its live data so its onboard marker remains available while the card is closed.
   private closeLine(id: string) {
+    if (this.followStarted.has(id)) return;
     this.pollers.get(id)?.stop();
     this.empty.delete(id);
     this.setFocus(id, null);
@@ -1033,9 +1036,9 @@ export class AppState {
     }
     for (const id of want) {
       if (!this.statics[id]) this.loadStatic(id);
-      if (!this.followStarted.has(id) && !this.selected.includes(id) && this.tempLine !== id) {
-        this.startLine(id);
+      if (!this.followStarted.has(id)) {
         this.followStarted.add(id);
+        if (!this.selected.includes(id) && this.tempLine !== id) this.startLine(id);
       }
     }
   }

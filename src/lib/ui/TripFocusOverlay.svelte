@@ -64,7 +64,7 @@
     const rv = resolveRideVariant(st, leg);
     if (!rv) return null;
     const nowS = app.serverNow / 1000;
-    const p = app.riderProgress(line, rv.variantId, fix, nowS, rv.toIdx);
+    const p = app.riderProgress(line, rv.variantId, fix, rv.fromIdx, rv.toIdx);
     if (!p) return null;
     const nextId = st.variants[rv.variantId]?.stops[p.nextStopIdx];
     const nextName = titleCase(st.stops[nextId]?.name ?? nextId ?? "");
