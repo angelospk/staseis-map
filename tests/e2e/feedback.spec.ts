@@ -83,6 +83,9 @@ test('favourites use the same GPS stop board as the stop card', async ({ page, n
     stops: [{ id: 'oasa:123', name: 'Δημαρχείο', lat: 37.98, lon: 23.73 }],
     lines: [{ id: 'oasa:040', label: '040' }],
   })));
+  await page.route('**/trips.json', r => r.fulfill({ json: {
+    v: 'fav-code', s: [['Δημαρχείο', 37.98, 23.73, '123']], l: { '040': { a: [0] } },
+  } }));
   const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
   net.answer(/\/v1\/stops\/123(?:\?|$)/, { stop: { id: '123', name: 'Δημαρχείο', lat: 37.98, lon: 23.73, code: '00123' },
     lines: ['040'], arrivals: [{ line: '040', headsign: 'Πειραιάς', variant: 'v', vehicle: 'bus1', at: now + 300,
@@ -92,8 +95,12 @@ test('favourites use the same GPS stop board as the stop card', async ({ page, n
   if (await favs.getAttribute('aria-pressed') !== 'true') await favs.click();
   const stop = page.getByRole('region', { name: 'Στάση Δημαρχείο' });
   await expect(stop.locator('.etachip.live')).toBeVisible();
-  await expect(stop).toContainText('Κωδ. 00123');
+  await expect(stop).not.toContainText('Κωδ.');
   await expect(stop).not.toContainText('Καμία άφιξη τώρα');
+  await stop.locator('.name').click();
+  await expect(page).toHaveURL(/oasa-123/);
+  const card = page.locator('section.card');
+  await expect(card.locator('.code b')).toHaveText('00123');
 });
 
 

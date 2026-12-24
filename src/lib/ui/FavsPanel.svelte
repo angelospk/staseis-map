@@ -15,7 +15,7 @@
   import Icon from "./Icon.svelte";
   import Toward from "./Toward.svelte";
   import { towardsOfId } from "../towards";
-  import { boardFallback, signCode, type StopBoard } from "../stops";
+  import { boardFallback, type StopBoard } from "../stops";
   import { firstEta } from "../etaPing";
   import { routineFavStop, routineFreshLive, routineLive, routineSubtitle } from "../routines";
   import EveningCard from "./EveningCard.svelte";
@@ -207,14 +207,12 @@
         {@const coverageKnown = !failed["s:" + s.id] && !boardPending(bus)}
         {@const fallback = bus ? boardFallback(bus, app.cityInfo.gtfsHost === "citybus.gr", app.serverTick) : []}
         {@const quiet = (boards[s.id]?.lines ?? []).filter(l => favLines.has(l.id) && !rows.some(r => r.line === l.id) && !fallback.some(f => `${BUS_NS}:${f.line}` === l.id))}
-        {@const code = bus ? signCode(bus.stop.code, bus.stop.id, app.cityId === "athens") : null}
         <section class="stop" aria-label="Στάση {s.name}">
           <div class="shead">
             <button type="button" class="name" onclick={() => app.push({ kind: "stop", id: s.id, title: s.name }, { frame: true })}>{s.name}<Toward dir={towardsOfId(app.stopIx, s.id)} sep /></button>
             <button type="button" class="unstar" title="Αφαίρεση από τα αγαπημένα" aria-label="Αφαίρεση της στάσης {s.name} από τα αγαπημένα"
               onclick={() => app.toggleFavStop(s)}><Icon name="star-filled" size={20} /></button>
           </div>
-          {#if code}<p class="muted">Κωδ. {code}</p>{/if}
           {#if !boards[s.id]}
             {#if failed["s:" + s.id]}<p class="muted">Δεν φόρτωσε. Δοκιμάζω ξανά.</p>{:else}<div role="status" aria-label="Φόρτωση"><div class="skel"><i></i><span><i></i><i></i></span><i></i></div></div>{/if}
           {:else}
