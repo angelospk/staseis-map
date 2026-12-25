@@ -627,3 +627,45 @@ test("on a phone the folded planner is only its summary: the map under it shows"
   expect((await page.locator(".popwrap").boundingBox())!.height).toBeLessThan(140);
   await expect(page.locator(".trip-end")).toHaveCount(2);
 });
+
+test("«Διάλεξε στον χάρτη»: two taps on the map are the two ends; «Άκυρο» and Escape change nothing", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/athens/");
+  await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
+  const chip = page.getByRole("button", { name: "Διάλεξε στον χάρτη" });
+  const from = page.getByRole("combobox", { name: "Από" }), to = page.getByRole("combobox", { name: "Προς" });
+  const banner = page.locator(".mappick");
+
+  // The planner opens on «Από», so the choice is in its list first.
+  await page.getByRole("option", { name: "Διάλεξε στον χάρτη" }).click();
+  await expect(banner).toContainText("Πάτα στον χάρτη την αφετηρία");
+  await expect(page.locator(".trip")).toBeHidden();
+  await expect(page.getByRole("region", { name: "Λεπτομέρειες" })).toBeHidden();   // no sheet in the way of the tap
+  await banner.getByRole("button", { name: "Άκυρο" }).click();
+  await expect(page.locator(".trip")).toBeVisible();
+  await chip.click();
+  await page.keyboard.press("Escape");
+  await expect(banner).toHaveCount(0);
+  await expect(from).toHaveValue("");
+
+  await chip.click();
+  await page.mouse.click(120, 360);
+  await expect(banner).toHaveCount(0);
+  await expect(from).toHaveValue(/Κοντά σε|Σημείο στον χάρτη/);
+  await chip.click();
+  await expect(banner).toContainText("τον προορισμό");
+  const asked = page.waitForRequest(PLAN);
+  await page.mouse.click(270, 560);
+  const url = new URL((await asked).url());
+  const [fromLat, fromLon] = url.searchParams.get("from")!.split(",").map(Number);
+  const [toLat, toLon] = url.searchParams.get("to")!.split(",").map(Number);
+  expect(fromLat).toBeGreaterThan(toLat);   // the first tap was higher and to the left
+  expect(fromLon).toBeLessThan(toLon);
+  // This pair has no timed trip in the recording: the planner folds to its summary, and the map must show.
+  const summary = page.locator(".trip.folded");
+  await expect(summary).toBeVisible();
+  expect((await summary.boundingBox())!.height).toBeLessThan(120);
+  expect((await page.locator(".popwrap").boundingBox())!.height).toBeLessThan(140);
+  await page.screenshot({ path: "test-results/pick-folded.png" });
+});

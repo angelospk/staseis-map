@@ -1219,6 +1219,15 @@ export class AppState {
   stopTripFollow() {
     this.deleteTrip();
   }
+  // «Διάλεξε στον χάρτη»: the planner waits for a tap on the map; the point goes back to it as that end.
+  mapPick = $state.raw<"from" | "to" | null>(null);
+  mapPicked = $state.raw<{ field: "from" | "to"; at: [number, number] } | null>(null);
+  pickOnMap(at: [number, number]) {
+    const field = this.mapPick;
+    if (!field) return;
+    this.mapPick = null;
+    this.mapPicked = { field, at };
+  }
   // «Διαγραφή διαδρομής»: the drawn route and the ends the planner remembers. The count tells an open planner.
   tripWiped = $state(0);
   deleteTrip() {

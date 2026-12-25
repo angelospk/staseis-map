@@ -1199,6 +1199,13 @@
       cancelPendingPin();
     });
     m.on("dragstart", () => { cancelPendingPin(); follow = false; app.setTripFollowCamera(false); });   // only user gestures fire it
+    // Without a pointer: the arrows move the map and Enter takes its centre.
+    m.getCanvas().addEventListener("keydown", e => {
+      if (e.key !== "Enter" || !app.mapPick) return;
+      e.preventDefault();
+      const c = m.getCenter();
+      app.pickOnMap([c.lat, c.lng]);
+    });
     // The city layer loads the tiles of the view: at first, and 300 ms after the map stops moving (never during a move).
     const reportView = () => {
       if (m.getZoom() >= STOPS_ZOOM - 0.5 && !app.stopIx) loadStops();
@@ -1272,6 +1279,8 @@
       cancelPendingPin();
       if (!loaded) return;   // the style is being replaced: our layers are not there to hit
       if (app.tripFollow != null) return;
+      // «Διάλεξε στον χάρτη»: the tap is a trip end, whatever is under it.
+      if (app.mapPick) return app.pickOnMap([e.lngLat.lat, e.lngLat.lng]);
       // «Λάθος θέση;»: a tap puts the blue pin there (a tap on the pin itself does nothing); nothing else opens.
       if (app.stopFix) {
         if (!(e.originalEvent.target as Element | null)?.closest?.(".fix-pin")) {
@@ -1901,6 +1910,8 @@
     return () => markers.forEach(marker => marker.remove());
   });
 
+  $effect(() => { if (app.mapPick) map?.getCanvas().focus({ preventScroll: true }); });
+
   // New city data, or a change of the lines drawn in detail: hand the vehicles to the fleet.
   $effect(() => {
     const city = app.city, on = app.cityOn, own = app.cityExclude;
@@ -2171,7 +2182,7 @@
 
 <!-- data-rail: whether the trains show (an open bus or bus line hides them); data-trip-focus: a studied route is
      "on" (other lines step aside, live city/rail vehicles stay) or a line-built trip keeps only its lines ("line"). -->
-<div class="map ages-{app.ageMode}" data-rail={app.railShown ? "on" : "off"}
+<div class="map ages-{app.ageMode}" class:picking={!!app.mapPick} data-rail={app.railShown ? "on" : "off"}
   data-trip-focus={app.tripFocus ? "on" : app.tripLineFocus ? "line" : "off"} {@attach setup}></div>
 {#if app.speedOn}<SpeedLegend meta={speedData?.meta ?? null} onclose={() => app.setSpeedOn(false)} />{/if}
 {#if Info}<Info bind:open={infoOpen} bind:tab={infoTab} motion={app.motion} {ended} />{/if}
@@ -2183,6 +2194,9 @@
 
 <style>
   .map { position: absolute; inset: 0; }
+  /* Picking a trip end: the tap goes to the map, not to a marker over it. */
+  .map.picking :global(.maplibregl-marker) { pointer-events: none; }
+  .map.picking :global(canvas) { cursor: crosshair !important; }
   :global(.fix-pin), :global(.address-pin) { cursor: grab; touch-action: none; filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.4)); }
   :global(.stop-pin) { pointer-events: none; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35)); }
   :global(.saved-place-marker) { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 2px solid var(--surface, #fff);

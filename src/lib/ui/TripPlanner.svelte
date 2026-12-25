@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tripMemo as memo, type TripEnd as End } from "../tripMemo";
+  import { mapPlace } from "../mapPick";
   import type { Place } from "../trip";
   import { savedPlaceEmoji, savedPlaceOf, savedSuggestions } from "../savedPlaces";
   import { tick, untrack } from "svelte";
@@ -91,7 +92,7 @@
 
   // Suggestions: my location for an empty field (and, for the end, the nearest metro station); else one
   // short list (areas, stations and stops, streets, shops).
-  type Opt = { key: string; me?: true; place?: Place };
+  type Opt = { key: string; me?: true; map?: true; place?: Place };
   const keyOf = (p: Place) => `${p.kind}|${p.label}|${p.pts[0].join()}`;
   const stations = $derived(app.metro ? metroPlaces(app.metro) : []);
   const anyM = $derived(app.metro ? anyMetro(app.metro) : null);
@@ -99,9 +100,9 @@
     if (!openField) return [];
     const text = ends[openField].text.trim();
     if (!text || text === ME || text === anyM?.label)
-      return [...savedSuggestions(app.savedPlaces, "").map(place => ({ key: keyOf(place), place })), { key: "me", me: true }, ...(openField === "to" && anyM ? [{ key: keyOf(anyM), place: anyM }] : [])];
+      return [...savedSuggestions(app.savedPlaces, "").map(place => ({ key: keyOf(place), place })), { key: "me", me: true }, { key: "map", map: true }, ...(openField === "to" && anyM ? [{ key: keyOf(anyM), place: anyM }] : [])];
     const own = [...savedSuggestions(app.savedPlaces, text), ...(data ? searchPlaces([...stations, ...data.places], text, 6) : [])];
-    return suggest(own, geo?.text === text ? geo.places : []).map(place => ({ key: keyOf(place), place }));
+    return [...suggest(own, geo?.text === text ? geo.places : []).map(place => ({ key: keyOf(place), place })), { key: "map", map: true }];
   });
   const active = $derived(Math.max(0, opts.findIndex(o => o.key === activeKey)));
 
@@ -150,6 +151,7 @@
     stopSearch();
     openField = null;
     if (o.me) return locate(f);
+    if (o.map) return pickOnMap(f);
     const place = named(o.place!);
     ends = { ...ends, [f]: { text: place.label, place } };
     next(f);
@@ -218,6 +220,26 @@
       { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
     );
   }
+
+  function pickOnMap(f: Field) {
+    stopSearch();
+    locGen[f]++;
+    if (locating === f) locating = null;
+    openField = null;
+    err = null;
+    inputs[f]?.blur();
+    app.mapPick = f;
+  }
+  $effect(() => {
+    const p = app.mapPicked;
+    if (!p) return;
+    untrack(() => {
+      app.mapPicked = null;
+      const place = mapPlace(p.at, data?.ix);
+      ends = { ...ends, [p.field]: { text: place.label, place } };
+      folded = false;
+    });
+  });
 
   function swap() {
     stopSearch();
@@ -1062,6 +1084,7 @@
                 <li id="trip-{f}-{k}" role="option" aria-selected={k === active} class:active={k === active}
                   onpointerdown={ev => ev.preventDefault()} onclick={() => choose(f, o)}>
                   {#if o.me}<span><Icon name="pin" /> {ME}</span>
+                  {:else if o.map}<span><Icon name="map" /> Διάλεξε στον χάρτη</span>
                   {:else if o.place}
                     {@const saved = savedPlaceOf(app.savedPlaces, o.place)}
                     <span>{#if saved}<span class="saved-emoji" aria-hidden="true">{savedPlaceEmoji(saved)}</span>{:else}<Icon name={icon(o.place)} />{/if} {tc(o.place.label)}</span>
@@ -1080,6 +1103,7 @@
     {#if !openField && !locating && (emptyField || quickMetro)}
       <div class="quick">
         {#if emptyField}<button type="button" class="qchip" onclick={() => locate(emptyField!)}><Icon name="pin" size={14} /> {ME}</button>{/if}
+        {#if emptyField}<button type="button" class="qchip" onclick={() => pickOnMap(emptyField!)}><Icon name="map" size={14} /> Διάλεξε στον χάρτη</button>{/if}
         {#if quickMetro}<button type="button" class="qchip" onclick={() => choose("to", { key: keyOf(quickMetro), place: quickMetro })}><Icon name="metro" size={14} /> Κοντινότερο μετρό</button>{/if}
       </div>
     {/if}
