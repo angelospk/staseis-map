@@ -43,8 +43,9 @@ test("«Αργότερα» keeps the best-choice badge on the ranked best trip, 
   await net.replay("athens-trip");
   net.edit(/\/v2\/plan\?.*&after=\d+$/, b => ({
     ...b,
+    // The later direct trip must stay clearly best even after its departure wait counts (plan.ts rankPlans).
     itineraries: b.itineraries.map((it: { transfers: number; depart_at: number }) =>
-      it.transfers === 0 ? { ...it, duration_s: 2700, arrive_at: it.depart_at + 2700 } : it),
+      it.transfers === 0 ? { ...it, duration_s: 1200, arrive_at: it.depart_at + 1200 } : it),
   }));
   await plan(page);
   const cards = page.locator(".cards .card");
