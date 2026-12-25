@@ -108,6 +108,8 @@ export function plannerBoardInfo(it: Itinerary, r: PlanResponse, nowS: number, a
   if (mode === "metro" || mode === "tram") {
     return { kind: "estimate", arrivalAt: leg.depart_at };
   }
+  // A leg liveFirst.ts has already moved to a tracked bus: that is its time, whatever the run ids say.
+  const moved = leg.source === "live";
   const liveArrivals = arrivals.filter(a => {
     if (a.source !== "live" || a.line !== leg.line || a.at < nowS - 60) return false;
     // A run id is the strongest match. Older boards can omit it, so use the
@@ -115,17 +117,18 @@ export function plannerBoardInfo(it: Itinerary, r: PlanResponse, nowS: number, a
     // arrival with every itinerary at this stop and line.
     return leg.run && a.run ? leg.run === a.run : Math.abs(a.at - leg.depart_at) <= BOARD_MATCH_WINDOW_S;
   }).sort((a, b) => a.at - b.at);
-  if (!liveArrivals.length) return { kind: "scheduled" };
+  if (!moved && !liveArrivals.length) return { kind: "scheduled" };
   const walk = it.legs.find(l => l.kind === "walk" && l.to.stop === leg.from.stop);
   const walkS = walk ? Math.max(0, walk.arrive_at - walk.depart_at) : 0;
   // Keep the first bus that can be reached. If the first live run is too tight, retain its
   // short warning while showing the later catchable run on the card.
-  const live = liveArrivals.find(a => !walkS || a.at - nowS >= walkS) ?? liveArrivals[0];
-  const missed = liveArrivals.find(a => walkS > 0 && a.at - nowS < walkS && a.at - nowS >= walkS - 180);
+  const near = moved ? arrivals.filter(a => a.source === "live" && a.line === leg.line && a.at >= nowS - 60 && a.at < leg.depart_at).sort((a, b) => a.at - b.at) : liveArrivals;
+  const live = moved ? leg.depart_at : (liveArrivals.find(a => !walkS || a.at - nowS >= walkS) ?? liveArrivals[0]).at;
+  const missed = near.find(a => walkS > 0 && a.at - nowS < walkS && a.at - nowS >= walkS - 180);
   const warning = missed ? justMissedWalkingWarning(nowS, walkS, missed.at) : undefined;
   return {
     kind: "live",
-    arrivalAt: live.at,
+    arrivalAt: live,
     ...(warning ? { warning } : {}),
   };
 }
@@ -145,7 +148,7 @@ export function justMissedWalkingWarning(nowS: number, walkS: number, arrivalAt:
 export type PlanStep =
   | { kind: "walk"; m: number; min: number; from: [number, number]; to: [number, number]; toName: string | null; first: boolean }
   | { kind: "station"; station: string; at: [number, number]; min: number; entry?: boolean; exit?: boolean; change?: boolean; line?: string }
-  | { kind: "ride"; ride: PlanRide; depart: string; arrive: string; hops: number; min: number; wait: number; change: boolean;
+  | { kind: "ride"; ride: PlanRide; depart: string; arrive: string; hops: number; min: number; wait: number; change: boolean; live?: boolean;
       fromStop: string | null; toStop: string | null; fromAt: [number, number]; toAt: [number, number] };
 
 interface PlanPin { at: [number, number]; name: string }
@@ -261,12 +264,12 @@ export function riderScore(it: Itinerary, directDurationS?: number): number {
 }
 
 /** Orders by Rider Score plus the wait since the earliest departure; then groups corridors. */
-export function rankPlans<T extends Itinerary>(plans: readonly T[]): T[] {
+export function rankPlans<T extends Itinerary>(plans: readonly T[], extra: (p: T) => number = () => 0): T[] {
   const direct = plans.filter(p => p.transfers === 0).sort((a, b) => a.duration_s - b.duration_s)[0];
   const directDuration = direct?.duration_s;
   // The clock starts at the earliest departure: waiting for a later option is cost too.
   const firstDepart = plans.length ? Math.min(...plans.map(p => p.depart_at)) : 0;
-  const ranked = plans.map((plan, index) => ({ plan, index, score: riderScore(plan, directDuration) + plan.depart_at - firstDepart }))
+  const ranked = plans.map((plan, index) => ({ plan, index, score: riderScore(plan, directDuration) + plan.depart_at - firstDepart + extra(plan) }))
     .sort((a, b) => a.score - b.score || a.plan.arrive_at - b.plan.arrive_at || a.plan.transfers - b.plan.transfers || a.index - b.index);
   return groupCorridorPlans(ranked.map(x => x.plan));
 }
@@ -373,6 +376,7 @@ export function planSummary(it: Itinerary, r: PlanResponse, nowS: number): PlanS
 }
 
 const RAIL_MODES = new Set(["metro", "tram", "suburban", "rail"]);
+export const isRailMode = (mode: string) => RAIL_MODES.has(mode);
 const WALK_MPS = 1.33;   // the planner's walking speed (staseis-rt #216)
 
 // The route view of one trip, as on the app: walk to the stop, the ride, the change, … the walk to the end. The
@@ -392,7 +396,7 @@ export function planSteps(it: Itinerary, r: PlanResponse): PlanStep[] {
       out.push({
         kind: "ride", ride: planRide(l, r), depart: hhmm(l.depart_at), arrive: hhmm(l.arrive_at), hops: l.hops ?? 0,
         min: minutes(l.arrive_at - l.depart_at), change: rode,
-        wait: Math.max(0, Math.round((l.depart_at - prevEnd) / 60)),
+        wait: Math.max(0, Math.round((l.depart_at - prevEnd) / 60)), live: l.source === "live",
         fromStop: l.from.stop, toStop: l.to.stop, fromAt: [l.from.lat, l.from.lon], toAt: [l.to.lat, l.to.lon],
       });
       rode = true;

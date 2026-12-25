@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { boardStops, liveAdjust, rankLive, type Arrival } from "../src/lib/liveFirst";
+import type { Itinerary, PlanLeg } from "../src/lib/plan";
+
+const NOW = 1_000_000;
+const min = (n: number) => NOW + n * 60;
+const at = (stop: string | null) => ({ stop, lat: 0, lon: 0 });
+const walk = (from: string | null, to: string | null, dep: number, mins: number): PlanLeg =>
+  ({ kind: "walk", from: at(from), to: at(to), depart_at: min(dep), arrive_at: min(dep + mins), distance_m: 100, shape: [] });
+const ride = (line: string, mode: string, from: string, to: string, dep: number, mins: number, extra: Partial<PlanLeg> = {}): PlanLeg =>
+  ({ kind: "ride", line, mode, headsign: "ΤΕΡΜΑ", run: `${line}:run:${dep}`, from: at(from), to: at(to), depart_at: min(dep), arrive_at: min(dep + mins), source: "timetable", shape: [], ...extra });
+const trip = (...legs: PlanLeg[]): Itinerary => {
+  const depart_at = legs[0].depart_at, arrive_at = legs.at(-1)!.arrive_at;
+  const rides = legs.filter(l => l.kind === "ride");
+  return { depart_at, arrive_at, duration_s: arrive_at - depart_at, transfers: rides.length - 1, walk_m: 200, modes: rides.map(r => r.mode!), legs };
+};
+const live = (line: string, inMin: number, extra: Partial<Arrival> = {}): Arrival =>
+  ({ line, at: min(inMin), source: "live", run: "other-run", headsign: "ΤΕΡΜΑ", ...extra });
+
+describe("liveAdjust", () => {
+  const simple = () => trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 20), walk("s2", null, 35, 4));
+
+  it("takes the live bus of the line at the boarding stop, whatever its run", () => {
+    const [it] = liveAdjust([simple()], { s1: [live("oasa:3", 8)] }, NOW);
+    const bus = it.legs[1];
+    expect(bus).toMatchObject({ source: "live", depart_at: min(8), arrive_at: min(28) });
+    expect(it.depart_at).toBe(min(3));      // the walk ends when the bus comes
+    expect(it.arrive_at).toBe(min(32));
+    expect(it.duration_s).toBe(29 * 60);
+    expect(it.key).toBe(`${min(10)}-${min(39)}-0`);   // the planner's own times: stable while the bus moves
+  });
+
+  it("skips a live bus the walk cannot reach, and one for another direction", () => {
+    const [it] = liveAdjust([simple()], { s1: [live("oasa:3", 2), live("oasa:3", 6, { headsign: "ΑΛΛΟΥ" }), live("oasa:3", 12)] }, NOW);
+    expect(it.legs[1].depart_at).toBe(min(12));
+  });
+
+  it("keeps the timetable without a live bus, or with only one far later", () => {
+    expect(liveAdjust([simple()], {}, NOW)[0].legs[1]).toMatchObject({ source: "timetable", depart_at: min(15) });
+    expect(liveAdjust([simple()], { s1: [live("oasa:3", 50)] }, NOW)[0].legs[1]).toMatchObject({ source: "timetable", depart_at: min(15) });
+    expect(liveAdjust([simple()], { s1: [{ ...live("oasa:3", 8), source: "timetable" }] }, NOW)[0].legs[1].source).toBe("timetable");
+  });
+
+  it("takes a corridor line that comes first, and names it", () => {
+    const it0 = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 20, { alt_lines: ["oasa:5"] }));
+    const [it] = liveAdjust([it0], { s1: [live("oasa:3", 20), live("oasa:5", 9)] }, NOW);
+    expect(it.legs[1]).toMatchObject({ line: "oasa:5", alt_lines: ["oasa:3"], depart_at: min(9), source: "live" });
+  });
+
+  it("gives each later planned trip on the same path the next live bus", () => {
+    const later = trip(walk(null, "s1", 30, 5), ride("oasa:3", "bus", "s1", "s2", 35, 20), walk("s2", null, 55, 4));
+    const out = liveAdjust([later, simple()], { s1: [live("oasa:3", 8), live("oasa:3", 24)] }, NOW);
+    expect(out.map(i => i.legs[1].depart_at)).toEqual([min(24), min(8)]);   // the input order stays
+  });
+
+  it("moves the change on: the next live bus after the rider gets there, or the train", () => {
+    const two = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), walk("s2", "m1", 25, 2),
+      ride("stasy:M1", "metro", "m1", "m2", 28, 10), walk("m2", "s3", 38, 2), ride("oasa:9", "bus", "s3", "s4", 42, 10));
+    const [it] = liveAdjust([two], { s1: [live("oasa:3", 22)], s3: [live("oasa:9", 40), live("oasa:9", 49)] }, NOW);
+    expect(it.legs[3].depart_at).toBe(min(34));   // 32 at the stop + 2 walk: the planned train has left
+    expect(it.legs[5]).toMatchObject({ depart_at: min(49), source: "live" });
+    expect(it.arrive_at).toBe(min(59));
+  });
+
+  it("does not move a change that still works", () => {
+    const two = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), walk("s2", "m1", 25, 2), ride("stasy:M1", "metro", "m1", "m2", 30, 10));
+    const [it] = liveAdjust([two], { s1: [live("oasa:3", 13)] }, NOW);
+    expect(it.legs[3].depart_at).toBe(min(30));
+    expect(it.arrive_at).toBe(min(40));
+  });
+});
+
+describe("rankLive", () => {
+  it("puts a tracked bus ahead of a slightly faster one known only from the timetable", () => {
+    const sure = trip(walk(null, "s1", 0, 5), ride("oasa:3", "bus", "s1", "s2", 5, 25));
+    const paper = trip(walk(null, "s9", 0, 5), ride("oasa:9", "bus", "s9", "s2", 5, 21));
+    const out = liveAdjust([paper, sure], { s1: [live("oasa:3", 5)] }, NOW);
+    expect(rankLive(out, NOW)[0].legs[1].line).toBe("oasa:3");
+  });
+  it("does not charge the metro for having no tracker", () => {
+    const metro = trip(walk(null, "m1", 0, 5), ride("stasy:M1", "metro", "m1", "m2", 5, 20));
+    const bus = trip(walk(null, "s1", 0, 5), ride("oasa:3", "bus", "s1", "s2", 5, 22));
+    const out = liveAdjust([bus, metro], { s1: [live("oasa:3", 5)] }, NOW);
+    expect(rankLive(out, NOW)[0].legs[1].line).toBe("stasy:M1");
+  });
+});
+
+describe("rankLive far ahead", () => {
+  it("charges nothing for a bus no tracker could see yet", () => {
+    const soon = trip(walk(null, "m1", 40, 5), ride("stasy:M1", "metro", "m1", "m2", 45, 25));
+    const bus = trip(walk(null, "s1", 40, 5), ride("oasa:3", "bus", "s1", "s2", 45, 20));
+    expect(rankLive(liveAdjust([soon, bus], {}, NOW), NOW)[0].legs[1].line).toBe("oasa:3");
+  });
+});
+
+describe("boardStops", () => {
+  it("every stop where a bus is boarded, once", () => {
+    const it0 = trip(walk(null, "s1", 0, 1), ride("oasa:3", "bus", "s1", "s2", 1, 5), ride("stasy:M1", "metro", "m1", "m2", 8, 5), ride("oasa:9", "bus", "s3", "s4", 15, 5));
+    expect(boardStops([it0, it0])).toEqual(["s1", "s3"]);
+  });
+});

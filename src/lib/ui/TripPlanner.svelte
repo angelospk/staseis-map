@@ -12,7 +12,8 @@
   import { fetchLines, fetchV2Stop, getJSON } from "../api";
   import { API_BASE } from "../config";
   import { loadAccents, titleCase } from "../nearby";
-  import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText, rankPlans,
+  import { boardStops, liveAdjust, planItKey as itKey, rankLive, type Arrival, type LiveItinerary } from "../liveFirst";
+  import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
     planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, rideKind, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
@@ -345,51 +346,64 @@
       app.clearTrip();
     });
   });
-  // One option per departure, arrival and changes (CONTRACT §9 returns no two alike).
-  const itKey = (it: Itinerary) => `${it.depart_at}-${it.arrive_at}-${it.transfers}`;
+  // Live first (liveFirst.ts): the arrivals of the boarding stops move each trip to the buses that are tracked,
+  // and tracked trips come first. The order is settled when the first arrivals are in, so no card jumps later.
+  const BOARD_POLL_MS = 30_000, BOARD_STOPS = 16;
+  let boards = $state.raw<{ key: string; by: Record<string, Arrival[]> } | null>(null);
+  let order = $state.raw<{ key: string; n: number; its: string[] } | null>(null);
+  const live = $derived(departure == null);
+  const stopsKey = $derived(plan && live ? JSON.stringify([plan.key, boardStops(plan.r.itineraries).slice(0, BOARD_STOPS)]) : null);
+  // The arrivals are in (or none are asked for): only then is a first trip drawn and ranked.
+  const ready = $derived(!!plan && (!live || boards?.key === plan.key));
+  $effect(() => {
+    if (!stopsKey) return;
+    const [key, stops] = JSON.parse(stopsKey) as [string, string[]];
+    let gone = false;
+    const load = () => Promise.all(stops.map(async stop => {
+      const res = await fetchV2Stop(stop);
+      const list = res.status === 200 ? (res.body as { arrivals?: unknown } | null)?.arrivals : null;
+      return [stop, Array.isArray(list) ? (list as Arrival[]) : []] as const;
+    })).then(all => { if (!gone) boards = { key, by: Object.fromEntries(all) }; });
+    void load();
+    const poll = setInterval(() => { if (!document.hidden) void load(); }, BOARD_POLL_MS);
+    return () => { gone = true; clearInterval(poll); };
+  });
+  const adjusted = $derived.by((): LiveItinerary[] => {
+    if (!plan) return [];
+    if (live && boards?.key === plan.key) return liveAdjust(plan.r.itineraries, boards.by, nowS);
+    return plan.r.itineraries.map(it => ({ ...it, key: itKey(it) }));
+  });
+  $effect(() => {
+    if (!plan || !ready || (order?.key === plan.key && order.n === plan.r.itineraries.length)) return;
+    const key = plan.key, n = plan.r.itineraries.length;
+    // A later page is merged by departure (mergePlan): that order then holds for the whole list.
+    untrack(() => { order = { key, n, its: (live && order?.key !== key ? rankLive(adjusted, nowS) : adjusted).map(itKey) }; });
+  });
+  const planIts = $derived.by(() => {
+    if (!order || order.key !== plan?.key) return adjusted;
+    const at = new Map(order.its.map((k, n) => [k, n]));
+    return [...adjusted].sort((a, b) => (at.get(a.key) ?? at.size) - (at.get(b.key) ?? at.size));
+  });
   // Options that left over a minute ago are dropped; with none left, a list asked for long ago is asked again.
   const planRows = $derived.by(() => {
     void accents;
     if (!plan) return [];
-    const its = plan.r.itineraries.filter(it => it.depart_at > nowS - 60);
+    const its = planIts.filter(it => it.depart_at > nowS - 60);
     // «Αργότερα» merges pages sorted by departure; the badge stays on the ranked best trip, not the first card.
-    const bestAt = its.length > 1 ? itKey(rankPlans(its)[0]) : null;
+    const bestAt = its.length > 1 ? itKey((live ? rankLive(its, nowS) : its)[0]) : null;
     return its.map(it => {
       const s = planSummary(it, plan!.r, nowS);
       const at = itKey(it);
       return { at, ...s, tight: planTight(it, s), best: at === bestAt };
     });
   });
-  type BoardArrival = { line: string; at: number; source: string; run?: string | null };
-  let boardArrivals = $state.raw<Record<string, BoardArrival[]>>({});
-  let boardGen = 0;
-  // The stop API has a shared 15-second cache and request de-duplication. One batch per
-  // planner response keeps the visible cards live without a request per card or per clock tick.
-  $effect(() => {
-    const current = plan;
-    if (!current || departure != null) { boardArrivals = {}; return; }
-    const g = ++boardGen;
-    const waits = new Map<string, Promise<unknown>>();
-    for (const it of current.r.itineraries) {
-      const first = firstRideLeg(it);
-      const mode = first ? rideKind(first.mode ?? current.r.lines[first.line ?? ""]?.mode ?? "") : undefined;
-      if (!first || mode === "metro" || mode === "tram" || !first.from.stop) continue;
-      if (!waits.has(first.from.stop)) waits.set(first.from.stop, fetchV2Stop(first.from.stop));
-    }
-    void Promise.all([...waits.entries()].map(async ([stop, request]) => [stop, (await request) as { status?: number; body?: unknown }] as const)).then(results => {
-      if (g !== boardGen || plan !== current) return;
-      boardArrivals = Object.fromEntries(results.map(([stop, response]) => [stop,
-        response.status === 200 && response.body && typeof response.body === "object" && Array.isArray((response.body as { arrivals?: unknown[] }).arrivals)
-          ? (response.body as { arrivals: BoardArrival[] }).arrivals : []]));
-    });
-  });
   const boardInfo = $derived.by(() => {
     void nowS;
-    if (!plan || departure != null) return {} as Record<string, ReturnType<typeof plannerBoardInfo>>;
+    if (!plan || !live) return {} as Record<string, ReturnType<typeof plannerBoardInfo>>;
     const next: Record<string, ReturnType<typeof plannerBoardInfo>> = {};
-    for (const it of plan.r.itineraries) {
+    for (const it of planIts) {
       const first = firstRideLeg(it);
-      const arrivals = first?.from.stop ? boardArrivals[first.from.stop] ?? [] : [];
+      const arrivals = first?.from.stop ? boards?.by[first.from.stop] ?? [] : [];
       const info = plannerBoardInfo(it, plan.r, nowS, arrivals);
       if (info) next[itKey(it)] = info;
     }
@@ -409,12 +423,12 @@
   const planOn = $derived(app.tripPlan && planSel && planSel.key === planKey ? planSel.at : null);
   const planShown = $derived.by(() => {
     void accents;
-    const it = planOn == null ? null : plan?.r.itineraries.find(x => itKey(x) === planOn);
+    const it = planOn == null ? null : planIts.find(x => itKey(x) === planOn);
     return it && plan ? planSummary(it, plan.r, nowS) : null;
   });
   function showPlanOnMap(at: string) {
     const first = !app.tripPlan;
-    const r = plan!.r, it = r.itineraries.find(x => itKey(x) === at)!, fc = planFC(it, r, { steps: planSteps(it, r), active: -1 });
+    const r = plan!.r, it = planIts.find(x => itKey(x) === at)!, fc = planFC(it, r, { steps: planSteps(it, r), active: -1 });
     app.showPlan(fc);
     app.tripStops = planStops(it, r);
     planSel = { key: plan!.key, at };
@@ -441,7 +455,7 @@
   }
   // New timed trips with none of them on the map: the first one shows there, as a preview.
   $effect(() => {
-    if (planState !== "ok" || !plan) return;
+    if (planState !== "ok" || !plan || !ready || order?.key !== plan.key) return;
     const key = plan.key, first = planRows[0]?.at;
     untrack(() => { if (first && planSel?.key !== key && !app.tripPlan) showPlanOnMap(first); });
   });
@@ -471,7 +485,7 @@
   }
 
   // The steps of the open trip.
-  const detailIt = $derived(detail && plan ? plan.r.itineraries.find(x => itKey(x) === detail) ?? null : null);
+  const detailIt = $derived(detail && plan ? planIts.find(x => itKey(x) === detail) ?? null : null);
   const detailSum = $derived.by(() => { void accents; return detailIt && plan ? planSummary(detailIt, plan.r, nowS) : null; });
   const steps = $derived.by((): PlanStep[] => { void accents; return detailIt && plan ? planSteps(detailIt, plan.r) : []; });
   const detailTight = $derived(detailIt && detailSum ? planTight(detailIt, detailSum) : null);
@@ -481,7 +495,7 @@
     const alt = planAlternative(planRows, detail);
     return alt ? { ...alt, diff: alt.mins - detailSum.mins } : null;
   });
-  const remindKey = $derived(detail && detailIt ? `${detail}:${detailIt.depart_at}` : "");
+  const remindKey = $derived(detail && detailIt ? detail : "");
   const remindOn = $derived(!!app.tripRemind && app.tripRemind.key === remindKey);
   const reminded = $derived(!!app.tripReminded && app.tripReminded.key === remindKey);
   const remindCopy = $derived.by(() => {
@@ -509,6 +523,10 @@
     }
     app.setTripRemind({ key: remindKey, at: detailIt.depart_at, text: `${from?.label ?? ""} → ${to?.label ?? ""} · ξεκίνα στις ${detailSum.depart}` });
   }
+  // A tracked bus moved: the armed reminder moves with it.
+  $effect(() => {
+    if (remindOn && detailIt && Math.abs(app.tripRemind!.at - detailIt.depart_at) >= 60) untrack(() => toggleRemind(true));
+  });
   // The trip as the bot checks it (push.ts) and the message Telegram shows when the bot has no link yet.
   const detailShare = $derived(from && to && detailSum ? planShareText(from.label, to.label, detailSum) : "");
   function tripSpec(): TripShareSpec | null {
@@ -953,7 +971,7 @@
               <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from} <span class="caret" class:open={openInline === `${k}:from`} aria-hidden="true"></span></button></span>
             <span class="body">
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
-              <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′{#if st.ride.altLines?.length} · όποιο έρθει πρώτο{/if} <span class="arrival">Πρόγρ. {st.depart}</span></small>
+              <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′{#if st.ride.altLines?.length} · όποιο έρθει πρώτο{/if}{#if st.live} <span class="arrival live-departure">ζωντανά</span>{:else if st.ride.kind === "bus"} <span class="arrival">πρόγραμμα</span>{/if}</small>
               {#if ex}{@render via(ex, "Έξοδος")}{/if}
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
