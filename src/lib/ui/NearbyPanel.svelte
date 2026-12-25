@@ -69,9 +69,10 @@
   // Each stop's arrivals, by GTFS id; failed: no answer yet for it.
   let boards = $state.raw<Record<string, V2Arrival[]>>({});
 
+  // The stop index (~190 KB gzip) only once there is a point to list stops around.
+  $effect(() => { if (app.nearShown && app.nearAt) void app.loadStops(); });
   $effect(() => {
     if (!app.nearShown) return;
-    void app.loadStops();
     app.loadMetro();
     app.loadSuburban();
   });

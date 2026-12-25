@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { publishDelay } from "../publish";
   import { LngLatBounds, Map as MlMap, Marker, NavigationControl, Popup, setWorkerUrl, type ExpressionSpecification, type FilterSpecification, type GeoJSONSource,
     type MapGeoJSONFeature, type PaddingOptions } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
@@ -38,7 +39,7 @@
   import { metroGlyph, metroLogo, stopSign, tramGlyph, tramLogo } from "./mapIcons";
   import { Fleet, routeGeom, type FleetEntry, type RouteGeom } from "./fleet";
   import { bounds, routesFC, stopsFC, variantFC, type DrawnLine } from "./layers";
-  import { STOPS_ZOOM, busStopsFC } from "../stops";
+  import { STOPS_ZOOM, busStopsFC, type StopBox } from "../stops";
   import { STOP_ZOOM, VEHICLE_ZOOM, focusZoom, sheetReserve, stopPin } from "../focus";
   import { emptyMapAction, type Card } from "../cards";
   import { busStopCard, busVehicleCard, railStationCard, routeCard, stationCard } from "../legacy";
@@ -407,7 +408,8 @@
     addMeAcc(m);
     if (me) showAcc(m, me.fix);
     lastCitySig = lastTrailSig = lastTrainSig = "";
-    nextCityAt = 0;
+    nextCityAt = nextTrainsAt = 0;
+    stopsKey = "";
     nextDue = 0;   // the city layer and the trails start empty: draw them now
     cityWasEmpty = trailsWereEmpty = true;
     loaded = true;
@@ -797,7 +799,7 @@
   // the tab is hidden. Off-screen city vehicles are not stepped: they snap when they come back.
   // With motion off, every vehicle is drawn at its last fix; a move to a new fix leaves a trail.
   let raf = 0, frameTimer: ReturnType<typeof setTimeout> | undefined, mapAlive = false;
-  let nextDue = 0, nextCityAt = 0, lastTrainsAt = 0, cityWasEmpty = true, trailsWereEmpty = true;
+  let nextDue = 0, nextCityAt = 0, nextTrainsAt = 0, cityWasEmpty = true, trailsWereEmpty = true;
   // Every vehicle's drawn heading turns toward its true one (turn.ts): no pointer or arrow snaps round.
   const turners = new Turners();
   const turnersTrain = new Set<string>();
@@ -854,11 +856,9 @@
     if (!m || !loaded || document.hidden) return;
     if (t < nextDue) { scheduleNext(nextDue - t); return; }
     const now = app.serverMs() / 1000, z = m.getZoom(), mpp = M_PER_PX_Z0 / 2 ** z;
-    // City dots and trains are background at route-fit zooms: publish them when they have moved enough to matter
-    // instead of repainting the whole map every frame (detailed lines and the rider still move at the frame cadence).
-    // While a route is studied from further out they stay visible as context, but repaint much less often.
-    const baseDelay = Math.min(4000, Math.max(33, (0.75 * mpp / 15) * 1000));
-    const mapDelay = (app.tripFocus || app.tripLineFocus) && z < 14 ? Math.max(12_000, baseDelay) : baseDelay;
+    // City dots and trains are GeoJSON: each publish re-tiles the source in the worker and repaints the whole
+    // map (profiled: most of the idle CPU and ~140 MB). See publishDelay.
+    const mapDelay = publishDelay(z, mpp, app.tripFocus || app.tripLineFocus);
     const mapDue = t >= nextCityAt;
     const reduced = reducedMotion.matches;
     // Onboard bus marker fusion (#128): under a followed active ride with a fresh device fix, the
@@ -983,11 +983,12 @@
         cityWasEmpty = true;
       }
     }
-    const trainCadence = mapDelay;
-    if ((app.stasyTrains.length || app.suburbanTrains.length || !trainsWereEmpty) && (t - lastTrainsAt >= trainCadence || !app.stasyTrains.length && !app.suburbanTrains.length)) {
+    // The trains go out with the city, so the map repaints once for both.
+    const noTrains = !app.stasyTrains.length && !app.suburbanTrains.length;
+    if ((!noTrains || !trainsWereEmpty) && (t >= nextTrainsAt || noTrains)) {
       drawTrains();
-      lastTrainsAt = t;
-      trainsWereEmpty = !app.stasyTrains.length && !app.suburbanTrains.length;
+      nextTrainsAt = app.cityOn && nextCityAt > t ? nextCityAt : t + mapDelay;
+      trainsWereEmpty = noTrains;
     }
     if (trailSig !== lastTrailSig) {
       (m.getSource("trails") as GeoJSONSource).setData({ type: "FeatureCollection", features: trails });
@@ -1118,6 +1119,8 @@
           "AttributionControl.ToggleAttribution": "Πηγές του χάρτη" },
         dragRotate: false,
         pitchWithRotate: false,
+        // A phone at 3× draws over twice the pixels of 2× for no visible gain, and holds the buffers.
+        ...(devicePixelRatio > 2 && { pixelRatio: 2 }),
       });
     } catch {
       node.removeEventListener("webglcontextcreationerror", onNoWebGL, true);
@@ -1208,7 +1211,7 @@
       if (ticked(e)) return;
       reportSoon.cancel(); reportFollow.cancel(); app.setCityMoving();
     });
-    m.on("moveend", e => (ticked(e) ? reportFollow() : reportSoon()));
+    m.on("moveend", e => { drawStops(); if (ticked(e)) reportFollow(); else reportSoon(); });
 
     const popup = new Popup({ closeButton: false, offset: 10, maxWidth: "240px" });
     mapAlive = true;
@@ -1599,9 +1602,15 @@
     (map!.getSource("trains") as GeoJSONSource).setData(fc);
   }
   let trainsWereEmpty = true;
+  // A tapped train, the corridors or the tracks: drawn at once. New positions wait for the frame loop's next
+  // publish (they arrive every few seconds from three feeds; each would repaint the whole map).
   $effect(() => {
-    void app.stasyTrains; void app.suburbanTrains; void app.stasyMotion; void app.train; void app.suburban; void tracks;
+    void app.train; void app.suburban; void tracks;
     if (loaded) untrack(drawTrains);
+  });
+  $effect(() => {
+    void app.stasyTrains; void app.suburbanTrains; void app.stasyMotion;
+    if (loaded && trainsWereEmpty) untrack(wakeFrame);
   });
 
   // The picked rail line, or the tapped train's: the metro line's track, or the suburban corridor.
@@ -1936,9 +1945,25 @@
     m.setLayoutProperty("city-delay", "visibility", app.cityOn && !liveQ ? "visible" : "none");
   });
 
+  // The stops around the view, only from the zoom that draws them: a new set when the view leaves the last one.
+  let stopsBox: StopBox | null = null, stopsKey = "";
+  function drawStops() {
+    const m = map, ix = app.stopIx;
+    if (!m || !loaded || !ix) return;
+    const keep = app.busStop, b = m.getZoom() >= STOPS_ZOOM - 0.5 ? m.getBounds() : null;
+    const view: StopBox | null = b && [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    const held = view && stopsBox && view[0] >= stopsBox[0] && view[1] >= stopsBox[1] && view[2] <= stopsBox[2] && view[3] <= stopsBox[3];
+    const key = `${ix.v}|${keep ?? ""}`;
+    if (key === stopsKey && (view ? held : !stopsBox)) return;
+    // One view of margin on each side, so a short pan needs no new set.
+    const w = view ? view[2] - view[0] : 0, h = view ? view[3] - view[1] : 0;
+    stopsBox = view && [view[0] - w, view[1] - h, view[2] + w, view[3] + h];
+    stopsKey = key;
+    (m.getSource("bus-stops") as GeoJSONSource | undefined)?.setData(busStopsFC(ix, stopsBox, keep));
+  }
   $effect(() => {
-    const ix = app.stopIx;
-    if (loaded && ix) (map!.getSource("bus-stops") as GeoJSONSource | undefined)?.setData(busStopsFC(ix));
+    void app.stopIx; void app.busStop;
+    if (loaded) untrack(drawStops);
   });
   $effect(() => {
     if (loaded) map!.setFilter("bus-stop-selected", ["==", ["get", "i"], app.busStop ?? -1]);

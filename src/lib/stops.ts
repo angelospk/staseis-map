@@ -35,9 +35,18 @@ export interface StopBoard {
   warming?: boolean;   // rev 22: after a restart a line of the stop has no poll yet, so its buses may be missing
 }
 
-export function busStopsFC(ix: TripIndex): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  return { type: "FeatureCollection", features: ix.s.map(([, lat, lon], i) =>
-    ({ type: "Feature", id: i, geometry: { type: "Point", coordinates: [lon, lat] }, properties: { i } })) };
+// West, south, east, north.
+export type StopBox = [number, number, number, number];
+
+// The map gets only the stops it can show: inside `box` (null: none), and always the open one (`keep`).
+// The whole city's stops (8300 in Athens) in a GeoJSON source held ~90 MB in MapLibre's worker.
+export function busStopsFC(ix: TripIndex, box?: StopBox | null, keep?: number | null): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
+  ix.s.forEach(([, lat, lon], i) => {
+    if (i !== keep && box !== undefined && (!box || lon < box[0] || lat < box[1] || lon > box[2] || lat > box[3])) return;
+    features.push({ type: "Feature", id: i, geometry: { type: "Point", coordinates: [lon, lat] }, properties: { i } });
+  });
+  return { type: "FeatureCollection", features };
 }
 
 // The index of the stop with a GTFS id (a picked line's stops carry ids), or -1.
