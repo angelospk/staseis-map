@@ -658,5 +658,6 @@
     .popwrap.page { inset: 0 !important; z-index: 9; width: auto; max-width: none !important; max-height: none !important; }
     .popwrap.page .pop { flex: 1; border: 0; border-radius: 0; box-shadow: none;
       padding: calc(10px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)); }
+    .popwrap.page:has(:global(.trip.folded)) { inset: calc(8px + env(safe-area-inset-top)) 64px auto 8px !important; }
   }
 </style>

@@ -602,3 +602,14 @@ test("«Διαγραφή διαδρομής» on the map removes the route and t
   await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("");
   await expect(page.locator(".trip-end")).toHaveCount(0);
 });
+
+test("on a phone the folded planner is only its summary: the map under it shows", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await plan(page);
+  await expect(page.locator(".cards .card").first()).toBeVisible();
+  await page.getByRole("button", { name: "Σύμπτυξη", exact: true }).click();
+  await expect(page.locator(".trip .summary")).toBeVisible();
+  expect((await page.locator(".popwrap").boundingBox())!.height).toBeLessThan(140);
+  await expect(page.locator(".trip-end")).toHaveCount(2);
+});

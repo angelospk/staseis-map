@@ -105,6 +105,8 @@
     /* Above the bar: its foot (16 px), its height (66) and 8 px of air. */
     .card.bar { bottom: calc(90px + env(safe-area-inset-bottom));
       max-height: calc(100dvh - 98px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+    /* The planner folded to its summary shows its route: the home sheet steps out of the way. */
+    :global(:root:has(.trip.folded)) .card.bar { display: none; }
     /* A drawn route: «Διαγραφή διαδρομής» (Panel.svelte) has its own row under the sheet and covers none of it. */
     :global(:root:has(.trip-clear)) .card { bottom: calc(66px + env(safe-area-inset-bottom));
       max-height: calc(100dvh - 74px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }

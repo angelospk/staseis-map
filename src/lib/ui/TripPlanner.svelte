@@ -854,7 +854,7 @@
   </span>
 {/snippet}
 
-<div class="trip" role="dialog" tabindex="-1" aria-labelledby="trip-h" {@attach focusIn}
+<div class="trip" class:folded={folded && from && to && (planShown || detailSum || trips || planRows.length)} role="dialog" tabindex="-1" aria-labelledby="trip-h" {@attach focusIn}
   onkeydown={e => { if (e.key === "Escape" && !openField) { e.stopPropagation(); if (detail) backToList(); else close(); } }}>
   {#if folded && from && to && (planShown || detailSum || trips || planRows.length)}
     {@const p = planShown ?? detailSum}
@@ -1214,7 +1214,7 @@
       <p class="note">Διάλεξε από πού και προς τα πού: οι διαδρομές φαίνονται εδώ και στον χάρτη.</p>
     {/if}
 
-    {#if data?.stale && fallback}<p class="note">Στάσεις από {data.stale}· μπορεί να έχουν αλλάξει.</p>{/if}
+    {#if data?.stale && fallback}<p class="note">Στάσεις από {data.stale.slice(0, 10).split("-").reverse().join("/")}· μπορεί να έχουν αλλάξει.</p>{/if}
   {/if}
 </div>
 
@@ -1226,6 +1226,10 @@
   @media (max-width: 719px) {
     .trip { flex: 1; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); backdrop-filter: none;
       padding: calc(10px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)); }
+    /* Folded it is only its summary, a card at the top: the map under it is the point. */
+    .trip.folded { flex: none; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border);
+      border-radius: var(--r-lg); background: var(--panel); box-shadow: var(--shadow); }
+    .trip.folded .summary b { white-space: normal; }
   }
   .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .tnum { font-variant-numeric: tabular-nums; }
