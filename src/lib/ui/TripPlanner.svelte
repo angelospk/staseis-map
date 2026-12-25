@@ -255,9 +255,8 @@
     return s ? { name: s.name, d: st.d, pt: [s.lat, s.lon] as Pt } : null;
   };
   const anyEnd = $derived(to?.kind === "metro-any");
-  // Google Maps, on foot to the first stop: from where the phone is, or from the chosen start.
-  const startPt = $derived(from && from.kind !== "me" ? centre(from.pts) : undefined);
-  const mapsTo = (k: number) => walkUrl(ptOf(k), startPt);
+  // Google Maps, on foot to the first stop, from where the phone is.
+  const mapsTo = (k: number) => walkUrl(ptOf(k));
   const walkTo = $derived(anyEnd && from ? stationAt(centre(from.pts)) : null);
   // Both ends near one metro or tram line: said before the buses.
   const byMetro = $derived(app.metro && from && to && !anyEnd && !tooClose ? metroDirect(app.metro, from.pts, to.pts, radius) : null);
@@ -955,7 +954,7 @@
               {:else}
                 <small>{st.toName ? `ως ${st.toName}` : `ως ${to?.label ?? "τον προορισμό"}`}</small>
               {/if}
-              <a class="dir" href={walkUrl(st.to, st.first ? startPt : st.from)} target="_blank" rel="noopener"
+              <a class="dir" href={walkUrl(st.to)} target="_blank" rel="noopener"
                 aria-label="Οδηγίες με τα πόδια {st.toName ? `ως ${st.toName}` : "ως τον προορισμό"}, στο Google Maps">Οδηγίες</a>
             </span>
             {#if openInline === `${k}:walk` && walkStopId(k) && st.toName && walkStopId(k) !== nextRideStop(k)}
