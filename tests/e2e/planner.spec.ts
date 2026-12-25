@@ -388,6 +388,11 @@ test("«Ακολούθησέ τη» walks a trip step by step with Next", async 
   const next = box.getByRole("button", { name: /Επόμενο βήμα/ });
   await next.click();
   await expect(box).toContainText("Βήμα 2 από");
+  // A phone: the card leaves most of the screen to the map.
+  expect((await box.boundingBox())!.height).toBeLessThan(page.viewportSize()!.height * 0.4);
+  await box.getByRole("button", { name: "Δες το προηγούμενο βήμα" }).click();
+  await expect(box).toContainText("Βήμα 1 από");
+  await box.getByRole("button", { name: "Δες το επόμενο βήμα" }).click();
   for (let i = 0; i < 10 && await box.getByRole("button", { name: /Επόμενο βήμα/ }).count(); i++) {
     await box.getByRole("button", { name: /Επόμενο βήμα/ }).click();
   }
@@ -411,6 +416,9 @@ test("the start reminder and the Telegram switch: «Πες μου πότε να 
     w.__open = [];
     window.open = (u?: string | URL) => { w.__open.push(String(u)); return null; };
   });
+  // The card keeps to the step in hand; the reminder and Telegram are behind «Περισσότερα».
+  await expect(page.locator(".follow-card .factions")).toHaveCount(0);
+  await page.locator(".follow-card").getByRole("button", { name: "Περισσότερα" }).click();
   const tg = page.getByRole("button", { name: "Στείλε το στο Telegram" });
   await tg.click();
   await expect(boxOrFollow(page).locator(".ftg")).toContainText("Άνοιξε το Telegram");

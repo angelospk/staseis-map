@@ -109,6 +109,8 @@
     :global(:root:has(.mappick)) .card { display: none; }
     /* The planner folded to its summary shows its route: the home sheet steps out of the way. */
     :global(:root:has(.trip.folded)) .card.bar { display: none; }
+    /* Following a trip: its card has the foot of the screen, the home sheet waits. */
+    :global(:root:has(.follow-card)) .card.bar { display: none; }
     /* A drawn route: «Διαγραφή διαδρομής» (Panel.svelte) has its own row under the sheet and covers none of it. */
     :global(:root:has(.trip-clear)) .card { bottom: calc(66px + env(safe-area-inset-bottom));
       max-height: calc(100dvh - 74px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
