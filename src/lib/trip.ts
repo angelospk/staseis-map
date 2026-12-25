@@ -370,14 +370,17 @@ export function nearestStation(data: MetroData, p: Pt): { name: string; d: numbe
 // One short list: areas first (what people type: "Ταύρος"), then stop places, streets, and up to three
 // other places (shops, chargers). An area with a stop place of its name within 1 km is that place: the
 // stops have the lines.
-export function suggest(own: Place[], geo: Place[], max = 7): Place[] {
+export function suggest(own: Place[], geo: Place[], max = 7, query = ""): Place[] {
   // For a numbered query, keep the geocoder's matched pins ahead of local stop/area names.
   if (geo[0]?.address) return geo.slice(0, max);
   const covered = (a: Place) => own.some(o => fold(o.label) === fold(a.label) && o.pts.some(p => distM(p, a.pts[0]) < 1000));
   const areas = geo.filter(g => g.kind === "area" && !covered(g)).slice(0, 2);
   const rest = [...geo.filter(g => g.kind === "street"), ...geo.filter(g => g.kind === "poi").slice(0, 3)];
   const stops = own.slice(0, Math.max(max - areas.length - Math.min(rest.length, 4), 0));
-  return [...areas, ...stops, ...rest].slice(0, max);
+  // A stop or station of exactly the typed name beats an area that only starts like it («Περιστέρια»).
+  const typed = fold(query.trim());
+  const behind = stops.some(p => fold(p.label) === typed) ? areas.filter(a => fold(a.label) !== typed) : [];
+  return [...areas.filter(a => !behind.includes(a)), ...stops, ...behind, ...rest].slice(0, max);
 }
 
 // Whether a stop index (its v) is older than the line list (its gtfs_version). A line list with no

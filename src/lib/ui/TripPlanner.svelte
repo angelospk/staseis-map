@@ -104,7 +104,7 @@
     if (!text || text === ME || text === anyM?.label)
       return [...savedSuggestions(app.savedPlaces, "").map(place => ({ key: keyOf(place), place })), { key: "me", me: true }, { key: "map", map: true }, ...(openField === "to" && anyM ? [{ key: keyOf(anyM), place: anyM }] : [])];
     const own = [...savedSuggestions(app.savedPlaces, text), ...(data ? searchPlaces([...stations, ...data.places], text, 6) : [])];
-    return [...suggest(own, geo?.text === text ? geo.places : []).map(place => ({ key: keyOf(place), place })), { key: "map", map: true }];
+    return [...suggest(own, geo?.text === text ? geo.places : [], 7, text).map(place => ({ key: keyOf(place), place })), { key: "map", map: true }];
   });
   const active = $derived(Math.max(0, opts.findIndex(o => o.key === activeKey)));
 
