@@ -1064,6 +1064,11 @@ export class AppState {
       this.tripRerouteUndo = null;
       this.syncFollowLines(null);
     }
+    this.dropTripLines();
+  }
+
+  // The lines the planner put on the map leave it; the rider's own picks stay.
+  dropTripLines() {
     const picked = this.tripPicked;
     this.tripPicked = [];
     const drop = picked.filter(id => this.selected.includes(id));

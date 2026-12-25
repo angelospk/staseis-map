@@ -122,6 +122,27 @@ test("with /v2/plan down, the lines from the stop index show instead", async ({ 
   await expect(page.getByText(/Περπάτημα ≤/)).toBeVisible();   // the walk radius matters only here
 });
 
+test("with buses off, no bus line stays: not in the list, not on the map", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  net.answer(PLAN, { error: "busy" }, 503);
+  net.answer(/\/v1\/lines\//, { updated_at: 0, vehicles: [] });   // the fallback's lines stay on the map
+  await plan(page);
+  await page.locator(".trip .summary").click();
+  await expect(page.locator(".results li").first()).toBeVisible();
+  await expect.poll(() => page.url()).toContain("l=");
+  await page.getByRole("group", { name: "Μέσα" }).getByRole("button", { name: "Λεωφορείο" }).click();
+  await expect(page.getByText("Καμία διαδρομή με αυτά τα μέσα.")).toBeVisible();
+  await expect(page.locator(".results li")).toHaveCount(0);
+  await expect.poll(() => page.url()).not.toContain("l=");
+  // «Κοντινότερο μετρό» asks for no timed trips: still no bus line.
+  await page.getByRole("button", { name: "Καθαρισμός" }).click();
+  await page.getByRole("combobox", { name: "Από" }).fill("Σύνταγμα");
+  await page.getByRole("combobox", { name: "Από" }).press("Enter");
+  await page.getByRole("option", { name: /Κοντινότερος σταθμός μετρό/ }).click();
+  await expect(page.getByRole("combobox", { name: "Προς" })).not.toHaveValue("");
+  await expect(page.locator(".results li")).toHaveCount(0);
+});
+
 test("«Αναχώρηση στις» asks /v2/plan for trips after that time", async ({ page, net }) => {
   await net.replay("athens-trip");
   await plan(page);

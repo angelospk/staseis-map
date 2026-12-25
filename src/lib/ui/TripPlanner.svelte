@@ -289,10 +289,15 @@
     });
   });
 
+  let chosen = $state.raw(loadModes());
+  const modes = $derived(app.cityId === "athens" ? chosen : ALL_MODES);
+  function setModes(m: RideKind[]) { chosen = m; saveModes(m); }
+  const busOn = $derived(modes.includes("bus"));
+
   // Both ends set: the lines, applied to the map at once (a new trip replaces the picks).
   const from = $derived(ends.from.place), to = $derived(ends.to.place);
   const tooClose = $derived(!!from && !!to && Math.min(...from.pts.flatMap(a => to.pts.map(b => distM(a, b)))) < radius);
-  const trips = $derived(data && from && to && !tooClose ? findTrips(data.ix, from.pts, to.pts, radius, data.known) : null);
+  const trips = $derived(busOn && data && from && to && !tooClose ? findTrips(data.ix, from.pts, to.pts, radius, data.known) : null);
   // With one change: when no line goes without, or a change saves 10 minutes.
   const xfers = $derived.by((): TripTransfer[] => {
     if (!data || !from || !to || !trips) return [];
@@ -354,9 +359,6 @@
   let planSel = $state.raw(memo.plan);
   $effect(() => { memo.plan = planSel; });
   // The rider's modes (Athens): the plan is asked, and kept, for them.
-  let chosen = $state.raw(loadModes());
-  const modes = $derived(app.cityId === "athens" ? chosen : ALL_MODES);
-  function setModes(m: RideKind[]) { chosen = m; saveModes(m); }
   // The trip whose steps show (its key); null: the list.
   let detail = $state<string | null>(null);
   const planKey = $derived(from && to && !anyEnd && !tooClose ? JSON.stringify([centre(from.pts), centre(to.pts), departure, modesParam(modes)]) : null);
@@ -409,7 +411,8 @@
   let boards = $state.raw<{ key: string; by: Record<string, Arrival[]> } | null>(null);
   let order = $state.raw<{ key: string; n: number; its: string[] } | null>(null);
   const live = $derived(departure == null);
-  const stopsKey = $derived(plan && live ? JSON.stringify([plan.key, boardStops(plan.r.itineraries).slice(0, BOARD_STOPS)]) : null);
+  const ridden = $derived(plan ? filterModes(plan.r, modes).itineraries : []);
+  const stopsKey = $derived(plan && live ? JSON.stringify([plan.key, boardStops(ridden).slice(0, BOARD_STOPS)]) : null);
   // The arrivals are in (or none are asked for): only then is a first trip drawn and ranked.
   const ready = $derived(!!plan && (!live || boards?.key === plan.key));
   $effect(() => {
@@ -430,7 +433,6 @@
     const poll = setInterval(() => { if (!document.hidden) void load(); }, BOARD_POLL_MS);
     return () => { gone = true; clearInterval(poll); clearTimeout(cap); };
   });
-  const ridden = $derived(plan ? filterModes(plan.r, modes).itineraries : []);
   const adjusted = $derived.by((): LiveItinerary[] => {
     if (!plan) return [];
     if (live && boards?.key === plan.key) return liveAdjust(ridden, boards.by, nowS);
@@ -483,8 +485,7 @@
     !planKey ? "off" : plan?.key === planKey ? (!planRows.length ? "none" : ready ? "ok" : "loading") : planFail === planKey ? "none" : "loading");
   // Under the timed trips, the lines that go there too (the stop index), without those a timed trip already rides.
   // The lines from the stop index are all buses.
-  const busOn = $derived(modes.includes("bus"));
-  const others = $derived(planState === "ok" && trips && busOn ? otherRoutes(planRows, trips, xfers) : null);
+  const others = $derived(planState === "ok" && trips ? otherRoutes(planRows, trips, xfers) : null);
   const fallback = $derived(planState === "off" || planState === "none");
 
   // The key of the timed trip on the map; null once a line replaced it (app.showTrip clears app.tripPlan).
@@ -760,7 +761,11 @@
   // picks changed since. On a phone, each new trip folds the planner so the map shows. With no line without
   // a change, the best change is shown.
   $effect(() => {
-    if (!trips || !from || !to || !fallback || !busOn) return;
+    if (!busOn) {   // buses turned off: the lines this put on the map leave it, and come back with them
+      if (memo.applied) untrack(() => { memo.applied = ""; picked = null; app.tripStops = []; app.dropTripLines(); });
+      return;
+    }
+    if (!trips || !from || !to || !fallback) return;
     const key = JSON.stringify([from.pts, to.pts, radius]);
     if (key === memo.applied) return;
     memo.applied = key;
@@ -1176,10 +1181,10 @@
       <ol class="cards">
         {#each planRows as p (p.at)}
           {@const board = boardInfo[p.at]}
-          {@const inS = board?.kind === "live" && board.arrivalAt != null ? Math.max(0, Math.round((board.arrivalAt - nowS) / 60)) : null}
+          {@const inMin = board?.kind === "live" && board.arrivalAt != null ? Math.max(0, Math.round((board.arrivalAt - nowS) / 60)) : null}
           <li>
             <button type="button" class="card" class:on={planOn === p.at} class:quiet={p.quiet} aria-pressed={planOn === p.at} onclick={() => openDetail(p.at)}>
-              <span class="go" class:live={departure == null && inS != null}>
+              <span class="go" class:live={departure == null && inMin != null}>
                 {#if departure != null || p.leaveIn >= 60}<small>στις</small><b class="clock">{p.depart}</b>
                 {:else if p.leaveIn}<small>φύγε σε</small><b>{p.leaveIn}′</b>
                 {:else}<small>φύγε</small><b>τώρα</b>{/if}
@@ -1194,7 +1199,7 @@
                   {:else if p.best}<span class="bestbadge">Καλύτερη επιλογή</span>{/if}
                 </span>
                 <small class="meta">
-                  {#if departure == null && inS != null}<span class="departure live-departure">σε {inS}′ · live</span>{/if}
+                  {#if departure == null && inMin != null}<span class="departure live-departure">σε {inMin}′ · live</span>{/if}
                   {#if p.rides.length}<span class="names">{p.rides[0].from} → {p.rides.at(-1)!.to}</span>{/if}
                   {#if p.quiet}<span class="timetable">· πρόγραμμα</span>{/if}
                 </small>
@@ -1223,10 +1228,10 @@
       <p class="warn">Δεν φόρτωσαν οι στάσεις. <button type="button" class="link" onclick={load}>Ξανά</button></p>
     {:else if !data}
       <p class="note">Φόρτωση στάσεων…</p>
-    {:else if planState === "none" && !busOn}
-      <p class="note">Καμία διαδρομή με αυτά τα μέσα.</p>
     {:else if tooClose}
       <p class="note">{#if anyEnd && walkTo}Ο σταθμός {walkTo.name} είναι {metres(walkTo.d)}: καλύτερα με τα πόδια.{:else}Είναι πολύ κοντά: καλύτερα με τα πόδια.{/if}</p>
+    {:else if !busOn}
+      <p class="note">Καμία διαδρομή με αυτά τα μέσα.</p>
     {:else if trips && !trips.length && !xfers.length}
       <p class="note">Καμία γραμμή δεν πάει, ούτε με μία αλλαγή. Δοκίμασε περισσότερο περπάτημα ή κοντινή περιοχή.</p>
     {:else if trips}

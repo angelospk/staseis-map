@@ -6,8 +6,10 @@ export const PLAN_MODES: { id: RideKind; label: string }[] = [
 ];
 export const ALL_MODES: RideKind[] = PLAN_MODES.map(m => m.id);
 const KEY = "planModes";
+let held: RideKind[] | undefined;   // the choice, when storage did not take it
 
 export function loadModes(): RideKind[] {
+  if (held) return held;
   try {
     const v: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
     const on = Array.isArray(v) ? ALL_MODES.filter(m => v.includes(m)) : [];
@@ -15,7 +17,7 @@ export function loadModes(): RideKind[] {
   } catch { return ALL_MODES; }
 }
 export function saveModes(modes: RideKind[]) {
-  try { localStorage.setItem(KEY, JSON.stringify(modes)); } catch { /* private mode */ }
+  try { localStorage.setItem(KEY, JSON.stringify(modes)); held = undefined; } catch { held = modes; }
 }
 
 // The last mode stays on: a trip needs something to ride.

@@ -24,6 +24,11 @@ describe("the planner's modes", () => {
     store.set("planModes", "{");
     expect(loadModes()).toEqual(ALL_MODES);
   });
+  it("keeps the choice for this visit when storage refuses it", () => {
+    Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => { throw new Error("full"); } } });
+    saveModes(["metro"]);
+    expect(loadModes()).toEqual(["metro"]);
+  });
   it("never turns the last mode off", () => {
     expect(toggleMode(["bus"], "bus")).toEqual(["bus"]);
     expect(toggleMode(["bus"], "tram")).toEqual(["bus", "tram"]);
