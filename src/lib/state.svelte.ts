@@ -13,6 +13,7 @@ import type { MuniLine, MuniTimetable } from "./muniTimes";
 import type { MuniCard, SimVehicle } from "./muniLine";
 import { railMotions, runIds, validTrains, type RailMotion, type StasyVehicle, type SuburbanTrain, type TrainSel } from "./trains";
 import { forgetTrip } from "./tripMemo";
+import { tripFromUrl } from "./tripUrl";
 import { loadTripIndex, type Place, type TripIndex } from "./geo";
 import type { FeatureCollection, LineString } from "geojson";
 import { LinePoller, type PollState } from "./poller";
@@ -229,6 +230,8 @@ export class AppState {
   tripTo = $state.raw<Place | null>(null);
   // The same from a stop card's «Ταξίδι από εδώ»: the planner takes it as its start.
   tripFrom = $state.raw<Place | null>(null);
+  // Both ends at once, from a trip link (tripUrl.ts).
+  tripBoth = $state.raw<{ from: Place; to: Place } | null>(null);
   // A searched place opened on the map (PlaceCard): pinned and centred, with «Διαδρομή προς εδώ» and nearby stops.
   selectedPlace = $state.raw<Place | null>(null);
   // Map-pin confirmation for an unconfirmed number or ambiguous address (PlaceCard): the place and the chosen point [lat, lon].
@@ -519,7 +522,8 @@ export class AppState {
   init() {
     const ids = selectionIds(location.search);
     const linkedCard = cardFromUrl(location.pathname, location.search);
-    this.linked = ids.length > 0 || !!linkedCard;
+    this.tripBoth = tripFromUrl(location.search);
+    this.linked = ids.length > 0 || !!linkedCard || !!this.tripBoth;
     this.cityLocked = cityInUrl(location.pathname, location.search);
     // A hand pick set this just before the reload; one-shot.
     try {

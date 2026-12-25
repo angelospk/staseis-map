@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tripMemo as memo, type TripEnd as End } from "../tripMemo";
   import { mapPlace } from "../mapPick";
+  import { tripQuery } from "../tripUrl";
   import type { Place } from "../trip";
   import { savedPlaceEmoji, savedPlaceOf, savedSuggestions } from "../savedPlaces";
   import { tick, untrack } from "svelte";
@@ -9,7 +10,7 @@
   import { loadAccents, titleCase } from "../nearby";
   import { boardStops, liveAdjust, planItKey as itKey, rankLive, type Arrival, type LiveItinerary } from "../liveFirst";
   import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
-    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, rideKind, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
+    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, rideKind, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep, hhmm } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
   import { needsAddressPin } from "../geo";
@@ -181,6 +182,19 @@
       ends = { ...ends, from: autoFrom, to: { text: place.label, place } };
       if (!autoFrom.place && place.pts.length) app.flyTo([place.pts[0][1], place.pts[0][0]]);
       next("to");
+    });
+  });
+  // A trip link: both ends at once.
+  $effect(() => {
+    const both = app.tripBoth;
+    if (!both) return;
+    untrack(() => {
+      app.tripBoth = null;
+      stopSearch();
+      openField = null;
+      locGen.from++; locGen.to++;
+      locating = null;
+      ends = { from: { text: both.from.label, place: both.from }, to: { text: both.to.label, place: both.to } };
     });
   });
   // From a stop card's «Ταξίδι από εδώ» (app.tripFrom): the start; the end is asked for next.
@@ -576,12 +590,13 @@
   // The trip as the bot checks it (push.ts) and the message Telegram shows when the bot has no link yet.
   const detailShare = $derived(from && to && detailSum ? planShareText(from.label, to.label, detailSum) : "");
   function tripSpec(): TripShareSpec | null {
-    if (!from || !to || !detailSum) return null;
+    if (!from || !to || !detailIt || !detailSum) return null;
+    const boards = detailIt.legs.filter(l => l.kind === "ride");
     return {
       from: from.label, to: to.label, depart: detailSum.depart, arrive: detailSum.arrive, mins: detailSum.mins,
       transfers: detailSum.transfers,
-      rides: detailSum.rides.map(r => ({ line: r.line, from: r.from, to: r.to, headsign: r.headsign })),
-      url: location.href, city: app.cityId,
+      rides: detailSum.rides.map((r, i) => ({ line: r.line, from: r.from, to: r.to, headsign: r.headsign, at: hhmm(boards[i].depart_at) })),
+      url: `${location.origin}/${app.cityId}/${tripQuery(from, to)}`, city: app.cityId,
     };
   }
   function changeKind(k: number): string {
@@ -678,7 +693,7 @@
     tgSent = false;
     const pre = window.open("about:blank", "_blank");
     try {
-      tgFallback = !(await shareTripTelegram(trip, detailShare, location.href, pre));
+      tgFallback = !(await shareTripTelegram(trip, detailShare, trip.url!, pre));
     } catch {
       tgFallback = true;
     } finally {

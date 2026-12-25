@@ -56,7 +56,7 @@
   };
 
   // «Οδηγίες εδώ» in the search modal: the trip planner opens and takes the place as its end.
-  $effect(() => { if (app.tripTo || app.tripFrom || app.tripPlannerDetail) pop = "trip"; });
+  $effect(() => { if (app.tripTo || app.tripFrom || app.tripBoth || app.tripPlannerDetail) pop = "trip"; });
   // While a trip is followed on the map, its own overlay replaces the planner.
   $effect(() => { if (app.tripFollow && pop === "trip") pop = null; });
 

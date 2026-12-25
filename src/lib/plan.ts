@@ -290,7 +290,7 @@ export const PLAN_RETRY_MS = 30_000;
 export const planRetry = (status: number, tries: number) =>
   tries < 3 && (status === 0 || status === 429 || status >= 500);
 
-const hhmm = (t: number) => clock(t).slice(0, 5);
+export const hhmm = (t: number) => clock(t).slice(0, 5);
 
 // A line without a label shows its id after the source prefix ("oasa:122" -> "122").
 const idLabel = (id: string) => id.slice(id.indexOf(":") + 1);

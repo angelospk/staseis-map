@@ -110,7 +110,7 @@ const TRIP_LINK_MS = 2 * 60 * 60_000;   // a shared trip link is good this long
 const MAX_TRIP_LINKS = 500;
 const TRIP_URL = "https://staseis.gr/";
 
-interface TripRide { label: string; headsign: string; from: string; to: string }
+interface TripRide { label: string; headsign: string; from: string; to: string; at?: string }
 interface TripLink { from: string; to: string; depart: string; arrive: string; mins: number; transfers: number; rides: TripRide[]; url: string; city?: string }
 const REP_PER_CHAT = 5;        // recurring alerts per chat
 const MAX_ALERTS = 200;
@@ -745,7 +745,7 @@ export class Bot {
     // page's already checked labels when this instance has no matching city API instead of rejecting it as unknown.
     const localCity = this.d.city ?? "athens";
     if (page.city && page.city !== localCity) {
-      const rides = page.rides.map(r => ({ label: r.line.slice(r.line.indexOf(":") + 1), headsign: r.headsign, from: r.from, to: r.to }));
+      const rides = page.rides.map(({ line, ...r }) => ({ ...r, label: line.slice(line.indexOf(":") + 1) }));
       const now = this.d.now();
       for (const [k, v] of this.tripLinks) if (now - v.at > TRIP_LINK_MS) this.tripLinks.delete(k);
       if (this.tripLinks.size >= MAX_TRIP_LINKS) return { status: 503, body: { error: "busy" } };
@@ -774,7 +774,7 @@ export class Bot {
       const want = key(r.headsign);
       const picked = hs.find(h => key(headsignName(h, det.stops)) === want || key(h) === want) ?? hs[0] ?? "";
       const headsign = picked ? headsignName(picked, det.stops) : "";
-      rides.push({ label, headsign, from, to });
+      rides.push({ label, headsign, from, to, at: r.at });
     }
     const now = this.d.now();
     for (const [k, v] of this.tripLinks) if (now - v.at > TRIP_LINK_MS) this.tripLinks.delete(k);
@@ -796,11 +796,13 @@ export class Bot {
     if (!link || now - link.at > TRIP_LINK_MS)
       return this.send(chat, "Ο σύνδεσμος έληξε. Πάτα πάλι «Στείλε το στο Telegram» στη διαδρομή.");
     const t = link.trip;
-    const lines = t.rides.map(r => `${r.label}${r.headsign ? ` προς ${r.headsign}` : ""}`).join(", ");
     const text = [
       `Διαδρομή: ${t.from} → ${t.to}`,
       `${t.depart} → ${t.arrive} · ${t.mins}′ · ${changesText(t.transfers)}`,
-      `${lines || "—"} · τα δεδομένα μπορεί να έχουν καθυστέρηση`,
+      "",
+      ...t.rides.map(r => `${r.at ? `${r.at} ` : ""}${r.label}: ${r.from} → ${r.to}${r.headsign ? ` (προς ${r.headsign})` : ""}`),
+      "",
+      "Τα δεδομένα μπορεί να έχουν καθυστέρηση.",
     ].join("\n");
     this.say(chat, text, { reply_markup: { inline_keyboard: [[{ text: "Άνοιξε τη διαδρομή", url: t.url }]] } });
   }
@@ -1503,7 +1505,7 @@ function pushSub(x: unknown): PushSub | null {
 
 // A shared trip from the page, or null: a start and end label, clock times, duration, changes and 1..8 rides.
 function tripSpec(x: unknown): { from: string; to: string; depart: string; arrive: string; mins: number; transfers: number;
-  rides: { line: string; from: string; to: string; headsign: string }[]; url?: string; city?: string } | null {
+  rides: { line: string; from: string; to: string; headsign: string; at?: string }[]; url?: string; city?: string } | null {
   const r = x as Record<string, unknown> | null;
   if (!r || typeof r !== "object" || Array.isArray(r)) return null;
   const text = (v: unknown, min: number, max: number) => typeof v === "string" && v.length >= min && v.length <= max;
@@ -1515,13 +1517,14 @@ function tripSpec(x: unknown): { from: string; to: string; depart: string; arriv
   if (r.city !== undefined && !text(r.city, 1, 40)) return null;
   const rides = r.rides;
   if (!Array.isArray(rides) || rides.length < 1 || rides.length > 8) return null;
-  const out: { line: string; from: string; to: string; headsign: string }[] = [];
+  const out: { line: string; from: string; to: string; headsign: string; at?: string }[] = [];
   for (const item of rides) {
     const q = item as Record<string, unknown> | null;
     if (!q || typeof q !== "object" || Array.isArray(q)) return null;
     if (!text(q.line, 1, 120) || !/^[A-Za-z0-9_-]+:\S+$/.test(q.line as string)) return null;
     if (!text(q.from, 1, 120) || !text(q.to, 1, 120) || !text(q.headsign, 0, 120)) return null;
-    out.push({ line: q.line as string, from: q.from as string, to: q.to as string, headsign: q.headsign as string });
+    if (q.at !== undefined && !clock(q.at)) return null;
+    out.push({ line: q.line as string, from: q.from as string, to: q.to as string, headsign: q.headsign as string, ...(q.at !== undefined && { at: q.at as string }) });
   }
   return { from: r.from as string, to: r.to as string, depart: r.depart as string, arrive: r.arrive as string,
     mins: r.mins, transfers: r.transfers, rides: out, ...(r.url !== undefined && { url: r.url as string }), ...(r.city !== undefined && { city: r.city as string }) };

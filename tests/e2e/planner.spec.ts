@@ -224,7 +224,11 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
     };
   });
   const tgBtn = page.getByRole("button", { name: "Στείλε το στο Telegram" });
+  const posted = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/alerts"));
   await tgBtn.click();
+  const sharedTrip = (await posted).postDataJSON().trip;
+  expect(sharedTrip.url).toContain("/athens/?from=");
+  expect(sharedTrip.rides[0].at).toMatch(/^\d\d:\d\d$/);
   await expect(tgBtn).toHaveAttribute("data-via", /share|bot/);
   const opened = new URL(await page.evaluate(() => (window as unknown as { __open: string[] }).__open.at(-1)!));
   expect(opened.origin + opened.pathname).toBe("https://t.me/share/url");
@@ -234,7 +238,7 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
   expect(text).toMatch(/→ \d\d:\d\d · \d+′ · /);
   expect(text).toContain("χωρίς αλλαγή");
   expect(text).toContain("M1 προς");
-  expect(opened.searchParams.get("url")).toBe(page.url());
+  expect(opened.searchParams.get("url")).toBe(sharedTrip.url);
   // Tapping the boarding station drops down the lines and next minutes in place; the steps stay.
   const stopReq = page.waitForRequest(/\/v2\/stops\/stasy/);
   await steps.locator(".st.ride .sname").first().click();
@@ -677,4 +681,16 @@ test("«Διάλεξε στον χάρτη»: two taps on the map are the two en
   expect((await summary.boundingBox())!.height).toBeLessThan(120);
   expect((await page.locator(".popwrap").boundingBox())!.height).toBeLessThan(140);
   await page.screenshot({ path: "test-results/pick-folded.png" });
+});
+
+test("a trip link opens the planner with its two ends; the link leaves the address bar", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const asked = page.waitForRequest(PLAN);
+  await page.goto(`/athens/?from=37.97625,23.73625&to=38.07375,23.80875&fn=${encodeURIComponent("Σύνταγμα")}&tn=${encodeURIComponent("Κηφισιά")}`);
+  await expect(page.getByRole("combobox", { name: "Από" })).toHaveValue("Σύνταγμα");
+  await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Κηφισιά");
+  expect((await asked).url()).toContain("from=37.97625,23.73625&to=38.07375,23.80875");
+  await expect(page.locator(".cards .card").first()).toBeVisible();
+  await expect.poll(() => new URL(page.url()).search).not.toContain("from=");
 });

@@ -413,7 +413,7 @@ describe("Bot trip share in Telegram", () => {
   it("stores the trip for 2 hours and /start sends a checked summary with a URL button", async () => {
     const { t } = await shared();
     expect(texts(t)).toEqual([
-      "Διαδρομή: Σύνταγμα → Κηφισιά\n21:27 → 22:17 · 50′ · χωρίς αλλαγή\nΜ3 προς Δ. Πλακεντίας · τα δεδομένα μπορεί να έχουν καθυστέρηση",
+      "Διαδρομή: Σύνταγμα → Κηφισιά\n21:27 → 22:17 · 50′ · χωρίς αλλαγή\n\nΜ3: Σύνταγμα → Κηφισιά (προς Δ. Πλακεντίας)\n\nΤα δεδομένα μπορεί να έχουν καθυστέρηση.",
     ]);
     expect(t.sent[0].body.reply_markup).toMatchObject({ inline_keyboard: [[{ text: "Άνοιξε τη διαδρομή", url: "https://staseis.gr/athens/" }]] });
   });
@@ -426,7 +426,7 @@ describe("Bot trip share in Telegram", () => {
     await t.bot.flush();
     expect(texts(t)[0]).not.toMatch(/Κέρδισες|κωδικό/);
     expect(texts(t)[0]).toContain("Διαδρομή: Σύνταγμα → Κηφισιά");
-    expect(texts(t)[0]).toContain("Μ3 προς Δ. Πλακεντίας");
+    expect(texts(t)[0]).toContain("(προς Δ. Πλακεντίας)");
   });
 
   it("refuses a bad spec, an unknown line and a link the server does not know", async () => {

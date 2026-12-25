@@ -81,7 +81,7 @@ export interface TripShareSpec {
   arrive: string;
   mins: number;
   transfers: number;
-  rides: { line: string; from: string; to: string; headsign: string }[];
+  rides: { line: string; from: string; to: string; headsign: string; at?: string }[];
   url?: string;
   city?: string;
 }
