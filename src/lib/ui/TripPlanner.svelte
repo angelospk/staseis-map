@@ -1,12 +1,6 @@
-<script lang="ts" module>
-  import type { Place } from "../trip";
-
-  // Kept across close and reopen.
-  interface End { text: string; place: Place | null }
-  const memo = { from: { text: "", place: null } as End, to: { text: "", place: null } as End, radius: 500, applied: "", plan: null as { key: string; at: string } | null };
-</script>
-
 <script lang="ts">
+  import { tripMemo as memo, type TripEnd as End } from "../tripMemo";
+  import type { Place } from "../trip";
   import { savedPlaceEmoji, savedPlaceOf, savedSuggestions } from "../savedPlaces";
   import { tick, untrack } from "svelte";
   import { fetchLines, fetchV2Stop, getJSON } from "../api";
@@ -235,6 +229,26 @@
   // The quick choices under the ends, while one is empty: my location, and in Athens the nearest metro station.
   const emptyField = $derived<Field | null>(!ends.from.text.trim() ? "from" : !ends.to.text.trim() ? "to" : null);
   const quickMetro = $derived(anyM && !ends.to.text.trim() ? anyM : null);
+
+  // «Διαγραφή διαδρομής», here or on the map: both ends go, and the route with them.
+  let wiped = untrack(() => app.tripWiped);
+  $effect(() => {
+    if (app.tripWiped === wiped) return;
+    wiped = app.tripWiped;
+    untrack(() => {
+      stopSearch();
+      locGen.from++; locGen.to++;
+      locating = null;
+      openField = null;
+      folded = false;
+      detail = null;
+      picked = null;
+      planSel = null;
+      departAt = departure = null;
+      ends = { from: { text: "", place: null }, to: { text: "", place: null } };
+      err = null;
+    });
+  });
 
   // Both ends set: the lines, applied to the map at once (a new trip replaces the picks).
   const from = $derived(ends.from.place), to = $derived(ends.to.place);
@@ -1010,6 +1024,7 @@
     <div class="row">
       {#if narrow.current}<button type="button" class="tripback" aria-label="Πίσω στον χάρτη" title="Πίσω στον χάρτη" onclick={close}>‹</button>{/if}
       <h3 id="trip-h">Διαδρομή</h3>
+      {#if ends.from.text || ends.to.text}<button type="button" class="wipe" onclick={() => app.deleteTrip()}>Καθαρισμός</button>{/if}
       {#if canFold}
         <button type="button" class="icon" aria-label="Σύμπτυξη" title="Σύμπτυξη" onclick={() => (folded = true)}>
           <svg viewBox="0 0 12 8" width="14" height="10" aria-hidden="true"><path d="M1 6.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -1216,6 +1231,10 @@
   .tnum { font-variant-numeric: tabular-nums; }
   .row { display: flex; align-items: center; gap: 4px; }
   h3 { flex: 1; margin: 0; font-size: 15px; }
+  .wipe { flex: none; min-height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--accent);
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .wipe:hover { background: var(--control); }
+  @media (pointer: coarse) { .wipe { min-height: 44px; } }
   .icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none;
     color: var(--muted); font-size: 20px; cursor: pointer; }
   .icon:hover { background: var(--control); color: var(--fg); }

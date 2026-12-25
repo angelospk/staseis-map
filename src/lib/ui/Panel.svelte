@@ -427,6 +427,12 @@
 
 <!-- The bar at the map's foot, over the bare map and the home sheets only. -->
 {#if !pop && !app.stack.length && !app.selectedPlace && !app.finder && !app.tripFollow}<BottomBar {app} />{/if}
+<!-- A drawn route has one way out that is always at hand. A followed trip has «Σταμάτα» instead. -->
+{#if (app.tripPlan || app.tripEnds) && !app.tripFollow && !app.finder}
+  <button type="button" class="trip-clear" class:low={app.stack.length > 0 || !!app.selectedPlace} onclick={() => app.deleteTrip()}>
+    <span aria-hidden="true">×</span> Διαγραφή διαδρομής
+  </button>
+{/if}
 
 <div class="rail" role="toolbar" aria-label="Εργαλεία χάρτη" inert={pop === "layers" && narrow.current}>
   <!-- Automatic camera framing: a switch, locked when the map goes to each selection. -->
@@ -568,6 +574,14 @@
   .legend .lead { color: var(--muted); }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
   [hidden] { display: none !important; }
+  .trip-clear { position: fixed; z-index: 7; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); translate: -50% 0;
+    display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border: 1px solid var(--border);
+    border-radius: 999px; background: var(--panel); color: var(--fg); box-shadow: var(--shadow); font: inherit; font-size: 14px;
+    font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .trip-clear span { font-size: 18px; line-height: 1; }
+  .trip-clear.low { bottom: calc(14px + env(safe-area-inset-bottom)); }   /* a card is open: no bar under it */
+  @media (min-width: 720px) { .trip-clear { left: calc(50% + 190px); bottom: 100px; } }
+  @media (pointer: coarse) { .trip-clear { min-height: 44px; } }
   @media (max-width: 719px) {
     .panel { left: 8px; right: 60px; width: auto; max-width: none; padding: 6px 8px; }
     .panel.compact { right: auto; max-width: calc(100% - 68px); }

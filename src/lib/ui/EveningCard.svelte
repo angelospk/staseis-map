@@ -309,6 +309,10 @@
   $effect(() => {
     if (!active && selected != null) { selected = null; app.clearTrip(); }
   });
+  // «Διαγραφή διαδρομής» on the map: no row stays pressed.
+  $effect(() => {
+    if (!app.tripPlan) selected = null;
+  });
 </script>
 
 {#if active}

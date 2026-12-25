@@ -580,3 +580,25 @@ test("a tracked bus goes first, with its own time, over a faster one known only 
   await cards.first().click();
   await expect(page.getByRole("list", { name: "Βήματα" }).locator(".st.ride")).toContainText("ζωντανά");
 });
+
+test("«Διαγραφή διαδρομής» on the map removes the route and the ends, also after the planner is closed", async ({ page, net }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await plan(page);
+  await expect(page.locator(".trip-end")).toHaveCount(2);
+  const wipe = page.getByRole("button", { name: "Διαγραφή διαδρομής" });
+  await wipe.click();
+  await expect(page.locator(".trip-end")).toHaveCount(0);
+  await expect(page.locator(".map")).toHaveAttribute("data-trip-focus", "off");
+  await expect(page.locator(".cards .card")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Από" })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("");
+  await expect(wipe).toHaveCount(0);
+  // Reopening the planner brings nothing back.
+  const toggle = page.getByRole("button", { name: /Διαδρομή: ποιες γραμμές/ });
+  await toggle.click();
+  await toggle.click();
+  await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("");
+  await expect(page.locator(".trip-end")).toHaveCount(0);
+});

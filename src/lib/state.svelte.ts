@@ -12,6 +12,7 @@ import type { MunicipalData, MunicipalRoute } from "./municipal";
 import type { MuniLine, MuniTimetable } from "./muniTimes";
 import type { MuniCard, SimVehicle } from "./muniLine";
 import { railMotions, runIds, validTrains, type RailMotion, type StasyVehicle, type SuburbanTrain, type TrainSel } from "./trains";
+import { forgetTrip } from "./tripMemo";
 import { loadTripIndex, type Place, type TripIndex } from "./geo";
 import type { FeatureCollection, LineString } from "geojson";
 import { LinePoller, type PollState } from "./poller";
@@ -1216,6 +1217,13 @@ export class AppState {
     this.tripFollow = { ...f, camera: on };
   }
   stopTripFollow() {
+    this.deleteTrip();
+  }
+  // «Διαγραφή διαδρομής»: the drawn route and the ends the planner remembers. The count tells an open planner.
+  tripWiped = $state(0);
+  deleteTrip() {
+    forgetTrip();
+    this.tripWiped++;
     this.clearTrip();
   }
   // «Όλα τα βήματα» (TripFocusOverlay): back to the planner with this trip's steps open.
