@@ -1768,15 +1768,18 @@
     (map!.getSource("metro") as GeoJSONSource).setData(data ? metroFC(data, app.railTracks ? data.lines.map(l => l.id) : [], app.metroStation) : EMPTY);
   });
 
-  // The trip planner's start (A) and end (B).
+  // The trip planner's start (A) and end (B); while one is picked on the map, the other one stands on it.
   $effect(() => {
-    const ends = app.tripEnds, m = map;
+    const m = map, field = app.mapPick, other = app.mapPickOther;
+    const ends = app.tripEnds ?? (field && other ? { [field === "from" ? "to" : "from"]: other } : null);
     if (!ends || !m) return;
-    const pins = ([["from", "A"], ["to", "B"]] as const).map(([k, label]) => {
+    const pins = ([["from", "A"], ["to", "B"]] as const).flatMap(([k, label]) => {
+      const at = (ends as Partial<Record<"from" | "to", [number, number]>>)[k];
+      if (!at) return [];
       const el = document.createElement("div");
       el.className = "trip-end";
       el.innerHTML = `<i><b>${label}</b></i>`;
-      return new Marker({ element: el, anchor: "bottom" }).setLngLat([ends[k][1], ends[k][0]]).addTo(m);
+      return [new Marker({ element: el, anchor: "bottom" }).setLngLat([at[1], at[0]]).addTo(m)];
     });
     return () => pins.forEach(p => p.remove());
   });

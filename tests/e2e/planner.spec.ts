@@ -655,6 +655,7 @@ test("«Διάλεξε στον χάρτη»: two taps on the map are the two en
   await expect(from).toHaveValue(/Κοντά σε|Σημείο στον χάρτη/);
   await chip.click();
   await expect(banner).toContainText("τον προορισμό");
+  await expect(page.locator(".trip-end")).toHaveText("A");   // the start stands on the map meanwhile
   const asked = page.waitForRequest(PLAN);
   await page.mouse.click(270, 560);
   const url = new URL((await asked).url());

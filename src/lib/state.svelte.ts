@@ -1222,6 +1222,7 @@ export class AppState {
   // «Διάλεξε στον χάρτη»: the planner waits for a tap on the map; the point goes back to it as that end.
   mapPick = $state.raw<"from" | "to" | null>(null);
   mapPicked = $state.raw<{ field: "from" | "to"; at: [number, number] } | null>(null);
+  mapPickOther = $state.raw<[number, number] | null>(null);   // the other end, pinned while this one is picked
   pickOnMap(at: [number, number]) {
     const field = this.mapPick;
     if (!field) return;

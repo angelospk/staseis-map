@@ -228,6 +228,8 @@
     openField = null;
     err = null;
     inputs[f]?.blur();
+    const other = ends[f === "from" ? "to" : "from"].place;
+    app.mapPickOther = other && other.kind !== "metro-any" ? other.pts[0] : null;
     app.mapPick = f;
   }
   $effect(() => {
