@@ -14,6 +14,7 @@ import type { MuniCard, SimVehicle } from "./muniLine";
 import { railMotions, runIds, validTrains, type RailMotion, type StasyVehicle, type SuburbanTrain, type TrainSel } from "./trains";
 import { forgetTrip } from "./tripMemo";
 import { tripFromUrl } from "./tripUrl";
+import { ALL_MODES, filterModes, loadModes, modesParam } from "./planModes";
 import { loadTripIndex, type Place, type TripIndex } from "./geo";
 import type { FeatureCollection, LineString } from "geojson";
 import { LinePoller, type PollState } from "./poller";
@@ -1165,8 +1166,10 @@ export class AppState {
     try {
       const to = old.it.legs.at(-1)?.to;
       if (!to) throw new Error("destination");
-      const result = await getJSON(planUrl(API_BASE, approxPoint(from), approxPoint([to.lat, to.lon]), Math.floor(Date.now() / 1000)));
-      const plan = result.status === 200 ? parsePlan(result.body) : null;
+      const modes = this.cityId === "athens" ? loadModes() : ALL_MODES;
+      const result = await getJSON(planUrl(API_BASE, approxPoint(from), approxPoint([to.lat, to.lon]), Math.floor(Date.now() / 1000)) + modesParam(modes));
+      const answer = result.status === 200 ? parsePlan(result.body) : null;
+      const plan = answer && filterModes(answer, modes);
       const it = plan?.itineraries[0];
       if (!plan || !it) throw new Error("no route");
       this.tripRerouteUndo = old;

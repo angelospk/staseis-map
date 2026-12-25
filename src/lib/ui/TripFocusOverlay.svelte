@@ -161,8 +161,10 @@
       </div>
     {/if}
     <div class="fhead">
-      <span class="fprog">{n ? `Βήμα ${arrived ? n : shown + 1} από ${n}` : "Τέλος διαδρομής"}</span>
-      {#if f.preview != null}<span class="fbadge">Προεπισκόπηση</span>{/if}
+      <div class="fwhat">
+        <span class="fprog">{n ? `Βήμα ${arrived ? n : shown + 1} από ${n}` : "Τέλος διαδρομής"}{#if f.preview != null}<span class="fbadge">Προεπισκόπηση</span>{/if}</span>
+        <b class="ftitle">{title}</b>
+      </div>
       {#if n}
         <span class="fnav">
           <button type="button" class="fbtn" aria-label="Δες το προηγούμενο βήμα" title="Προηγούμενο" disabled={viewPos <= 0} onclick={() => browse(viewPos - 1)}>‹</button>
@@ -170,7 +172,6 @@
         </span>
       {/if}
     </div>
-    <b class="ftitle">{title}</b>
     <small class="fdetail">{detail}</small>
     {#if rideNow?.atStop}
       <div class="alight now" role="alert">Κατέβα τώρα: {rideNow.targetName}</div>
@@ -192,9 +193,7 @@
     {#if showBack}
       <button type="button" class="fpill" onclick={backToNow}>Προεπισκόπηση · Επιστροφή στο τρέχον</button>
     {/if}
-    {#if nextTitle}
-      <div class="fnext">Μετά: {nextTitle}</div>
-    {/if}
+    {#if nextTitle}<small class="fnext" title={nextTitle}>Μετά: {nextTitle}</small>{/if}
     {#if remindOn}<small class="fdetail fset"><Bell /> {remindCopy}</small>{/if}
     <div class="fbar">
       {#if !arrived && f.preview == null}
@@ -234,10 +233,11 @@
     background: var(--panel); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: var(--shadow);
     color: var(--fg); font-size: 13px; }
   @media (min-width: 720px) { .follow-card { bottom: 24px; } }
-  @media (max-width: 719px) { .follow-card { width: calc(100% - 16px); bottom: calc(10px + env(safe-area-inset-bottom)); padding: 10px 12px; } }
+  @media (max-width: 719px) { .follow-card { width: calc(100% - 16px); bottom: calc(10px + env(safe-area-inset-bottom)); padding: 8px 10px; } }
   .fhead { display: flex; align-items: center; gap: 8px; }
+  .fwhat { display: flex; flex-direction: column; min-width: 0; }
   .fprog { color: var(--accent); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
-  .fbadge { padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; }
+  .fbadge { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; }
   .ftitle { font-size: 16px; line-height: 1.25; }
   .fdetail { color: var(--muted); font-size: 12px; }
   .rprogress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 9px; border: 1px solid var(--border);
@@ -247,7 +247,7 @@
   .alight.now { border-color: var(--bad-text); background: var(--bad-text); color: #fff; }
   .fpill { align-self: flex-start; min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--accent);
     color: var(--on-accent); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
-  .fnext { padding-top: 5px; border-top: 1px solid var(--border); font-size: 12.5px; overflow-wrap: anywhere; }
+  .fnext { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
   .fbar { display: flex; gap: 6px; }
   .fbar .fgo { flex: 1; width: auto; }
   .fbar:not(:has(.fgo)) .all { flex: 1; }

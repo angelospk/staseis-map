@@ -422,6 +422,7 @@ test("the start reminder and the Telegram switch: «Πες μου πότε να 
   });
   // The card keeps to the step in hand; the reminder and Telegram are behind «Περισσότερα».
   await expect(page.locator(".follow-card .factions")).toHaveCount(0);
+  expect((await page.locator(".follow-card").boundingBox())!.height).toBeLessThanOrEqual(180);
   await page.locator(".follow-card").getByRole("button", { name: "Περισσότερα" }).click();
   const tg = page.getByRole("button", { name: "Στείλε το στο Telegram" });
   await tg.click();
@@ -588,7 +589,8 @@ test("a tracked bus goes first, with its own time, over a faster one known only 
   await expect(cards).toHaveCount(2);
   await expect(cards.first().locator(".mode").first()).toHaveText(/902/);
   await expect(cards.first().locator(".live-departure")).toHaveText(/σε (8|9|10)′ · live/);
-  await expect(cards.nth(1).locator(".scheduled-departure")).toContainText("πρόγραμμα");
+  await expect(cards.nth(1).locator(".timetable")).toContainText("πρόγραμμα");
+  await expect(cards.nth(1)).toHaveClass(/quiet/);
   await cards.first().click();
   await expect(page.getByRole("list", { name: "Βήματα" }).locator(".st.ride")).toContainText("ζωντανά");
 });
@@ -693,4 +695,34 @@ test("a trip link opens the planner with its two ends; the link leaves the addre
   expect((await asked).url()).toContain("from=37.97625,23.73625&to=38.07375,23.80875");
   await expect(page.locator(".cards .card").first()).toBeVisible();
   await expect.poll(() => new URL(page.url()).search).not.toContain("from=");
+});
+
+test("the mode chips ask for the chosen modes only, and the choice stays", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  const cards = page.locator(".cards .card");
+  await expect(cards).toHaveCount(3);   // the recording is all metro
+  const modes = page.getByRole("group", { name: "Μέσα" });
+  const asked = page.waitForRequest(r => PLAN.test(r.url()) && r.url().includes("modes="));
+  await modes.getByRole("button", { name: "Μετρό" }).click();
+  expect((await asked).url()).toContain("modes=bus,tram,suburban");
+  // No metro trip stays, also when the server ignores the parameter: the bus lines of the stop index show.
+  await expect(cards).toHaveCount(0);
+  await modes.getByRole("button", { name: "Λεωφορείο" }).click();
+  await expect(page.getByText("Καμία διαδρομή με αυτά τα μέσα.")).toBeVisible();
+  // Each chip fits the phone in one row, with a finger's height.
+  const boxes = await modes.getByRole("button").evaluateAll(bs => bs.map(b => b.getBoundingClientRect().toJSON()));
+  expect(new Set(boxes.map(b => Math.round(b.y))).size).toBe(1);
+  expect(Math.min(...boxes.map(b => b.height))).toBeGreaterThanOrEqual(40);
+  await page.reload();
+  await plan(page);
+  await expect(page.getByRole("group", { name: "Μέσα" }).getByRole("button", { name: "Μετρό" })).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a result is one compact row", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  const card = page.locator(".cards .card").first();
+  await expect(card).toBeVisible();
+  expect((await card.boundingBox())!.height).toBeLessThanOrEqual(90);
 });

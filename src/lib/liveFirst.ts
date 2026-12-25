@@ -11,9 +11,8 @@ export type LiveItinerary = Itinerary & { key: string };
 
 const GRACE_S = 60;            // a bus due a minute before the walk ends is still worth running for
 const FAR_S = 30 * 60;         // a tracked bus this much after the planned one: an untracked one may come first
-const UNTRACKED_S = 8 * 60;    // ranking cost of a bus ride known only from the timetable (as one change)
+const UNTRACKED_S = 12 * 60;   // ranking cost of a bus ride known only from the timetable (more than a change)
 const MISSED_S = 15 * 60;      // ranking cost of a connection that has probably gone
-const HORIZON_S = 25 * 60;     // further ahead no bus is tracked yet, so none is charged for it
 
 const isBus = (l: PlanLeg) => l.kind === "ride" && !isRailMode(l.mode ?? "");
 export const planItKey = (it: Itinerary & { key?: string }) => it.key ?? `${it.depart_at}-${it.arrive_at}-${it.transfers}`;
@@ -84,6 +83,8 @@ function adjust(it: Itinerary, boards: Record<string, readonly Arrival[]>, nowS:
   return { ...it, key, legs: all, depart_at, arrive_at, duration_s: arrive_at - depart_at };
 }
 
-export const rankLive = <T extends Itinerary>(its: readonly T[], nowS: number): T[] => rankPlans(its, it =>
-  it.legs.filter(l => isBus(l) && l.source !== "live" && l.depart_at - nowS < HORIZON_S).length * UNTRACKED_S
+// Tracked buses first: every bus known only from the timetable costs, however far ahead. The metro, tram and
+// suburban run to their timetable, so they cost nothing.
+export const rankLive = <T extends Itinerary>(its: readonly T[]): T[] => rankPlans(its, it =>
+  it.legs.filter(l => isBus(l) && l.source !== "live").length * UNTRACKED_S
     + (it.legs.some(l => l.missed) ? MISSED_S : 0));

@@ -68,7 +68,7 @@ describe("liveAdjust", () => {
     const out = liveAdjust([missed, sound], { s1: [live("oasa:3", 28)] }, NOW);
     expect(out[0].legs[2]).toMatchObject({ missed: true, source: "timetable" });
     expect(out[1].legs[2].missed).toBeUndefined();
-    expect(rankLive(out, NOW)[0].legs[2].line).toBe("oasa:7");
+    expect(rankLive(out)[0].legs[2].line).toBe("oasa:7");
     expect(planTight(out[0], { leaveIn: 10 } as PlanSummary)).toBe("Οριακά: η ανταπόκριση μάλλον χάνεται");
   });
 
@@ -85,21 +85,21 @@ describe("rankLive", () => {
     const sure = trip(walk(null, "s1", 0, 5), ride("oasa:3", "bus", "s1", "s2", 5, 25));
     const paper = trip(walk(null, "s9", 0, 5), ride("oasa:9", "bus", "s9", "s2", 5, 21));
     const out = liveAdjust([paper, sure], { s1: [live("oasa:3", 5)] }, NOW);
-    expect(rankLive(out, NOW)[0].legs[1].line).toBe("oasa:3");
+    expect(rankLive(out)[0].legs[1].line).toBe("oasa:3");
   });
   it("does not charge the metro for having no tracker", () => {
     const metro = trip(walk(null, "m1", 0, 5), ride("stasy:M1", "metro", "m1", "m2", 5, 20));
     const bus = trip(walk(null, "s1", 0, 5), ride("oasa:3", "bus", "s1", "s2", 5, 22));
     const out = liveAdjust([bus, metro], { s1: [live("oasa:3", 5)] }, NOW);
-    expect(rankLive(out, NOW)[0].legs[1].line).toBe("stasy:M1");
+    expect(rankLive(out)[0].legs[1].line).toBe("stasy:M1");
   });
 });
 
 describe("rankLive far ahead", () => {
-  it("charges nothing for a bus no tracker could see yet", () => {
+  it("ranks a timetable bus behind a slightly slower metro, also far ahead", () => {
     const soon = trip(walk(null, "m1", 40, 5), ride("stasy:M1", "metro", "m1", "m2", 45, 25));
     const bus = trip(walk(null, "s1", 40, 5), ride("oasa:3", "bus", "s1", "s2", 45, 20));
-    expect(rankLive(liveAdjust([soon, bus], {}, NOW), NOW)[0].legs[1].line).toBe("oasa:3");
+    expect(rankLive(liveAdjust([soon, bus], {}, NOW))[0].legs[1].line).toBe("stasy:M1");
   });
 });
 
