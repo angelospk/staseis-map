@@ -588,6 +588,7 @@ export class AppState {
   }
 
   toggleLine(id: string) {
+    this.tripPicked = this.tripPicked.filter(x => x !== id);   // toggled by hand: the rider's line now
     if (id === this.tempLine) {
       // Picking the line shown from the city layer: it stays, now as a pick.
       const next = toggle(this.selected, id);
