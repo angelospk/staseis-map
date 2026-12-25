@@ -26,8 +26,6 @@
         () => import("./lib/ui/PlaceCard.svelte"),
         () => import("./lib/ui/SearchModal.svelte"),
         () => import("./lib/ui/TripPlanner.svelte"),
-        () => import("./lib/ui/HelpPop.svelte"),
-        () => import("./lib/ui/InfoDialog.svelte"),
       ]) void load().catch(() => {});
     };
     const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;

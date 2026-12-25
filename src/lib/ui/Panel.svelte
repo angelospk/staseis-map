@@ -44,6 +44,8 @@
     return () => { app.closePlanner = () => {}; };
   });
   $effect(() => { app.plannerOpen = pop === "trip"; });
+  // Closing the planner ends its wait for a point on the map.
+  $effect(() => { if (pop !== "trip") app.mapPick = null; });
   const toggle = (p: "layers" | "help" | "trip") => {
     pop = pop === p ? null : p;
     if (pop === "help") void tick().then(() => document.getElementById("pop-help")?.focus());
@@ -54,7 +56,7 @@
   };
 
   // «Οδηγίες εδώ» in the search modal: the trip planner opens and takes the place as its end.
-  $effect(() => { if (app.tripTo || app.tripFrom || app.tripPlannerDetail) pop = "trip"; });
+  $effect(() => { if (app.tripTo || app.tripFrom || app.tripBoth || app.tripPlannerDetail) pop = "trip"; });
   // While a trip is followed on the map, its own overlay replaces the planner.
   $effect(() => { if (app.tripFollow && pop === "trip") pop = null; });
 
@@ -71,6 +73,7 @@
   // Escape: a popover first, then the dropdown (when focus is in it; the search closes its own list).
   function onEscape(e: KeyboardEvent) {
     if (e.key !== "Escape") return;
+    if (app.mapPick) { e.stopPropagation(); app.mapPick = null; return; }
     if (pop === "trip") {
       // Inside the planner it handles Escape itself (back to the list, else close).
       if ((e.target as Element | null)?.closest?.(".trip")) return;
@@ -278,7 +281,7 @@
 
 <!-- The popover of a map button opens on the right, beside the buttons (on a phone over the panel). -->
 {#if pop}
-  <div class="popwrap" class:raised={pop === "layers" || pop === "help"} class:planner={pop === "trip"} class:page={narrow.current}>
+  <div class="popwrap" class:raised={pop === "layers" || pop === "help"} class:planner={pop === "trip"} class:page={narrow.current} class:away={narrow.current && !!app.mapPick}>
     {#if pop === "trip"}
       {#if !app.cityInfo.plan}
         <div class="pop"><p class="hint">Οι οδηγίες (από εδώ ως εκεί) έρχονται σύντομα {app.cityInfo.inName}. Ως τότε, δες τις γραμμές και τις στάσεις στον χάρτη.</p></div>
@@ -427,6 +430,18 @@
 
 <!-- The bar at the map's foot, over the bare map and the home sheets only. -->
 {#if !pop && !app.stack.length && !app.selectedPlace && !app.finder && !app.tripFollow}<BottomBar {app} />{/if}
+<!-- A drawn route has one way out that is always at hand. A followed trip has «Σταμάτα» instead. -->
+{#if app.mapPick}
+  <div class="mappick" role="status">
+    <span>Πάτα στον χάρτη {app.mapPick === "from" ? "την αφετηρία" : "τον προορισμό"}</span>
+    <span class="sr">Με πληκτρολόγιο: κούνησε τον χάρτη με τα βελάκια και πάτα Enter.</span>
+    <button type="button" onclick={() => (app.mapPick = null)}>Άκυρο</button>
+  </div>
+{:else if (app.tripPlan || app.tripEnds) && !app.tripFollow && !app.finder}
+  <button type="button" class="trip-clear" class:low={app.stack.length > 0 || !!app.selectedPlace} onclick={() => app.deleteTrip()}>
+    <span aria-hidden="true">×</span> Διαγραφή διαδρομής
+  </button>
+{/if}
 
 <div class="rail" role="toolbar" aria-label="Εργαλεία χάρτη" inert={pop === "layers" && narrow.current}>
   <!-- Automatic camera framing: a switch, locked when the map goes to each selection. -->
@@ -568,6 +583,22 @@
   .legend .lead { color: var(--muted); }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
   [hidden] { display: none !important; }
+  .popwrap.away { display: none; }
+  .mappick { position: fixed; z-index: 7; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); translate: -50% 0;
+    display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box;
+    padding: 6px 6px 6px 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--fg);
+    box-shadow: var(--shadow); font-size: 14px; font-weight: 600; }
+  .mappick button { flex: none; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--control);
+    color: var(--fg); font: inherit; cursor: pointer; }
+  .mappick .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .trip-clear { position: fixed; z-index: 7; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); translate: -50% 0;
+    display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border: 1px solid var(--border);
+    border-radius: 999px; background: var(--panel); color: var(--fg); box-shadow: var(--shadow); font: inherit; font-size: 14px;
+    font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .trip-clear span { font-size: 18px; line-height: 1; }
+  .trip-clear.low { bottom: calc(14px + env(safe-area-inset-bottom)); }   /* a card is open: no bar under it */
+  @media (min-width: 720px) { .trip-clear { left: calc(50% + 190px); bottom: 100px; } }
+  @media (pointer: coarse) { .trip-clear { min-height: 44px; } }
   @media (max-width: 719px) {
     .panel { left: 8px; right: 60px; width: auto; max-width: none; padding: 6px 8px; }
     .panel.compact { right: auto; max-width: calc(100% - 68px); }
@@ -644,5 +675,6 @@
     .popwrap.page { inset: 0 !important; z-index: 9; width: auto; max-width: none !important; max-height: none !important; }
     .popwrap.page .pop { flex: 1; border: 0; border-radius: 0; box-shadow: none;
       padding: calc(10px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)); }
+    .popwrap.page:has(:global(.trip.folded)) { inset: calc(8px + env(safe-area-inset-top)) 64px auto 8px !important; }
   }
 </style>

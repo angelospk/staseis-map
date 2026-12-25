@@ -122,6 +122,27 @@ test("with /v2/plan down, the lines from the stop index show instead", async ({ 
   await expect(page.getByText(/Περπάτημα ≤/)).toBeVisible();   // the walk radius matters only here
 });
 
+test("with buses off, no bus line stays: not in the list, not on the map", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  net.answer(PLAN, { error: "busy" }, 503);
+  net.answer(/\/v1\/lines\//, { updated_at: 0, vehicles: [] });   // the fallback's lines stay on the map
+  await plan(page);
+  await page.locator(".trip .summary").click();
+  await expect(page.locator(".results li").first()).toBeVisible();
+  await expect.poll(() => page.url()).toContain("l=");
+  await page.getByRole("group", { name: "Μέσα" }).getByRole("button", { name: "Λεωφορείο" }).click();
+  await expect(page.getByText("Καμία διαδρομή με αυτά τα μέσα.")).toBeVisible();
+  await expect(page.locator(".results li")).toHaveCount(0);
+  await expect.poll(() => page.url()).not.toContain("l=");
+  // «Κοντινότερο μετρό» asks for no timed trips: still no bus line.
+  await page.getByRole("button", { name: "Καθαρισμός" }).click();
+  await page.getByRole("combobox", { name: "Από" }).fill("Σύνταγμα");
+  await page.getByRole("combobox", { name: "Από" }).press("Enter");
+  await page.getByRole("option", { name: /Κοντινότερος σταθμός μετρό/ }).click();
+  await expect(page.getByRole("combobox", { name: "Προς" })).not.toHaveValue("");
+  await expect(page.locator(".results li")).toHaveCount(0);
+});
+
 test("«Αναχώρηση στις» asks /v2/plan for trips after that time", async ({ page, net }) => {
   await net.replay("athens-trip");
   await plan(page);
@@ -224,7 +245,11 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
     };
   });
   const tgBtn = page.getByRole("button", { name: "Στείλε το στο Telegram" });
+  const posted = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/alerts"));
   await tgBtn.click();
+  const sharedTrip = (await posted).postDataJSON().trip;
+  expect(sharedTrip.url).toContain("/athens/?from=");
+  expect(sharedTrip.rides[0].at).toMatch(/^\d\d:\d\d$/);
   await expect(tgBtn).toHaveAttribute("data-via", /share|bot/);
   const opened = new URL(await page.evaluate(() => (window as unknown as { __open: string[] }).__open.at(-1)!));
   expect(opened.origin + opened.pathname).toBe("https://t.me/share/url");
@@ -234,7 +259,7 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
   expect(text).toMatch(/→ \d\d:\d\d · \d+′ · /);
   expect(text).toContain("χωρίς αλλαγή");
   expect(text).toContain("M1 προς");
-  expect(opened.searchParams.get("url")).toBe(page.url());
+  expect(opened.searchParams.get("url")).toBe(sharedTrip.url);
   // Tapping the boarding station drops down the lines and next minutes in place; the steps stay.
   const stopReq = page.waitForRequest(/\/v2\/stops\/stasy/);
   await steps.locator(".st.ride .sname").first().click();
@@ -243,7 +268,7 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
   await expect(mini).toBeVisible();
   await expect(mini).toContainText("Επόμενες αφίξεις");
   // Another line at the same stop, and how soon it comes.
-  await expect(mini).toContainText("Επίσης βολεύουν:");
+  await expect(mini).toContainText("Άλλες γραμμές εδώ:");
   await expect(mini).toContainText("040");
   await expect(mini).toContainText("σε 4′");
   await expect(mini).toContainText("M1");
@@ -345,7 +370,7 @@ test("a bus step's inline board reads /v1 stops: warming retries in 2 s, then 20
   await expect(mini).toContainText("025");
   await expect(mini).toContainText("Μουσείο");
   await expect(mini).toContainText("3′");
-  await expect(mini).toContainText("Επίσης βολεύουν:");
+  await expect(mini).toContainText("Άλλες γραμμές εδώ:");
   await expect(mini).toContainText("230");
   await expect(mini).not.toContainText("20′");
   await expect(mini).not.toContainText("099");
@@ -388,6 +413,11 @@ test("«Ακολούθησέ τη» walks a trip step by step with Next", async 
   const next = box.getByRole("button", { name: /Επόμενο βήμα/ });
   await next.click();
   await expect(box).toContainText("Βήμα 2 από");
+  // A phone: the card leaves most of the screen to the map.
+  expect((await box.boundingBox())!.height).toBeLessThan(page.viewportSize()!.height * 0.4);
+  await box.getByRole("button", { name: "Δες το προηγούμενο βήμα" }).click();
+  await expect(box).toContainText("Βήμα 1 από");
+  await box.getByRole("button", { name: "Δες το επόμενο βήμα" }).click();
   for (let i = 0; i < 10 && await box.getByRole("button", { name: /Επόμενο βήμα/ }).count(); i++) {
     await box.getByRole("button", { name: /Επόμενο βήμα/ }).click();
   }
@@ -411,6 +441,10 @@ test("the start reminder and the Telegram switch: «Πες μου πότε να 
     w.__open = [];
     window.open = (u?: string | URL) => { w.__open.push(String(u)); return null; };
   });
+  // The card keeps to the step in hand; the reminder and Telegram are behind «Περισσότερα».
+  await expect(page.locator(".follow-card .factions")).toHaveCount(0);
+  expect((await page.locator(".follow-card").boundingBox())!.height).toBeLessThanOrEqual(180);
+  await page.locator(".follow-card").getByRole("button", { name: "Περισσότερα" }).click();
   const tg = page.getByRole("button", { name: "Στείλε το στο Telegram" });
   await tg.click();
   await expect(boxOrFollow(page).locator(".ftg")).toContainText("Άνοιξε το Telegram");
@@ -535,4 +569,196 @@ test("studying a route shows it alone and tapping or hovering a step never moves
   await page.getByRole("button", { name: "Κλείσιμο διαδρομής" }).first().click();
   await expect(page.locator(".map")).toHaveAttribute("data-trip-focus", "off");
   await expect(markers).toHaveCount(0);
+});
+
+// Live first (liveFirst.ts): the planner answers from the timetable, and its run ids are not the tracker's.
+// Two bus trips: line 901 is 4′ faster on paper; line 902 has a tracked bus at the boarding stop.
+async function stageBuses(net: Parameters<Parameters<typeof test>[2]>[0]["net"]) {
+  await net.replay("athens-trip");
+  const at = (stop: string | null) => ({ stop, lat: 37.9755, lon: 23.7348 });
+  let now = 0;
+  const trip = (line: string, stop: string, t: number, mins: number) => ({
+    depart_at: t, arrive_at: t + (mins + 5) * 60, duration_s: (mins + 5) * 60, transfers: 0, walk_m: 300, modes: ["bus"],
+    legs: [
+      { kind: "walk", from: at(null), to: at(stop), depart_at: t, arrive_at: t + 300, distance_m: 300, shape: [[37.9755, 23.7348], [37.976, 23.735]] },
+      { kind: "ride", line, mode: "bus", headsign: "ΤΕΡΜΑ", run: `${line}:run:paper`, from: at(stop), to: at("oasa:900009"),
+        depart_at: t + 300, arrive_at: t + (mins + 5) * 60, hops: 8, source: "timetable", shape: [[37.976, 23.735], [37.99, 23.75]] },
+    ],
+  });
+  net.edit(PLAN, b => {
+    now = b.after;
+    const line = (id: string, label: string) => ({ id, mode: "bus", label, name: label, color: "#153ce0", text_color: "#ffffff", source: "oasa" });
+    const stop = (id: string, name: string) => ({ id, name, lat: 37.976, lon: 23.735, modes: ["bus"], lines: [], source: "oasa" });
+    return { ...b, itineraries: [trip("oasa:901", "oasa:900001", now + 60, 20), trip("oasa:902", "oasa:900002", now + 60, 24)],
+      lines: { "oasa:901": line("oasa:901", "901"), "oasa:902": line("oasa:902", "902") },
+      stops: { "oasa:900001": stop("oasa:900001", "ΧΑΡΤΙΝΗ"), "oasa:900002": stop("oasa:900002", "ΖΩΝΤΑΝΗ"), "oasa:900009": stop("oasa:900009", "ΤΕΛΟΣ") } };
+  });
+  const board = (id: string, arrivals: unknown[]) => ({ stop: { id, name: id }, lines: [], arrivals, updated_at: now });
+  return { board, now: () => now };
+}
+
+test("a timetable bus that has left goes from the list, and the planner asks again", async ({ page, net }) => {
+  const { board } = await stageBuses(net);
+  net.answer(/\/v2\/stops\/oasa%3A90000/, board("x", []));
+  await plan(page);
+  await expect(page.locator(".cards .card")).toHaveCount(2);
+  const again = page.waitForRequest(PLAN);
+  await page.clock.fastForward(10 * 60_000);
+  await again;
+});
+
+test("a tracked bus goes first, with its own time, over a faster one known only from the timetable", async ({ page, net }) => {
+  const { board } = await stageBuses(net);
+  // The recording holds no board for these stops: answered from the stage, at the time the plan was asked.
+  net.answer(/\/v2\/stops\/oasa%3A900001/, board("oasa:900001", []));
+  await page.route(/\/v2\/stops\/oasa%3A900002/, async route => {
+    const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+    await route.fulfill({ json: board("oasa:900002", [{ line: "oasa:902", headsign: "ΤΕΡΜΑ", run: "oasa:run:other", source: "live", at: now + 9 * 60 }]) });
+  });
+  await plan(page);
+  const cards = page.locator(".cards .card");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first().locator(".mode").first()).toHaveText(/902/);
+  await expect(cards.first().locator(".live-departure")).toHaveText(/σε (8|9|10)′ · live/);
+  await expect(cards.nth(1).locator(".timetable")).toContainText("πρόγραμμα");
+  await expect(cards.nth(1)).toHaveClass(/quiet/);
+  await cards.first().click();
+  await expect(page.getByRole("list", { name: "Βήματα" }).locator(".st.ride")).toContainText("ζωντανά");
+});
+
+test("slow stop boards: the cards wait for them, and show already in their live order", async ({ page, net }) => {
+  const { board } = await stageBuses(net);
+  net.answer(/\/v2\/stops\/oasa%3A900001/, board("oasa:900001", []));
+  await page.route(/\/v2\/stops\/oasa%3A900002/, async route => {
+    const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+    await new Promise(r => setTimeout(r, 1200));
+    await route.fulfill({ json: board("oasa:900002", [{ line: "oasa:902", headsign: "ΤΕΡΜΑ", run: "oasa:run:other", source: "live", at: now + 9 * 60 }]) });
+  });
+  await plan(page);
+  const first = page.locator(".cards .card .mode").first();
+  await first.waitFor();
+  expect(await first.innerText()).toContain("902");   // no retry: the first thing shown is already the live order
+});
+
+test("«Διαγραφή διαδρομής» on the map removes the route and the ends, also after the planner is closed", async ({ page, net }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await plan(page);
+  await expect(page.locator(".trip-end")).toHaveCount(2);
+  const wipe = page.getByRole("button", { name: "Διαγραφή διαδρομής" });
+  await wipe.click();
+  await expect(page.locator(".trip-end")).toHaveCount(0);
+  await expect(page.locator(".map")).toHaveAttribute("data-trip-focus", "off");
+  await expect(page.locator(".cards .card")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Από" })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("");
+  await expect(wipe).toHaveCount(0);
+  // Reopening the planner brings nothing back.
+  const toggle = page.getByRole("button", { name: /Διαδρομή: ποιες γραμμές/ });
+  await toggle.click();
+  await toggle.click();
+  await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("");
+  await expect(page.locator(".trip-end")).toHaveCount(0);
+});
+
+test("on a phone the folded planner is only its summary: the map under it shows", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await plan(page);
+  await expect(page.locator(".cards .card").first()).toBeVisible();
+  await page.getByRole("button", { name: "Σύμπτυξη", exact: true }).click();
+  await expect(page.locator(".trip .summary")).toBeVisible();
+  expect((await page.locator(".popwrap").boundingBox())!.height).toBeLessThan(140);
+  await expect(page.locator(".trip-end")).toHaveCount(2);
+});
+
+test("«Διάλεξε στον χάρτη»: two taps on the map are the two ends; «Άκυρο» and Escape change nothing", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => localStorage.setItem("places.v1.athens",
+    JSON.stringify([{ kind: "home", place: { label: "Ερμού 1", pts: [[37.976, 23.734]], lines: [] } }])));
+  await page.goto("/athens/");
+  const pin = page.locator(".saved-place-marker");
+  await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
+  const chip = page.getByRole("button", { name: "Διάλεξε στον χάρτη" });
+  const from = page.getByRole("combobox", { name: "Από" }), to = page.getByRole("combobox", { name: "Προς" });
+  const banner = page.locator(".mappick");
+
+  // The planner opens on «Από», so the choice is in its list first.
+  await page.getByRole("option", { name: "Διάλεξε στον χάρτη" }).click();
+  await expect(banner).toContainText("Πάτα στον χάρτη την αφετηρία");
+  await expect(page.locator(".trip")).toBeHidden();
+  await expect(page.getByRole("region", { name: "Λεπτομέρειες" })).toBeHidden();   // no sheet in the way of the tap
+  await expect(pin).toHaveJSProperty("inert", true);   // Tab and Enter cannot open a pin while picking
+  await banner.getByRole("button", { name: "Άκυρο" }).click();
+  await expect(page.locator(".trip")).toBeVisible();
+  await expect(pin).toHaveJSProperty("inert", false);
+  await chip.click();
+  await page.keyboard.press("Escape");
+  await expect(banner).toHaveCount(0);
+  await expect(from).toHaveValue("");
+
+  await chip.click();
+  await page.mouse.click(120, 360);
+  await expect(banner).toHaveCount(0);
+  await expect(from).toHaveValue(/Κοντά σε|Σημείο στον χάρτη/);
+  await chip.click();
+  await expect(banner).toContainText("τον προορισμό");
+  await expect(page.locator(".trip-end")).toHaveText("A");   // the start stands on the map meanwhile
+  const asked = page.waitForRequest(PLAN);
+  await page.mouse.click(270, 560);
+  const url = new URL((await asked).url());
+  const [fromLat, fromLon] = url.searchParams.get("from")!.split(",").map(Number);
+  const [toLat, toLon] = url.searchParams.get("to")!.split(",").map(Number);
+  expect(fromLat).toBeGreaterThan(toLat);   // the first tap was higher and to the left
+  expect(fromLon).toBeLessThan(toLon);
+  // This pair has no timed trip in the recording: the planner folds to its summary, and the map must show.
+  const summary = page.locator(".trip.folded");
+  await expect(summary).toBeVisible();
+  expect((await summary.boundingBox())!.height).toBeLessThan(120);
+  expect((await page.locator(".popwrap").boundingBox())!.height).toBeLessThan(140);
+  await page.screenshot({ path: "test-results/pick-folded.png" });
+});
+
+test("a trip link opens the planner with its two ends; the link leaves the address bar", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const asked = page.waitForRequest(PLAN);
+  await page.goto(`/athens/?from=37.97625,23.73625&to=38.07375,23.80875&fn=${encodeURIComponent("Σύνταγμα")}&tn=${encodeURIComponent("Κηφισιά")}`);
+  await expect(page.getByRole("combobox", { name: "Από" })).toHaveValue("Σύνταγμα");
+  await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Κηφισιά");
+  expect((await asked).url()).toContain("from=37.97625,23.73625&to=38.07375,23.80875");
+  await expect(page.locator(".cards .card").first()).toBeVisible();
+  await expect.poll(() => new URL(page.url()).search).not.toContain("from=");
+});
+
+test("the mode chips ask for the chosen modes only, and the choice stays", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  const cards = page.locator(".cards .card");
+  await expect(cards).toHaveCount(3);   // the recording is all metro
+  const modes = page.getByRole("group", { name: "Μέσα" });
+  const asked = page.waitForRequest(r => PLAN.test(r.url()) && r.url().includes("modes="));
+  await modes.getByRole("button", { name: "Μετρό" }).click();
+  expect((await asked).url()).toContain("modes=bus,tram,suburban");
+  // No metro trip stays, also when the server ignores the parameter: the bus lines of the stop index show.
+  await expect(cards).toHaveCount(0);
+  await modes.getByRole("button", { name: "Λεωφορείο" }).click();
+  await expect(page.getByText("Καμία διαδρομή με αυτά τα μέσα.")).toBeVisible();
+  // Each chip fits the phone in one row, with a finger's height.
+  const boxes = await modes.getByRole("button").evaluateAll(bs => bs.map(b => b.getBoundingClientRect().toJSON()));
+  expect(new Set(boxes.map(b => Math.round(b.y))).size).toBe(1);
+  expect(Math.min(...boxes.map(b => b.height))).toBeGreaterThanOrEqual(40);
+  await page.reload();
+  await plan(page);
+  await expect(page.getByRole("group", { name: "Μέσα" }).getByRole("button", { name: "Μετρό" })).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a result is one compact row", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await plan(page);
+  const card = page.locator(".cards .card").first();
+  await expect(card).toBeVisible();
+  expect((await card.boundingBox())!.height).toBeLessThanOrEqual(90);
 });

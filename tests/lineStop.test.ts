@@ -56,7 +56,7 @@ describe("stopPlace", () => {
 
 describe("walkDirectionsUrl", () => {
   it("asks Google Maps for walking directions to the point", () => {
-    expect(walkDirectionsUrl(37.9755, 23.7348)).toBe("https://www.google.com/maps/dir/?api=1&destination=37.9755%2C23.7348&travelmode=walking");
+    expect(walkDirectionsUrl(37.9755, 23.7348)).toBe("https://www.google.com/maps/dir/?api=1&destination=37.9755%2C23.7348&travelmode=walking&dir_action=navigate");
   });
 });
 

@@ -12,6 +12,9 @@ import type { MunicipalData, MunicipalRoute } from "./municipal";
 import type { MuniLine, MuniTimetable } from "./muniTimes";
 import type { MuniCard, SimVehicle } from "./muniLine";
 import { railMotions, runIds, validTrains, type RailMotion, type StasyVehicle, type SuburbanTrain, type TrainSel } from "./trains";
+import { forgetTrip } from "./tripMemo";
+import { tripFromUrl } from "./tripUrl";
+import { ALL_MODES, filterModes, loadModes, modesParam } from "./planModes";
 import { loadTripIndex, type Place, type TripIndex } from "./geo";
 import type { FeatureCollection, LineString } from "geojson";
 import { LinePoller, type PollState } from "./poller";
@@ -228,6 +231,8 @@ export class AppState {
   tripTo = $state.raw<Place | null>(null);
   // The same from a stop card's «Ταξίδι από εδώ»: the planner takes it as its start.
   tripFrom = $state.raw<Place | null>(null);
+  // Both ends at once, from a trip link (tripUrl.ts).
+  tripBoth = $state.raw<{ from: Place; to: Place } | null>(null);
   // A searched place opened on the map (PlaceCard): pinned and centred, with «Διαδρομή προς εδώ» and nearby stops.
   selectedPlace = $state.raw<Place | null>(null);
   // Map-pin confirmation for an unconfirmed number or ambiguous address (PlaceCard): the place and the chosen point [lat, lon].
@@ -518,7 +523,8 @@ export class AppState {
   init() {
     const ids = selectionIds(location.search);
     const linkedCard = cardFromUrl(location.pathname, location.search);
-    this.linked = ids.length > 0 || !!linkedCard;
+    this.tripBoth = tripFromUrl(location.search);
+    this.linked = ids.length > 0 || !!linkedCard || !!this.tripBoth;
     this.cityLocked = cityInUrl(location.pathname, location.search);
     // A hand pick set this just before the reload; one-shot.
     try {
@@ -582,6 +588,7 @@ export class AppState {
   }
 
   toggleLine(id: string) {
+    this.tripPicked = this.tripPicked.filter(x => x !== id);   // toggled by hand: the rider's line now
     if (id === this.tempLine) {
       // Picking the line shown from the city layer: it stays, now as a pick.
       const next = toggle(this.selected, id);
@@ -1058,6 +1065,11 @@ export class AppState {
       this.tripRerouteUndo = null;
       this.syncFollowLines(null);
     }
+    this.dropTripLines();
+  }
+
+  // The lines the planner put on the map leave it; the rider's own picks stay.
+  dropTripLines() {
     const picked = this.tripPicked;
     this.tripPicked = [];
     const drop = picked.filter(id => this.selected.includes(id));
@@ -1160,8 +1172,10 @@ export class AppState {
     try {
       const to = old.it.legs.at(-1)?.to;
       if (!to) throw new Error("destination");
-      const result = await getJSON(planUrl(API_BASE, approxPoint(from), approxPoint([to.lat, to.lon]), Math.floor(Date.now() / 1000)));
-      const plan = result.status === 200 ? parsePlan(result.body) : null;
+      const modes = this.cityId === "athens" ? loadModes() : ALL_MODES;
+      const result = await getJSON(planUrl(API_BASE, approxPoint(from), approxPoint([to.lat, to.lon]), Math.floor(Date.now() / 1000)) + modesParam(modes));
+      const answer = result.status === 200 ? parsePlan(result.body) : null;
+      const plan = answer && filterModes(answer, modes);
       const it = plan?.itineraries[0];
       if (!plan || !it) throw new Error("no route");
       this.tripRerouteUndo = old;
@@ -1216,6 +1230,23 @@ export class AppState {
     this.tripFollow = { ...f, camera: on };
   }
   stopTripFollow() {
+    this.deleteTrip();
+  }
+  // «Διάλεξε στον χάρτη»: the planner waits for a tap on the map; the point goes back to it as that end.
+  mapPick = $state.raw<"from" | "to" | null>(null);
+  mapPicked = $state.raw<{ field: "from" | "to"; at: [number, number] } | null>(null);
+  mapPickOther = $state.raw<[number, number] | null>(null);   // the other end, pinned while this one is picked
+  pickOnMap(at: [number, number]) {
+    const field = this.mapPick;
+    if (!field) return;
+    this.mapPick = null;
+    this.mapPicked = { field, at };
+  }
+  // «Διαγραφή διαδρομής»: the drawn route and the ends the planner remembers. The count tells an open planner.
+  tripWiped = $state(0);
+  deleteTrip() {
+    forgetTrip();
+    this.tripWiped++;
     this.clearTrip();
   }
   // «Όλα τα βήματα» (TripFocusOverlay): back to the planner with this trip's steps open.

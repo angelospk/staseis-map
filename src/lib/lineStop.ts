@@ -1,6 +1,7 @@
 // The line card's own stop: where the rider gets on the line in the chosen direction. The stop the card was
 // opened from, when that direction serves it; else the nearest stop of the direction to the user, within
 // NEAR_M; else none. Also the small things the stop and line cards link to (the trip planner, the phone's map).
+import { walkUrl } from "./maps";
 import { distM, type Place, type Pt, type TripIndex } from "./geo";
 import { linesAt, type StopArrival } from "./stops";
 
@@ -37,8 +38,7 @@ export function stopPlace(ix: TripIndex, k: number, label: string): Place {
 }
 
 // Walking directions in Google Maps: its app on a phone that has it, else the site.
-export const walkDirectionsUrl = (lat: number, lon: number) =>
-  `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${lat},${lon}`)}&travelmode=walking`;
+export const walkDirectionsUrl = (lat: number, lon: number) => walkUrl([lat, lon]);
 
 const HHMMSS_FMT = new Intl.DateTimeFormat("el-GR", {
   timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",

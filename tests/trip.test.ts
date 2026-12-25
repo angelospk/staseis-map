@@ -162,6 +162,12 @@ describe("suggest", () => {
     const r = suggest(own, [geo("Μασούτης", 37, "poi"), geo("Μασούτης", 37.1, "poi")], 7);
     expect(r.map(p => p.label)).toEqual(["Α", "Β", "Γ", "Δ", "Ε", "Μασούτης", "Μασούτης"]);
   });
+  it("puts the stop of exactly the typed name before an area that only starts like it", () => {
+    const own = [stop("ΠΕΡΙΣΤΕΡΙ", 38.01)];
+    const sea = geo("Περιστέρια", 37.9, "area"), town = geo("Περιστέρι", 37.5, "area");
+    expect(suggest(own, [sea, town], 7, "Περιστέρι").map(p => p.label)).toEqual(["Περιστέρι", "ΠΕΡΙΣΤΕΡΙ", "Περιστέρια"]);
+    expect(suggest(own, [sea], 7, "Περιστ").map(p => p.label)).toEqual(["Περιστέρια", "ΠΕΡΙΣΤΕΡΙ"]);   // still typing
+  });
   it("drops an area that a stop place of the same name already covers", () => {
     const r = suggest([stop("ΑΜΠΕΛΟΚΗΠΟΙ", 37.987)], [geo("Αμπελόκηποι", 37.989, "area"), geo("Αμπελόκηποι", 37.5, "area")]);
     expect(r.map(p => p.pts[0][0])).toEqual([37.5, 37.987]);   // the far one is another place

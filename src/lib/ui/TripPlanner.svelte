@@ -1,19 +1,17 @@
-<script lang="ts" module>
-  import type { Place } from "../trip";
-
-  // Kept across close and reopen.
-  interface End { text: string; place: Place | null }
-  const memo = { from: { text: "", place: null } as End, to: { text: "", place: null } as End, radius: 500, applied: "", plan: null as { key: string; at: string } | null };
-</script>
-
 <script lang="ts">
+  import { tripMemo as memo, type TripEnd as End } from "../tripMemo";
+  import { mapPlace } from "../mapPick";
+  import { tripQuery } from "../tripUrl";
+  import { ALL_MODES, PLAN_MODES, filterModes, loadModes, modesParam, saveModes, toggleMode } from "../planModes";
+  import type { Place } from "../trip";
   import { savedPlaceEmoji, savedPlaceOf, savedSuggestions } from "../savedPlaces";
   import { tick, untrack } from "svelte";
   import { fetchLines, fetchV2Stop, getJSON } from "../api";
   import { API_BASE } from "../config";
   import { loadAccents, titleCase } from "../nearby";
-  import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText, rankPlans,
-    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, rideKind, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep } from "../plan";
+  import { boardStops, liveAdjust, planItKey as itKey, rankLive, type Arrival, type LiveItinerary } from "../liveFirst";
+  import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
+    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, rideKind, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep, type RideKind, hhmm } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
   import { needsAddressPin } from "../geo";
@@ -96,7 +94,7 @@
 
   // Suggestions: my location for an empty field (and, for the end, the nearest metro station); else one
   // short list (areas, stations and stops, streets, shops).
-  type Opt = { key: string; me?: true; place?: Place };
+  type Opt = { key: string; me?: true; map?: true; place?: Place };
   const keyOf = (p: Place) => `${p.kind}|${p.label}|${p.pts[0].join()}`;
   const stations = $derived(app.metro ? metroPlaces(app.metro) : []);
   const anyM = $derived(app.metro ? anyMetro(app.metro) : null);
@@ -104,9 +102,9 @@
     if (!openField) return [];
     const text = ends[openField].text.trim();
     if (!text || text === ME || text === anyM?.label)
-      return [...savedSuggestions(app.savedPlaces, "").map(place => ({ key: keyOf(place), place })), { key: "me", me: true }, ...(openField === "to" && anyM ? [{ key: keyOf(anyM), place: anyM }] : [])];
+      return [...savedSuggestions(app.savedPlaces, "").map(place => ({ key: keyOf(place), place })), { key: "me", me: true }, { key: "map", map: true }, ...(openField === "to" && anyM ? [{ key: keyOf(anyM), place: anyM }] : [])];
     const own = [...savedSuggestions(app.savedPlaces, text), ...(data ? searchPlaces([...stations, ...data.places], text, 6) : [])];
-    return suggest(own, geo?.text === text ? geo.places : []).map(place => ({ key: keyOf(place), place }));
+    return [...suggest(own, geo?.text === text ? geo.places : [], 7, text).map(place => ({ key: keyOf(place), place })), { key: "map", map: true }];
   });
   const active = $derived(Math.max(0, opts.findIndex(o => o.key === activeKey)));
 
@@ -155,6 +153,7 @@
     stopSearch();
     openField = null;
     if (o.me) return locate(f);
+    if (o.map) return pickOnMap(f);
     const place = named(o.place!);
     ends = { ...ends, [f]: { text: place.label, place } };
     next(f);
@@ -184,6 +183,19 @@
       ends = { ...ends, from: autoFrom, to: { text: place.label, place } };
       if (!autoFrom.place && place.pts.length) app.flyTo([place.pts[0][1], place.pts[0][0]]);
       next("to");
+    });
+  });
+  // A trip link: both ends at once.
+  $effect(() => {
+    const both = app.tripBoth;
+    if (!both) return;
+    untrack(() => {
+      app.tripBoth = null;
+      stopSearch();
+      openField = null;
+      locGen.from++; locGen.to++;
+      locating = null;
+      ends = { from: { text: both.from.label, place: both.from }, to: { text: both.to.label, place: both.to } };
     });
   });
   // From a stop card's «Ταξίδι από εδώ» (app.tripFrom): the start; the end is asked for next.
@@ -224,6 +236,28 @@
     );
   }
 
+  function pickOnMap(f: Field) {
+    stopSearch();
+    locGen[f]++;
+    if (locating === f) locating = null;
+    openField = null;
+    err = null;
+    inputs[f]?.blur();
+    const other = ends[f === "from" ? "to" : "from"].place;
+    app.mapPickOther = other && other.kind !== "metro-any" ? other.pts[0] : null;
+    app.mapPick = f;
+  }
+  $effect(() => {
+    const p = app.mapPicked;
+    if (!p) return;
+    untrack(() => {
+      app.mapPicked = null;
+      const place = mapPlace(p.at, data?.ix);
+      ends = { ...ends, [p.field]: { text: place.label, place } };
+      folded = false;
+    });
+  });
+
   function swap() {
     stopSearch();
     locGen.from++; locGen.to++;
@@ -235,10 +269,35 @@
   const emptyField = $derived<Field | null>(!ends.from.text.trim() ? "from" : !ends.to.text.trim() ? "to" : null);
   const quickMetro = $derived(anyM && !ends.to.text.trim() ? anyM : null);
 
+  // «Διαγραφή διαδρομής», here or on the map: both ends go, and the route with them.
+  let wiped = untrack(() => app.tripWiped);
+  $effect(() => {
+    if (app.tripWiped === wiped) return;
+    wiped = app.tripWiped;
+    untrack(() => {
+      stopSearch();
+      locGen.from++; locGen.to++;
+      locating = null;
+      openField = null;
+      folded = false;
+      detail = null;
+      picked = null;
+      planSel = null;
+      departAt = departure = null;
+      ends = { from: { text: "", place: null }, to: { text: "", place: null } };
+      err = null;
+    });
+  });
+
+  let chosen = $state.raw(loadModes());
+  const modes = $derived(app.cityId === "athens" ? chosen : ALL_MODES);
+  function setModes(m: RideKind[]) { chosen = m; saveModes(m); }
+  const busOn = $derived(modes.includes("bus"));
+
   // Both ends set: the lines, applied to the map at once (a new trip replaces the picks).
   const from = $derived(ends.from.place), to = $derived(ends.to.place);
   const tooClose = $derived(!!from && !!to && Math.min(...from.pts.flatMap(a => to.pts.map(b => distM(a, b)))) < radius);
-  const trips = $derived(data && from && to && !tooClose ? findTrips(data.ix, from.pts, to.pts, radius, data.known) : null);
+  const trips = $derived(busOn && data && from && to && !tooClose ? findTrips(data.ix, from.pts, to.pts, radius, data.known) : null);
   // With one change: when no line goes without, or a change saves 10 minutes.
   const xfers = $derived.by((): TripTransfer[] => {
     if (!data || !from || !to || !trips) return [];
@@ -254,9 +313,8 @@
     return s ? { name: s.name, d: st.d, pt: [s.lat, s.lon] as Pt } : null;
   };
   const anyEnd = $derived(to?.kind === "metro-any");
-  // Google Maps, on foot to the first stop: from where the phone is, or from the chosen start.
-  const startPt = $derived(from && from.kind !== "me" ? centre(from.pts) : undefined);
-  const mapsTo = (k: number) => walkUrl(ptOf(k), startPt);
+  // Google Maps, on foot to the first stop, from where the phone is.
+  const mapsTo = (k: number) => walkUrl(ptOf(k));
   const walkTo = $derived(anyEnd && from ? stationAt(centre(from.pts)) : null);
   // Both ends near one metro or tram line: said before the buses.
   const byMetro = $derived(app.metro && from && to && !anyEnd && !tooClose ? metroDirect(app.metro, from.pts, to.pts, radius) : null);
@@ -300,9 +358,10 @@
   // The timed trip on the map (its ends and departure), kept across close and reopen like the ends.
   let planSel = $state.raw(memo.plan);
   $effect(() => { memo.plan = planSel; });
+  // The rider's modes (Athens): the plan is asked, and kept, for them.
   // The trip whose steps show (its key); null: the list.
   let detail = $state<string | null>(null);
-  const planKey = $derived(from && to && !anyEnd && !tooClose ? JSON.stringify([centre(from.pts), centre(to.pts), departure]) : null);
+  const planKey = $derived(from && to && !anyEnd && !tooClose ? JSON.stringify([centre(from.pts), centre(to.pts), departure, modesParam(modes)]) : null);
   // A line instead of the timed trip on the map: planSel stays, so the first trip does not come back as a preview.
   function leavePlan() {
     if (app.tripPlan) { app.tripPlan = null; app.tripStops = []; }
@@ -319,12 +378,12 @@
       if (plan?.key !== key) { plan = null; detail = null; later = { busy: false, failed: false }; }
     });
     if (!key) return;
-    const [a, b, at] = JSON.parse(key) as [Pt, Pt, number | null];
+    const [a, b, at, only] = JSON.parse(key) as [Pt, Pt, number | null, string];
     const after = at ?? undefined;
     const ctl = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
     if (planTry.key !== key) planTry = { key, n: 0 };
-    getJSON(planUrl(API_BASE, a, b, after), ctl.signal).then(res => {
+    getJSON(planUrl(API_BASE, a, b, after) + only, ctl.signal).then(res => {
       if (ctl.signal.aborted) return;
       const r = res.status === 200 ? parsePlan(res.body) : null;
       if (r) { plan = { key, r }; planFail = null; return; }
@@ -345,51 +404,74 @@
       app.clearTrip();
     });
   });
-  // One option per departure, arrival and changes (CONTRACT §9 returns no two alike).
-  const itKey = (it: Itinerary) => `${it.depart_at}-${it.arrive_at}-${it.transfers}`;
+  // Live first (liveFirst.ts): the arrivals of the boarding stops move each trip to the buses that are tracked,
+  // and tracked trips come first. The order is settled when the first arrivals are in, so no card jumps later.
+  // A stop slower than BOARD_WAIT_MS does not hold the cards back: they show with what is in.
+  const BOARD_POLL_MS = 30_000, BOARD_STOPS = 16, BOARD_WAIT_MS = 2500;
+  let boards = $state.raw<{ key: string; by: Record<string, Arrival[]> } | null>(null);
+  let order = $state.raw<{ key: string; n: number; its: string[] } | null>(null);
+  const live = $derived(departure == null);
+  const ridden = $derived(plan ? filterModes(plan.r, modes).itineraries : []);
+  const stopsKey = $derived(plan && live ? JSON.stringify([plan.key, boardStops(ridden).slice(0, BOARD_STOPS)]) : null);
+  // The arrivals are in (or none are asked for): only then is a first trip drawn and ranked.
+  const ready = $derived(!!plan && (!live || boards?.key === plan.key));
+  $effect(() => {
+    if (!stopsKey) { untrack(() => { boards = null; order = null; }); return; }
+    const [key, stops] = JSON.parse(stopsKey) as [string, string[]];
+    let gone = false;
+    const by: Record<string, Arrival[]> = {};
+    let cap: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      return Promise.all(stops.map(async stop => {
+        const res = await fetchV2Stop(stop);
+        const list = res.status === 200 ? (res.body as { arrivals?: unknown } | null)?.arrivals : null;
+        by[stop] = Array.isArray(list) ? (list as Arrival[]) : [];
+      })).then(() => { clearTimeout(cap); if (!gone) boards = { key, by: { ...by } }; });
+    };
+    cap = setTimeout(() => { if (!gone && untrack(() => boards?.key) !== key) boards = { key, by: { ...by } }; }, BOARD_WAIT_MS);
+    void load();
+    const poll = setInterval(() => { if (!document.hidden) void load(); }, BOARD_POLL_MS);
+    return () => { gone = true; clearInterval(poll); clearTimeout(cap); };
+  });
+  const adjusted = $derived.by((): LiveItinerary[] => {
+    if (!plan) return [];
+    if (live && boards?.key === plan.key) return liveAdjust(ridden, boards.by, nowS);
+    return ridden.map(it => ({ ...it, key: itKey(it) }));
+  });
+  $effect(() => {
+    if (!plan || !ready || (order?.key === plan.key && order.n === plan.r.itineraries.length)) return;
+    const key = plan.key, n = plan.r.itineraries.length;
+    // A later page is merged by departure (mergePlan): that order then holds for the whole list.
+    untrack(() => { order = { key, n, its: (live && order?.key !== key ? rankLive(adjusted) : adjusted).map(itKey) }; });
+  });
+  const planIts = $derived.by(() => {
+    if (!order || order.key !== plan?.key) return adjusted;
+    const at = new Map(order.its.map((k, n) => [k, n]));
+    return [...adjusted].sort((a, b) => (at.get(a.key) ?? at.size) - (at.get(b.key) ?? at.size));
+  });
   // Options that left over a minute ago are dropped; with none left, a list asked for long ago is asked again.
   const planRows = $derived.by(() => {
     void accents;
     if (!plan) return [];
-    const its = plan.r.itineraries.filter(it => it.depart_at > nowS - 60);
+    const its = planIts.filter(it => it.depart_at > nowS - 60);
     // «Αργότερα» merges pages sorted by departure; the badge stays on the ranked best trip, not the first card.
-    const bestAt = its.length > 1 ? itKey(rankPlans(its)[0]) : null;
+    const bestAt = its.length > 1 ? itKey((live ? rankLive(its) : its)[0]) : null;
     return its.map(it => {
       const s = planSummary(it, plan!.r, nowS);
       const at = itKey(it);
-      return { at, ...s, tight: planTight(it, s), best: at === bestAt };
-    });
-  });
-  type BoardArrival = { line: string; at: number; source: string; run?: string | null };
-  let boardArrivals = $state.raw<Record<string, BoardArrival[]>>({});
-  let boardGen = 0;
-  // The stop API has a shared 15-second cache and request de-duplication. One batch per
-  // planner response keeps the visible cards live without a request per card or per clock tick.
-  $effect(() => {
-    const current = plan;
-    if (!current || departure != null) { boardArrivals = {}; return; }
-    const g = ++boardGen;
-    const waits = new Map<string, Promise<unknown>>();
-    for (const it of current.r.itineraries) {
-      const first = firstRideLeg(it);
-      const mode = first ? rideKind(first.mode ?? current.r.lines[first.line ?? ""]?.mode ?? "") : undefined;
-      if (!first || mode === "metro" || mode === "tram" || !first.from.stop) continue;
-      if (!waits.has(first.from.stop)) waits.set(first.from.stop, fetchV2Stop(first.from.stop));
-    }
-    void Promise.all([...waits.entries()].map(async ([stop, request]) => [stop, (await request) as { status?: number; body?: unknown }] as const)).then(results => {
-      if (g !== boardGen || plan !== current) return;
-      boardArrivals = Object.fromEntries(results.map(([stop, response]) => [stop,
-        response.status === 200 && response.body && typeof response.body === "object" && Array.isArray((response.body as { arrivals?: unknown[] }).arrivals)
-          ? (response.body as { arrivals: BoardArrival[] }).arrivals : []]));
+      // Quiet: the first bus to catch is known only from the timetable.
+      const bus = it.legs.find(l => l.kind === "ride" && rideKind(l.mode ?? plan!.r.lines[l.line ?? ""]?.mode ?? "") === "bus");
+      const walkMin = s.chain.reduce((n, c) => n + (c.kind === "walk" ? c.min : 0), 0);
+      return { at, ...s, tight: planTight(it, s), best: at === bestAt, quiet: live && !!bus && bus.source !== "live", walkMin };
     });
   });
   const boardInfo = $derived.by(() => {
     void nowS;
-    if (!plan || departure != null) return {} as Record<string, ReturnType<typeof plannerBoardInfo>>;
+    if (!plan || !live) return {} as Record<string, ReturnType<typeof plannerBoardInfo>>;
     const next: Record<string, ReturnType<typeof plannerBoardInfo>> = {};
-    for (const it of plan.r.itineraries) {
+    for (const it of planIts) {
       const first = firstRideLeg(it);
-      const arrivals = first?.from.stop ? boardArrivals[first.from.stop] ?? [] : [];
+      const arrivals = first?.from.stop ? boards?.by[first.from.stop] ?? [] : [];
       const info = plannerBoardInfo(it, plan.r, nowS, arrivals);
       if (info) next[itKey(it)] = info;
     }
@@ -400,8 +482,9 @@
   });
   // loading: asked, no answer yet; ok: timed trips to show; none: the backend has none (or failed): the lines show.
   const planState = $derived<"off" | "loading" | "ok" | "none">(
-    !planKey ? "off" : plan?.key === planKey ? (planRows.length ? "ok" : "none") : planFail === planKey ? "none" : "loading");
+    !planKey ? "off" : plan?.key === planKey ? (!planRows.length ? "none" : ready ? "ok" : "loading") : planFail === planKey ? "none" : "loading");
   // Under the timed trips, the lines that go there too (the stop index), without those a timed trip already rides.
+  // The lines from the stop index are all buses.
   const others = $derived(planState === "ok" && trips ? otherRoutes(planRows, trips, xfers) : null);
   const fallback = $derived(planState === "off" || planState === "none");
 
@@ -409,12 +492,12 @@
   const planOn = $derived(app.tripPlan && planSel && planSel.key === planKey ? planSel.at : null);
   const planShown = $derived.by(() => {
     void accents;
-    const it = planOn == null ? null : plan?.r.itineraries.find(x => itKey(x) === planOn);
+    const it = planOn == null ? null : planIts.find(x => itKey(x) === planOn);
     return it && plan ? planSummary(it, plan.r, nowS) : null;
   });
   function showPlanOnMap(at: string) {
     const first = !app.tripPlan;
-    const r = plan!.r, it = r.itineraries.find(x => itKey(x) === at)!, fc = planFC(it, r, { steps: planSteps(it, r), active: -1 });
+    const r = plan!.r, it = planIts.find(x => itKey(x) === at)!, fc = planFC(it, r, { steps: planSteps(it, r), active: -1 });
     app.showPlan(fc);
     app.tripStops = planStops(it, r);
     planSel = { key: plan!.key, at };
@@ -441,7 +524,7 @@
   }
   // New timed trips with none of them on the map: the first one shows there, as a preview.
   $effect(() => {
-    if (planState !== "ok" || !plan) return;
+    if (planState !== "ok" || !plan || !ready || order?.key !== plan.key) return;
     const key = plan.key, first = planRows[0]?.at;
     untrack(() => { if (first && planSel?.key !== key && !app.tripPlan) showPlanOnMap(first); });
   });
@@ -460,9 +543,9 @@
   function loadLater() {
     const p = plan, after = p && laterAfter(p.r);
     if (!p || after == null || later.busy) return;
-    const [a, b] = JSON.parse(p.key) as [Pt, Pt];
+    const [a, b, , only] = JSON.parse(p.key) as [Pt, Pt, number | null, string];
     later = { busy: true, failed: false };
-    getJSON(planUrl(API_BASE, a, b, after)).then(res => {
+    getJSON(planUrl(API_BASE, a, b, after) + only).then(res => {
       if (plan !== p) return;
       const r = res.status === 200 ? parsePlan(res.body) : null;
       if (r) plan = { key: p.key, r: mergePlan(p.r, r) };
@@ -471,7 +554,7 @@
   }
 
   // The steps of the open trip.
-  const detailIt = $derived(detail && plan ? plan.r.itineraries.find(x => itKey(x) === detail) ?? null : null);
+  const detailIt = $derived(detail && plan ? planIts.find(x => itKey(x) === detail) ?? null : null);
   const detailSum = $derived.by(() => { void accents; return detailIt && plan ? planSummary(detailIt, plan.r, nowS) : null; });
   const steps = $derived.by((): PlanStep[] => { void accents; return detailIt && plan ? planSteps(detailIt, plan.r) : []; });
   const detailTight = $derived(detailIt && detailSum ? planTight(detailIt, detailSum) : null);
@@ -481,7 +564,7 @@
     const alt = planAlternative(planRows, detail);
     return alt ? { ...alt, diff: alt.mins - detailSum.mins } : null;
   });
-  const remindKey = $derived(detail && detailIt ? `${detail}:${detailIt.depart_at}` : "");
+  const remindKey = $derived(detail && detailIt ? detail : "");
   const remindOn = $derived(!!app.tripRemind && app.tripRemind.key === remindKey);
   const reminded = $derived(!!app.tripReminded && app.tripReminded.key === remindKey);
   const remindCopy = $derived.by(() => {
@@ -509,15 +592,23 @@
     }
     app.setTripRemind({ key: remindKey, at: detailIt.depart_at, text: `${from?.label ?? ""} → ${to?.label ?? ""} · ξεκίνα στις ${detailSum.depart}` });
   }
+  // A tracked bus moved: the armed reminder moves with it, also with its steps closed.
+  $effect(() => {
+    const r = app.tripRemind;
+    const it = r && planIts.find(x => itKey(x) === r.key);
+    if (!r || !it || !plan || Math.abs(r.at - it.depart_at) < 60) return;
+    untrack(() => app.setTripRemind({ key: r.key, at: it.depart_at, text: `${from?.label ?? ""} → ${to?.label ?? ""} · ξεκίνα στις ${planSummary(it, plan!.r, nowS).depart}` }));
+  });
   // The trip as the bot checks it (push.ts) and the message Telegram shows when the bot has no link yet.
   const detailShare = $derived(from && to && detailSum ? planShareText(from.label, to.label, detailSum) : "");
   function tripSpec(): TripShareSpec | null {
-    if (!from || !to || !detailSum) return null;
+    if (!from || !to || !detailIt || !detailSum) return null;
+    const boards = detailIt.legs.filter(l => l.kind === "ride");
     return {
       from: from.label, to: to.label, depart: detailSum.depart, arrive: detailSum.arrive, mins: detailSum.mins,
       transfers: detailSum.transfers,
-      rides: detailSum.rides.map(r => ({ line: r.line, from: r.from, to: r.to, headsign: r.headsign })),
-      url: location.href, city: app.cityId,
+      rides: detailSum.rides.map((r, i) => ({ line: r.line, from: r.from, to: r.to, headsign: r.headsign, at: hhmm(boards[i].depart_at) })),
+      url: `${location.origin}/${app.cityId}/${tripQuery(from, to)}`, city: app.cityId,
     };
   }
   function changeKind(k: number): string {
@@ -614,7 +705,7 @@
     tgSent = false;
     const pre = window.open("about:blank", "_blank");
     try {
-      tgFallback = !(await shareTripTelegram(trip, detailShare, location.href, pre));
+      tgFallback = !(await shareTripTelegram(trip, detailShare, trip.url!, pre));
     } catch {
       tgFallback = true;
     } finally {
@@ -670,6 +761,10 @@
   // picks changed since. On a phone, each new trip folds the planner so the map shows. With no line without
   // a change, the best change is shown.
   $effect(() => {
+    if (!busOn) {   // buses turned off: the lines this put on the map leave it, and come back with them
+      if (memo.applied) untrack(() => { memo.applied = ""; picked = null; app.tripStops = []; app.dropTripLines(); });
+      return;
+    }
     if (!trips || !from || !to || !fallback) return;
     const key = JSON.stringify([from.pts, to.pts, radius]);
     if (key === memo.applied) return;
@@ -681,7 +776,8 @@
       if (trips.length) app.showTrip(trips.map(t => ({ id: t.line, variants: t.variants.map(v => v.id) })));
       else if (xfers.length) pickXfer(xfers[0]);
     });
-    if ((trips.length || xfers.length) && phone() && !untrack(() => departAt)) {   // not right after a time was picked
+    // Not right after a time or a mode was picked: the rider is still in the planner.
+    if ((trips.length || xfers.length) && phone() && !untrack(() => departAt || modes.length < ALL_MODES.length)) {
       folded = true;
       (document.activeElement as HTMLElement | null)?.blur?.();
     }
@@ -823,7 +919,7 @@
   </span>
 {/snippet}
 
-<div class="trip" role="dialog" tabindex="-1" aria-labelledby="trip-h" {@attach focusIn}
+<div class="trip" class:folded={folded && from && to && (planShown || detailSum || trips || planRows.length)} role="dialog" tabindex="-1" aria-labelledby="trip-h" {@attach focusIn}
   onkeydown={e => { if (e.key === "Escape" && !openField) { e.stopPropagation(); if (detail) backToList(); else close(); } }}>
   {#if folded && from && to && (planShown || detailSum || trips || planRows.length)}
     {@const p = planShown ?? detailSum}
@@ -937,7 +1033,7 @@
               {:else}
                 <small>{st.toName ? `ως ${st.toName}` : `ως ${to?.label ?? "τον προορισμό"}`}</small>
               {/if}
-              <a class="dir" href={walkUrl(st.to, st.first ? startPt : st.from)} target="_blank" rel="noopener"
+              <a class="dir" href={walkUrl(st.to)} target="_blank" rel="noopener"
                 aria-label="Οδηγίες με τα πόδια {st.toName ? `ως ${st.toName}` : "ως τον προορισμό"}, στο Google Maps">Οδηγίες</a>
             </span>
             {#if openInline === `${k}:walk` && walkStopId(k) && st.toName && walkStopId(k) !== nextRideStop(k)}
@@ -953,7 +1049,7 @@
               <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from} <span class="caret" class:open={openInline === `${k}:from`} aria-hidden="true"></span></button></span>
             <span class="body">
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
-              <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′{#if st.ride.altLines?.length} · όποιο έρθει πρώτο{/if} <span class="arrival">Πρόγρ. {st.depart}</span></small>
+              <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′{#if st.ride.altLines?.length} · όποιο έρθει πρώτο{/if}{#if st.live} <span class="arrival live-departure">ζωντανά</span>{:else if st.missed} <span class="arrival">μάλλον χάνεται · ώρα κατ’ εκτίμηση</span>{:else if st.ride.kind === "bus"} <span class="arrival">πρόγραμμα</span>{/if}</small>
               {#if ex}{@render via(ex, "Έξοδος")}{/if}
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
@@ -993,6 +1089,7 @@
     <div class="row">
       {#if narrow.current}<button type="button" class="tripback" aria-label="Πίσω στον χάρτη" title="Πίσω στον χάρτη" onclick={close}>‹</button>{/if}
       <h3 id="trip-h">Διαδρομή</h3>
+      {#if ends.from.text || ends.to.text}<button type="button" class="wipe" onclick={() => app.deleteTrip()}>Καθαρισμός</button>{/if}
       {#if canFold}
         <button type="button" class="icon" aria-label="Σύμπτυξη" title="Σύμπτυξη" onclick={() => (folded = true)}>
           <svg viewBox="0 0 12 8" width="14" height="10" aria-hidden="true"><path d="M1 6.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -1021,6 +1118,7 @@
                 <li id="trip-{f}-{k}" role="option" aria-selected={k === active} class:active={k === active}
                   onpointerdown={ev => ev.preventDefault()} onclick={() => choose(f, o)}>
                   {#if o.me}<span><Icon name="pin" /> {ME}</span>
+                  {:else if o.map}<span><Icon name="map" /> Διάλεξε στον χάρτη</span>
                   {:else if o.place}
                     {@const saved = savedPlaceOf(app.savedPlaces, o.place)}
                     <span>{#if saved}<span class="saved-emoji" aria-hidden="true">{savedPlaceEmoji(saved)}</span>{:else}<Icon name={icon(o.place)} />{/if} {tc(o.place.label)}</span>
@@ -1039,6 +1137,7 @@
     {#if !openField && !locating && (emptyField || quickMetro)}
       <div class="quick">
         {#if emptyField}<button type="button" class="qchip" onclick={() => locate(emptyField!)}><Icon name="pin" size={14} /> {ME}</button>{/if}
+        {#if emptyField}<button type="button" class="qchip" onclick={() => pickOnMap(emptyField!)}><Icon name="map" size={14} /> Διάλεξε στον χάρτη</button>{/if}
         {#if quickMetro}<button type="button" class="qchip" onclick={() => choose("to", { key: keyOf(quickMetro), place: quickMetro })}><Icon name="metro" size={14} /> Κοντινότερο μετρό</button>{/if}
       </div>
     {/if}
@@ -1056,6 +1155,11 @@
           </span>
         </div>
         {#if departureDay}<span class="note" aria-live="polite">{departureDay}</span>{/if}
+        {#if app.cityId === "athens"}
+          <div class="modes" role="group" aria-label="Μέσα">
+            {#each PLAN_MODES as m (m.id)}<button type="button" aria-pressed={modes.includes(m.id)} onclick={() => setModes(toggleMode(modes, m.id))}>{m.label}</button>{/each}
+          </div>
+        {/if}
         {#if fallback}
           <label class="radius" title="Πόσο περπάτημα ως τη στάση">Περπάτημα ≤
             <select bind:value={radius}>{#each RADII as r (r)}<option value={r}>{r} μ.</option>{/each}</select>
@@ -1065,7 +1169,7 @@
     {/if}
 
     <!-- A timed trip by metro or tram already holds it (the backend plans it): the estimate shows until one does. -->
-    {#if byMetro && !hasRail(planRows) && planState !== "loading"}<p class="metro"><Icon name="metro" /> Με {byMetro.line}: {byMetro.from} → {byMetro.to}{#if byMetro.walk >= 50} · περπάτημα {metres(byMetro.walk)}{/if}. Συνήθως πιο γρήγορα από το λεωφορείο.</p>{/if}
+    {#if byMetro && modes.includes(byMetro.line.startsWith("T") ? "tram" : "metro") && !hasRail(planRows) && planState !== "loading"}<p class="metro"><Icon name="metro" /> Με {byMetro.line}: {byMetro.from} → {byMetro.to}{#if byMetro.walk >= 50} · περπάτημα {metres(byMetro.walk)}{/if}. Συνήθως πιο γρήγορα από το λεωφορείο.</p>{/if}
 
     {#if planState === "loading"}
       <h4 class="sub">Επόμενες διαδρομές</h4>
@@ -1076,39 +1180,36 @@
       <h4 class="sub">Επόμενες διαδρομές</h4>
       <ol class="cards">
         {#each planRows as p (p.at)}
-          {@const leave = leaveText(p.leaveIn)}
           {@const board = boardInfo[p.at]}
+          {@const inMin = board?.kind === "live" && board.arrivalAt != null ? Math.max(0, Math.round((board.arrivalAt - nowS) / 60)) : null}
           <li>
-            <button type="button" class="card" class:on={planOn === p.at} aria-pressed={planOn === p.at} onclick={() => openDetail(p.at)}>
-              <span class="top">
-                <b class="dur">{p.mins}′</b>
-                <span class="span tnum">{p.depart} → {p.arrive}</span>
-                {#if p.best && !p.tight}<span class="bestbadge">Καλύτερη επιλογή</span>{/if}
-                {#if p.tight}<span class="warnbadge" title={p.tight}>Οριακά</span>{/if}
-                {#if leave}<span class="leave" class:now={!p.leaveIn}>{leave}</span>{/if}
+            <button type="button" class="card" class:on={planOn === p.at} class:quiet={p.quiet} aria-pressed={planOn === p.at} onclick={() => openDetail(p.at)}>
+              <span class="go" class:live={departure == null && inMin != null}>
+                {#if departure != null || p.leaveIn >= 60}<small>στις</small><b class="clock">{p.depart}</b>
+                {:else if p.leaveIn}<small>φύγε σε</small><b>{p.leaveIn}′</b>
+                {:else}<small>φύγε</small><b>τώρα</b>{/if}
               </span>
-              {#if departure == null}
-                {#if board?.kind === "live" && board.arrivalAt != null}
-                  <span class="departure live-departure">σε {Math.max(0, Math.round((board.arrivalAt - nowS) / 60))}′ · live</span>
-                {:else if board?.kind === "estimate" && board.arrivalAt != null}
-                  <span class="departure estimate-departure"><Icon name="clock" size={14} /> ~{Math.max(1, Math.ceil((board.arrivalAt - nowS) / 60))}′ εκτ.</span>
-                {:else if board?.kind === "scheduled"}
-                  <span class="departure scheduled-departure"><Icon name="clock" size={14} /> {p.depart} · πρόγραμμα</span>
-                {/if}
-                {#if board?.warning}<small class="walking-warning">{board.warning}</small>{/if}
-              {/if}
-              <span class="chain">
-                {#each p.chain as c, j (j)}
-                  {#if j}<span class="sep" aria-hidden="true">›</span>{/if}
-                  {#if c.kind === "walk"}<span class="walk" aria-label="περπάτημα {c.min}′"><Icon name="walk" size={14} />{c.min}′</span>
-                  {:else}{@render ride(p.rides[c.ride])}{/if}
-                {/each}
+              <span class="mid">
+                <span class="chain">
+                  {#each p.rides as r, j (j)}
+                    {#if j}<span class="sep" aria-hidden="true">›</span>{/if}
+                    {@render ride(r)}
+                  {:else}<span class="walk"><Icon name="walk" size={14} />περπάτημα</span>{/each}
+                  {#if p.tight}<span class="warnbadge" title={p.tight}>Οριακά</span>
+                  {:else if p.best}<span class="bestbadge">Καλύτερη επιλογή</span>{/if}
+                </span>
+                <small class="meta">
+                  {#if departure == null && inMin != null}<span class="departure live-departure">σε {inMin}′ · live</span>{/if}
+                  {#if p.rides.length}<span class="names">{p.rides[0].from} → {p.rides.at(-1)!.to}</span>{/if}
+                  {#if p.quiet}<span class="timetable">· πρόγραμμα</span>{/if}
+                </small>
+                {#if departure == null && board?.warning}<small class="walking-warning">{board.warning}</small>{/if}
               </span>
-              <small class="meta">
-                {#if p.rides.length}<span class="names">{p.rides[0].from} → {p.rides.at(-1)!.to}</span>{/if}
-                {#if p.rides.some(r => r.headsign)}<span class="dirs">{[...new Set(p.rides.map(r => r.headsign).filter(Boolean))].map(h => `προς ${h}`).join(" · ")}</span>{/if}
-                <span>{walkText(p.walk_m)} · {changesText(p.transfers)}</span>
-              </small>
+              <span class="when-end">
+                <span class="span tnum"><span class="sr-only">{p.depart}</span> → <b>{p.arrive}</b></span>
+                <small class="tnum"><b class="dur">{p.mins}′</b>{#if p.walkMin} · <Icon name="walk" size={12} />{p.walkMin}′{/if}</small>
+              </span>
+              <span class="sr-only">{changesText(p.transfers)}. {[...new Set(p.rides.map(r => r.headsign).filter(Boolean))].map(h => `προς ${h}`).join(", ")}</span>
             </button>
           </li>
         {/each}
@@ -1129,6 +1230,8 @@
       <p class="note">Φόρτωση στάσεων…</p>
     {:else if tooClose}
       <p class="note">{#if anyEnd && walkTo}Ο σταθμός {walkTo.name} είναι {metres(walkTo.d)}: καλύτερα με τα πόδια.{:else}Είναι πολύ κοντά: καλύτερα με τα πόδια.{/if}</p>
+    {:else if !busOn}
+      <p class="note">Καμία διαδρομή με αυτά τα μέσα.</p>
     {:else if trips && !trips.length && !xfers.length}
       <p class="note">Καμία γραμμή δεν πάει, ούτε με μία αλλαγή. Δοκίμασε περισσότερο περπάτημα ή κοντινή περιοχή.</p>
     {:else if trips}
@@ -1182,7 +1285,7 @@
       <p class="note">Διάλεξε από πού και προς τα πού: οι διαδρομές φαίνονται εδώ και στον χάρτη.</p>
     {/if}
 
-    {#if data?.stale && fallback}<p class="note">Στάσεις από {data.stale}· μπορεί να έχουν αλλάξει.</p>{/if}
+    {#if data?.stale && fallback}<p class="note">Στάσεις από {data.stale.slice(0, 10).split("-").reverse().join("/")}· μπορεί να έχουν αλλάξει.</p>{/if}
   {/if}
 </div>
 
@@ -1194,11 +1297,19 @@
   @media (max-width: 719px) {
     .trip { flex: 1; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); backdrop-filter: none;
       padding: calc(10px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)); }
+    /* Folded it is only its summary, a card at the top: the map under it is the point. */
+    .trip.folded { flex: none; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border);
+      border-radius: var(--r-lg); background: var(--panel); box-shadow: var(--shadow); }
+    .trip.folded .summary b { white-space: normal; }
   }
   .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .tnum { font-variant-numeric: tabular-nums; }
   .row { display: flex; align-items: center; gap: 4px; }
   h3 { flex: 1; margin: 0; font-size: 15px; }
+  .wipe { flex: none; min-height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--accent);
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .wipe:hover { background: var(--control); }
+  @media (pointer: coarse) { .wipe { min-height: 44px; } }
   .icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none;
     color: var(--muted); font-size: 20px; cursor: pointer; }
   .icon:hover { background: var(--control); color: var(--fg); }
@@ -1324,26 +1435,45 @@
 
   .sub { margin: 12px 0 0; font-size: 12px; color: var(--muted); font-weight: 600; }
 
-  /* The timed trips: one card each. */
-  .cards { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 0; padding: 0; list-style: none; }
-  .card { display: flex; flex-direction: column; gap: 7px; width: 100%; padding: 10px 12px; border: 1px solid var(--border);
-    border-radius: 14px; background: var(--surface); color: var(--fg); font-size: 13px; text-align: left; cursor: pointer; }
+  /* The timed trips: one compact row each — when to leave, what to ride, when you arrive. */
+  .cards { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+  .card { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 66px;
+    padding: 6px 10px 6px 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--fg);
+    font-size: 13px; text-align: left; cursor: pointer; }
   .card:hover { border-color: var(--muted); }
   .card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  .top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
-  .dur { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
-  .span { font-size: 14px; font-weight: 600; }
-  .leave { margin-left: auto; padding: 2px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent);
-    font-size: 12px; font-weight: 700; white-space: nowrap; }
-  .leave.now { background: var(--accent); color: var(--on-accent); }
+  .go { align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px;
+    border-radius: 10px; background: var(--control); font-variant-numeric: tabular-nums; }
+  .go small { font-size: 11px; font-weight: 600; color: var(--muted); }
+  .go b { font-size: 20px; font-weight: 800; line-height: 1.1; }
+  .go b.clock { font-size: 15px; }
+  /* A tracked bus sits on the board plate, as every live time does (app.css). */
+  .go.live { background: var(--board); color: var(--board-digit); box-shadow: 0 0 0 1px var(--board-edge); }
+  .go.live small { color: inherit; }
+  .mid { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .sep { color: var(--muted); font-size: 14px; }
-  .chain .walk { display: inline-flex; align-items: center; gap: 1px; color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .mode { display: inline-flex; align-items: center; gap: 3px; min-height: 22px; padding: 0 7px; border-radius: 6px;
+  .chain .walk { display: inline-flex; align-items: center; gap: 1px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .mode { display: inline-flex; align-items: center; gap: 3px; min-height: 22px; padding: 0 6px; border-radius: 6px;
     background: var(--c); color: var(--t); font-size: 12px; font-weight: 700; white-space: nowrap; }
-  .meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; color: var(--muted); font-size: 12px; }
-  .names { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
-  .dirs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; }
+  .names { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .timetable { flex: none; }
+  .when-end { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
+  .when-end .span { font-size: 12.5px; color: var(--muted); }
+  .when-end .span b { font-size: 15px; color: var(--fg); }
+  .when-end small { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
+  .dur { font-weight: 700; }
+  /* Timetable-only buses read quieter: outlined lines, no filled block to pull the eye. */
+  .card.quiet { background: transparent; }
+  .card.quiet .mode { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1.5px var(--c); }
+  .card.quiet .go b, .card.quiet .when-end .span b { color: var(--muted); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .modes { display: flex; flex-basis: 100%; gap: 2px; padding: 2px; border-radius: 12px; background: var(--control); }
+  .modes button { flex: 1 1 auto; min-height: 30px; padding: 0 6px; border: 0; border-radius: 10px; background: none; color: var(--muted);
+    font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; text-decoration: line-through; }
+  .modes button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); text-decoration: none; }
+  @media (pointer: coarse) { .modes button { min-height: 40px; } }
   .later { display: block; width: 100%; min-height: 38px; margin-top: 8px; border: 1px dashed var(--border); border-radius: 12px;
     background: none; color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; }
   .later:hover:not(:disabled) { background: var(--control); }

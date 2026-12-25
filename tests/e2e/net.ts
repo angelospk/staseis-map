@@ -75,7 +75,9 @@ export const test = base.extend<{ net: Net }>({
           rec.answers[url] = { status: res.status(), type, body: text ? buf.toString("utf8") : buf.toString("base64"), ...(text ? {} : { base64: true }) };
         } catch { /* no answer: not recorded */ }
       }
-      const recorded = rec.answers[url] ?? rec.answers[url.replace(/([?&])n=5(?=&|$)/, "$1n=3")];
+      // A recording from before `modes` answers for it too, as a server that does not know the parameter would.
+      const plain = url.replace(/&modes=[a-z,]+/, "");
+      const recorded = rec.answers[url] ?? rec.answers[plain] ?? rec.answers[plain.replace(/([?&])n=5(?=&|$)/, "$1n=3")];
       const rule = [...rules].reverse().find(x => x.match.test(url)); // the last rule a spec added wins
       if (rule) return rule.run(r, recorded);
       if (recorded) return fulfill(r, recorded);

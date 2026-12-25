@@ -313,6 +313,15 @@ describe("AppState trip", () => {
     vi.stubGlobal("fetch", () => new Promise(() => {}));
   });
 
+  it("a planner line that the rider toggles by hand is theirs: dropTripLines leaves it", () => {
+    const app = new AppState();
+    app.showTrip(trip("550", "Β2"));
+    app.toggleLine("550");
+    app.toggleLine("550");
+    app.dropTripLines();
+    expect(app.selected).toEqual(["550"]);
+  });
+
   it("clearTrip removes a timed trip, its ends, stops and planner-chosen lines from the map", () => {
     const app = new AppState();
     app.tripEnds = { from: [37.98, 23.73], to: [38.07, 23.8] };

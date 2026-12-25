@@ -108,6 +108,11 @@ test("evening home card lists last rides, backup and leave reminder", async ({ p
   await card.locator("button.triprow").first().click();
   await expect(card.getByRole("list", { name: "Βήματα" })).toBeVisible();
   await expect(card.getByRole("list", { name: "Βήματα" })).toContainText("550");
+  // The map's own control takes the route away, and the row is no longer pressed.
+  await expect(page.locator(".trip-end")).toHaveCount(2);
+  await page.getByRole("button", { name: "Διαγραφή διαδρομής" }).click();
+  await expect(page.locator(".trip-end")).toHaveCount(0);
+  await expect(card.locator("button.triprow").first()).toHaveAttribute("aria-pressed", "false");
 
   // The favourites surface mounts the same card.
   await page.getByRole("navigation", { name: "Κύρια" }).getByRole("button", { name: "Αγαπημένα", exact: true }).click();

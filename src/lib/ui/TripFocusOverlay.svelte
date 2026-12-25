@@ -17,6 +17,8 @@
   let tgBusy = $state(false);
   let tgSent = $state(false);
   let tgFallback = $state(false);
+  // The card keeps to the step in hand: everything else is behind «Περισσότερα».
+  let more = $state(false);
   let notifyPerm = $state<NotificationPermission | null>(typeof Notification !== "undefined" ? Notification.permission : null);
 
   const f = $derived(app.tripFollow);
@@ -159,10 +161,17 @@
       </div>
     {/if}
     <div class="fhead">
-      <span class="fprog">{n ? `Βήμα ${arrived ? n : shown + 1} από ${n}` : "Τέλος διαδρομής"}</span>
-      {#if f.preview != null}<span class="fbadge">Προεπισκόπηση</span>{/if}
+      <div class="fwhat">
+        <span class="fprog">{n ? `Βήμα ${arrived ? n : shown + 1} από ${n}` : "Τέλος διαδρομής"}{#if f.preview != null}<span class="fbadge">Προεπισκόπηση</span>{/if}</span>
+        <b class="ftitle">{title}</b>
+      </div>
+      {#if n}
+        <span class="fnav">
+          <button type="button" class="fbtn" aria-label="Δες το προηγούμενο βήμα" title="Προηγούμενο" disabled={viewPos <= 0} onclick={() => browse(viewPos - 1)}>‹</button>
+          <button type="button" class="fbtn" aria-label="Δες το επόμενο βήμα" title="Επόμενο" disabled={viewPos + 1 >= n} onclick={() => browse(viewPos + 1)}>›</button>
+        </span>
+      {/if}
     </div>
-    <b class="ftitle">{title}</b>
     <small class="fdetail">{detail}</small>
     {#if rideNow?.atStop}
       <div class="alight now" role="alert">Κατέβα τώρα: {rideNow.targetName}</div>
@@ -184,35 +193,36 @@
     {#if showBack}
       <button type="button" class="fpill" onclick={backToNow}>Προεπισκόπηση · Επιστροφή στο τρέχον</button>
     {/if}
-    {#if nextTitle}
-      <div class="fnext">Μετά: {nextTitle}</div>
-    {/if}
-    {#if n}
-      <div class="fprev">
-        <button type="button" class="fbtn" disabled={viewPos <= 0} onclick={() => browse(viewPos - 1)}>Δες το προηγούμενο</button>
-        <button type="button" class="fbtn" disabled={viewPos + 1 >= n} onclick={() => browse(viewPos + 1)}>Δες το επόμενο</button>
-      </div>
-    {/if}
-    {#if !arrived && f.preview == null}
-      <button type="button" class="fgo" onclick={advance}>Επόμενο βήμα</button>
-      <button type="button" class="fbtn reroute" disabled={app.tripRerouteBusy || !app.myPos || !app.browserOnline} onclick={reroute}>Αναπροσαρμογή</button>
-    {/if}
-    <div class="factions">
-      <label class="fremind">
-        <span class="ftxt"><b>Πες μου πότε να ξεκινήσω</b><small>{remindCopy}</small></span>
-        <input type="checkbox" class="tog" checked={remindOn} aria-label="Πες μου πότε να ξεκινήσω"
-          onchange={e => toggleRemind(e.currentTarget.checked)} />
-      </label>
-      <div class="ftg">
-        <span class="ftxt"><b>Στείλε το στο Telegram</b><small>{tgBusy ? "Άνοιγμα Telegram…" : tgSent ? `Άνοιξε το Telegram · Ξεκίνα στις ${f.share.depart}` : "Η διαδρομή και η ώρα έναρξης."}</small></span>
-        <button type="button" class="fbtn" disabled={tgBusy} data-via={tgSent ? (tgFallback ? "share" : "bot") : undefined}
-          onclick={sendTelegram}>Στείλε το στο Telegram</button>
-      </div>
-    </div>
+    {#if nextTitle}<small class="fnext" title={nextTitle}>Μετά: {nextTitle}</small>{/if}
+    {#if remindOn}<small class="fdetail fset"><Bell /> {remindCopy}</small>{/if}
     <div class="fbar">
-      <button type="button" class="fbtn all" onclick={() => app.openTripSteps()}>Όλα τα βήματα</button>
-      <button type="button" class="fgo stop" onclick={() => app.stopTripFollow()}>Σταμάτα</button>
+      {#if !arrived && f.preview == null}
+        <button type="button" class="fgo" onclick={advance}>Επόμενο βήμα</button>
+      {/if}
+      <button type="button" class="fbtn all" aria-expanded={more} onclick={() => (more = !more)}>{more ? "Λιγότερα" : "Περισσότερα"}</button>
+      <button type="button" class="fbtn stop" onclick={() => app.stopTripFollow()}>Σταμάτα</button>
     </div>
+    {#if more}
+      <div class="fmore">
+        {#if !arrived && f.preview == null}
+          <button type="button" class="fbtn reroute" disabled={app.tripRerouteBusy || !app.myPos || !app.browserOnline} onclick={reroute}>Νέα διαδρομή από εδώ</button>
+          <small class="fdetail">{app.myPos ? "Ξαναψάχνει τον δρόμο από εκεί που είσαι τώρα." : "Χρειάζεται τη θέση σου."}</small>
+        {/if}
+        <button type="button" class="fbtn" onclick={() => app.openTripSteps()}>Όλα τα βήματα</button>
+        <div class="factions">
+          <label class="fremind">
+            <span class="ftxt"><b>Πες μου πότε να ξεκινήσω</b><small>{remindCopy}</small></span>
+            <input type="checkbox" class="tog" checked={remindOn} aria-label="Πες μου πότε να ξεκινήσω"
+              onchange={e => toggleRemind(e.currentTarget.checked)} />
+          </label>
+          <div class="ftg">
+            <span class="ftxt"><b>Στείλε το στο Telegram</b><small>{tgBusy ? "Άνοιγμα Telegram…" : tgSent ? `Άνοιξε το Telegram · Ξεκίνα στις ${f.share.depart}` : "Η διαδρομή και η ώρα έναρξης."}</small></span>
+            <button type="button" class="fbtn" disabled={tgBusy} data-via={tgSent ? (tgFallback ? "share" : "bot") : undefined}
+              onclick={sendTelegram}>Στείλε το στο Telegram</button>
+          </div>
+        </div>
+      </div>
+    {/if}
   </section>
 {/if}
 
@@ -223,10 +233,11 @@
     background: var(--panel); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: var(--shadow);
     color: var(--fg); font-size: 13px; }
   @media (min-width: 720px) { .follow-card { bottom: 24px; } }
-  @media (max-width: 719px) { .follow-card { width: calc(100% - 16px); bottom: calc(10px + env(safe-area-inset-bottom)); padding: 10px 12px; } }
+  @media (max-width: 719px) { .follow-card { width: calc(100% - 16px); bottom: calc(10px + env(safe-area-inset-bottom)); padding: 8px 10px; } }
   .fhead { display: flex; align-items: center; gap: 8px; }
+  .fwhat { display: flex; flex-direction: column; min-width: 0; }
   .fprog { color: var(--accent); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
-  .fbadge { padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; }
+  .fbadge { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; }
   .ftitle { font-size: 16px; line-height: 1.25; }
   .fdetail { color: var(--muted); font-size: 12px; }
   .rprogress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 9px; border: 1px solid var(--border);
@@ -236,21 +247,23 @@
   .alight.now { border-color: var(--bad-text); background: var(--bad-text); color: #fff; }
   .fpill { align-self: flex-start; min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--accent);
     color: var(--on-accent); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
-  .fnext { padding-top: 5px; border-top: 1px solid var(--border); font-size: 12.5px; overflow-wrap: anywhere; }
-  .fprev, .fbar { display: flex; gap: 6px; }
-  .fprev .fbtn { flex: 1; }
+  .fnext { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .fbar { display: flex; gap: 6px; }
+  .fbar .fgo { flex: 1; width: auto; }
+  .fbar:not(:has(.fgo)) .all { flex: 1; }
+  .fnav { display: flex; gap: 4px; margin-left: auto; }
+  .fnav .fbtn { width: 40px; padding: 0; font-size: 20px; }
+  .fmore { display: flex; flex-direction: column; gap: 5px; padding-top: 5px; border-top: 1px solid var(--border); }
+  .fset { display: flex; align-items: center; gap: 5px; }
   .fbtn { display: inline-flex; align-items: center; justify-content: center; flex: none; min-height: 34px; padding: 0 10px;
     border: 1px solid var(--border); border-radius: 10px; background: var(--control); color: var(--fg); font: inherit; font-size: 12.5px;
     font-weight: 600; cursor: pointer; white-space: nowrap; }
   .fbtn:hover:not(:disabled) { background: var(--control-hover); }
   .fbtn:disabled { opacity: .4; cursor: default; }
-  .fbtn.all { flex: 5; }
-  .fgo.stop { flex: 3; width: auto; }
-  .fbar .fgo.stop { min-height: 34px; font-size: 12.5px; }
   .fgo { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 38px; padding: 0 12px;
     border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 13px; font-weight: 700;
     cursor: pointer; }
-  .reroute { width: 100%; }
+  @media (pointer: coarse) { .fbtn, .fgo, .fpill { min-height: 44px; } .fnav .fbtn { width: 44px; } }
   .reroute-undo { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); }
   .reroute-undo span { flex: 1; }
   .factions { display: flex; flex-direction: column; margin-top: 2px; border: 1px solid var(--border); border-radius: 12px;

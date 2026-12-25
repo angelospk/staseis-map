@@ -2,6 +2,7 @@
 // path, so a shared link is also its prerendered page (scripts/seo.ts writes the same paths). Vehicles and the
 // line picks (?l=) stay in the query; old links (/?stop=, ?city=) still open.
 
+import { TRIP_PARAMS, tripFromUrl } from "./tripUrl";
 import { cardFromQuery, cardQuery, type Card } from "./cards";
 import { initialCity, resolveCity, type CityId } from "./cities";
 
@@ -58,6 +59,8 @@ export const cityInUrl = (pathname: string, search: string): boolean =>
 // CardNav rebuilds the transit parameters on each navigation. Keep unrelated parameters and the fragment.
 export function withPageExtras(path: string, search: string, hash: string): string {
   const extra = new URLSearchParams(search);
-  for (const key of ["city", "stop", "line", "vehicle", "dir", "l"]) extra.delete(key);
+  // A trip link's ends are read once, at load. Any other from=/to= is not ours.
+  const trip = tripFromUrl(search) ? TRIP_PARAMS : [];
+  for (const key of ["city", "stop", "line", "vehicle", "dir", "l", ...trip]) extra.delete(key);
   return path + (extra.size ? (path.includes("?") ? "&" : "?") + extra.toString() : "") + hash;
 }

@@ -309,13 +309,17 @@
   $effect(() => {
     if (!active && selected != null) { selected = null; app.clearTrip(); }
   });
+  // «Διαγραφή διαδρομής» on the map: no row stays pressed.
+  $effect(() => {
+    if (!app.tripPlan) selected = null;
+  });
 </script>
 
 {#if active}
   <section class="eve" aria-label="Τελευταία για σπίτι">
     {#if !expanded}
       {#if !best && walk != null && me && home}
-        <a class="eve-sum" href={walkUrl(home, me)} target="_blank" rel="noopener">
+        <a class="eve-sum" href={walkUrl(home)} target="_blank" rel="noopener">
           <span class="eve-head"><span class="eve-title">Τελευταία για σπίτι</span></span>
           <span class="eve-lines"><span class="eve-chain"><Icon name="walk" size={15} /> Περπάτημα {Math.ceil(walk / 60)}′ · Google Maps</span></span>
         </a>
@@ -347,7 +351,7 @@
       </div>
 
       {#if walk != null && me && home}
-        <a class="eve-walk" href={walkUrl(home, me)} target="_blank" rel="noopener">
+        <a class="eve-walk" href={walkUrl(home)} target="_blank" rel="noopener">
           <Icon name="walk" size={16} /> Περπάτημα {Math.ceil(walk / 60)}′ · Google Maps
         </a>
       {/if}

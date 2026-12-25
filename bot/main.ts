@@ -127,6 +127,11 @@ const bot = new Bot({
     api: athensApi,
   },
   now: Date.now, sleep, save: saver(file), tg: send, get, push, apns, city: "athens",
+  apiFor: slug => {
+    if (slug === "thessaloniki") return thessApi;
+    const c = CITYBUS.find(c => c.slug === slug);
+    return c && citybusUrls(cityApi, mapBase, c).api;
+  },
 }, load(file));
 
 const thessFile = join(dir, "state-thessaloniki.json");

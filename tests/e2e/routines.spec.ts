@@ -41,6 +41,8 @@ test("Ρουτίνες stands first with Home and Work rows, next departure, Liv
   net.answer(/\/v1\/stops\/9002(?:\?|$)/, {
     stop: { id: "9002", name: "ΣΥΝΤΑΓΜΑ", lat: 37.991, lon: 23.74 }, lines: ["040"], arrivals: [], updated_at: now,
   });
+  // The accents come in their own chunk; here they land after the cards are drawn.
+  await page.route(/\/assets\/accents-[^/]*\.js$/, async r => { await new Promise(ok => setTimeout(ok, 1500)); await r.continue(); });
   await page.goto("/athens/");
 
   const sheet = await openFavourites(page);

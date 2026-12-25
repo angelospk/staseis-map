@@ -27,6 +27,15 @@ describe("busStopsFC", () => {
   });
 });
 
+describe("busStopsFC with a box", () => {
+  it("only the stops inside it, and the open one wherever it is", () => {
+    const near: [number, number, number, number] = [23.699, 37.979, 23.701, 37.981];   // west, south, east, north
+    expect(busStopsFC(ix, near).features.map(f => f.id)).toEqual([0, 1, 3]);
+    expect(busStopsFC(ix, near, 2).features.map(f => f.id)).toEqual([0, 1, 2, 3]);
+    expect(busStopsFC(ix, null, 2).features.map(f => f.id)).toEqual([2]);
+  });
+});
+
 describe("stopIndex", () => {
   it("a GTFS id to its index; an unknown id is -1", () => {
     expect(stopIndex(ix, "102")).toBe(2);
