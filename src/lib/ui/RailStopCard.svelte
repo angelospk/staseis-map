@@ -65,6 +65,18 @@
 
   $effect(() => { if (board) untrack(() => app.retitle(board!.stop.name)); });
 
+  // «Πώς πάω εκεί» / «Ταξίδι από εδώ»: stations start and end trips just like bus stops do.
+  function plan(end: "to" | "from") {
+    const stop = board?.stop;
+    if (!stop) return;
+    const p = {
+      label: stop.name, pts: [[stop.lat, stop.lon] as [number, number]],
+      lines: board!.lines.map(l => l.label ?? l.name), kind: "metro" as const,
+    };
+    app.closeCards();
+    if (end === "to") app.tripTo = p; else app.tripFrom = p;
+  }
+
   // The station's exits (OSM, offline): loaded once, showed for a metro station only (not a tram or suburban stop).
   let exits = $state.raw<MetroExits | null>(cachedMetroExits());
   let allExits = $state(false);
@@ -107,6 +119,12 @@
       <h2 class="stopname">{board?.stop.name ?? card.title ?? ""}</h2>
       {#if modeText}<span class="fresh">{modeText}</span>{/if}
     {/snippet}
+    {#if st && app.cityInfo.plan}
+      <div class="acts">
+        <button type="button" onclick={() => plan("to")}><Icon name="route" size={16} />Πώς πάω εκεί</button>
+        <button type="button" onclick={() => plan("from")}><Icon name="area" size={16} />Ταξίδι από εδώ</button>
+      </div>
+    {/if}
     {#if app.railAlert && app.railAlert.stop === card.id}
       {@const a = app.railAlert}
       <p class="armed"><Bell /> Ειδοποίηση: {a.label} προς {a.toward}, {a.min}′ πριν, έως {clock(a.until).slice(0, 5)}.
@@ -178,6 +196,11 @@
 
 <style>
   .muted { margin: 4px 0; color: var(--muted); font-size: 12px; }
+  .acts { display: flex; gap: 8px; min-height: 36px; margin: 0 0 6px; }
+  .acts button { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px;
+    padding: 0 10px; border: 0; border-radius: 10px; background: var(--control); color: var(--fg); font: inherit; font-size: 13px;
+    font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .acts button:hover { background: var(--control-hover); }
   .note { margin: 4px 0 2px; font-size: 11px; color: var(--muted); }
   .stopname { color: var(--fg); font-size: 15px; font-weight: 700; }
   .rows { list-style: none; margin: 0; padding: 0; }

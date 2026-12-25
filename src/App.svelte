@@ -10,6 +10,34 @@
   const app = new AppState();
   app.init();
   $effect(() => applyTheme(app.theme));
+  // Warm the cards and modals most taps open, after the map has settled, so their first open is instant.
+  $effect(() => {
+    let idle: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let done = false;
+    const warm = () => {
+      if (done) return;
+      done = true;
+      for (const load of [
+        () => import("./lib/ui/StopCard.svelte"),
+        () => import("./lib/ui/VehicleCard.svelte"),
+        () => import("./lib/ui/LineCard.svelte"),
+        () => import("./lib/ui/RailStopCard.svelte"),
+        () => import("./lib/ui/PlaceCard.svelte"),
+        () => import("./lib/ui/SearchModal.svelte"),
+        () => import("./lib/ui/TripPlanner.svelte"),
+        () => import("./lib/ui/HelpPop.svelte"),
+        () => import("./lib/ui/InfoDialog.svelte"),
+      ]) void load().catch(() => {});
+    };
+    const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (ric) idle = ric(warm, { timeout: 2500 });
+    else timer = setTimeout(warm, 1200);
+    return () => {
+      if (ric && idle != null) (globalThis as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(idle);
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  });
   // Favourites only: at start (once the lines are loaded) and when it or the favourite bus lines change.
   $effect(() => {
     void app.favOnly; void app.favorites.join("|"); void app.lines;

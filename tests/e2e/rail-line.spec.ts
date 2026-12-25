@@ -43,5 +43,8 @@ test("a rail line's stops in the strip open their station cards", async ({ page,
   await stop.click();
   await expect(page.getByRole("heading", { name: /Ομόνοια|ΟΜΟΝΟΙΑ/ })).toBeVisible();
   await expect(page).toHaveURL(/\/athens\/stop\/stasy-/);
+  // A station card can start or end a trip, like a bus stop card.
+  await expect(page.getByRole("button", { name: "Πώς πάω εκεί" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ταξίδι από εδώ" })).toBeVisible();
   expect(net.errors).toEqual([]);
 });

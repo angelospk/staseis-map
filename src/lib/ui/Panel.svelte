@@ -37,7 +37,13 @@
     await tick();
     ({ layers: layersButton, help: helpButton, trip: tripButton })[p]?.focus();
   }
-  const closeTrip = () => { pop = null; void refocus("trip"); };   // its A and B stay on the map until its own ×
+  const closeTrip = () => { pop = null; void refocus("trip"); };
+  // While the planner page is open, a tap on the bare map closes it (and clears its route via its unmount cleanup).
+  $effect(() => {
+    app.closePlanner = () => { if (pop !== "trip") return; pop = null; void refocus("trip"); };
+    return () => { app.closePlanner = () => {}; };
+  });
+  $effect(() => { app.plannerOpen = pop === "trip"; });
   const toggle = (p: "layers" | "help" | "trip") => {
     pop = pop === p ? null : p;
     if (pop === "help") void tick().then(() => document.getElementById("pop-help")?.focus());
@@ -65,7 +71,13 @@
   // Escape: a popover first, then the dropdown (when focus is in it; the search closes its own list).
   function onEscape(e: KeyboardEvent) {
     if (e.key !== "Escape") return;
-    if (pop && pop !== "trip") {
+    if (pop === "trip") {
+      // Inside the planner it handles Escape itself (back to the list, else close).
+      if ((e.target as Element | null)?.closest?.(".trip")) return;
+      pop = null;
+      e.stopPropagation();
+      void refocus("trip");
+    } else if (pop) {
       const p = pop;
       pop = null;
       e.stopPropagation();

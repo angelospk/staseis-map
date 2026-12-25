@@ -8,7 +8,7 @@ interface Entry { at: number; good?: FetchResult; flight?: Promise<FetchResult> 
 
 export class SwrCache {
   private m = new Map<string, Entry>();
-  constructor(private now: () => number = Date.now, private max = 300) {}
+  constructor(private now: () => number = Date.now, private max = 150) {}
 
   // The last good (200) answer for a key, of any age (`at`: when it came).
   peek(key: string): FetchResult | undefined {

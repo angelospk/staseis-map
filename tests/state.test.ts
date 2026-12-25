@@ -312,6 +312,55 @@ describe("AppState trip", () => {
     expect(fits).toEqual([["T2"]]);
     vi.stubGlobal("fetch", () => new Promise(() => {}));
   });
+
+  it("clearTrip removes a timed trip, its ends, stops and planner-chosen lines from the map", () => {
+    const app = new AppState();
+    app.tripEnds = { from: [37.98, 23.73], to: [38.07, 23.8] };
+    app.showPlan({ type: "FeatureCollection", features: [] });
+    app.tripStops = [{ name: "Σύνταγμα", at: [37.975, 23.735] }];
+    app.tripPreviewLeg = 1;
+    app.clearTrip();
+    expect(app.tripPlan).toBeNull();
+    expect(app.tripEnds).toBeNull();
+    expect(app.tripStops).toEqual([]);
+    expect(app.tripPreviewLeg).toBeNull();
+    expect(app.tripFocus).toBe(false);
+  });
+
+  it("clearTrip removes the lines that the planner put on the map", () => {
+    const app = new AppState();
+    app.selected = ["040"];
+    app.tripEnds = { from: [37.98, 23.73], to: [38.07, 23.8] };
+    app.showTrip(trip("550", "Β2"));
+    app.tripStops = [{ name: "Α", at: [37.98, 23.73] }];
+    app.clearTrip();
+    expect(app.selected).toEqual([]);
+    expect(app.focus).toEqual({});
+    expect(app.tripStops).toEqual([]);
+    expect(app.tripEnds).toBeNull();
+    expect(app.tripLineFocus).toBe(false);
+  });
+
+  it("stopTripFollow clears the followed route as well as polling and live data", () => {
+    const app = new AppState();
+    app.tripEnds = { from: [37.97, 23.7], to: [37.98, 23.7] };
+    app.showPlan({ type: "FeatureCollection", features: [] });
+    app.tripStops = [{ name: "Α", at: [37.97, 23.7] }];
+    app.startTripFollow({
+      it: { depart_at: 0, arrive_at: 600, duration_s: 600, transfers: 0, walk_m: 0, modes: ["bus"],
+        legs: [{ kind: "ride", line: "oasa:040", mode: "bus", depart_at: 0, arrive_at: 600,
+          from: { stop: "oasa:a", lat: 37.97, lon: 23.7 }, to: { stop: "oasa:b", lat: 37.98, lon: 23.7 },
+          shape: [[37.97, 23.7], [37.98, 23.7]] }] },
+      steps: [], r: {}, itKey: "k", from: "A", to: "B", share: {}, shareText: "", remindKey: "k", remindAt: 0, remindText: "",
+    } as unknown as Omit<TripFollow, "active" | "preview" | "camera">);
+    expect(app.tripFocus).toBe(true);
+    app.stopTripFollow();
+    expect(app.tripFollow).toBeNull();
+    expect(app.tripPlan).toBeNull();
+    expect(app.tripEnds).toBeNull();
+    expect(app.tripStops).toEqual([]);
+    expect(app.tripFocus).toBe(false);
+  });
 });
 
 describe("AppState followed rides with device GPS", () => {

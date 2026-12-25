@@ -52,14 +52,34 @@ export async function fetchStatus(): Promise<Status | null> {
   return r.status === 200 && r.body && typeof r.body === "object" ? (r.body as Status) : null;
 }
 
-// Static files change only with a new GTFS: fetch each once per page load.
+// Static files change only with a new GTFS: fetch each once per page load. Per-line route files are
+// LRU-bounded so browsing many lines does not retain every static file for the whole session.
 const memo = new Map<string, Promise<unknown>>();
 function once<T>(key: string, load: () => Promise<T>): Promise<T> {
   let p = memo.get(key) as Promise<T> | undefined;
   if (!p) {
     p = load();
     memo.set(key, p);
-    p.catch(() => memo.delete(key));
+    p.catch(() => { if (memo.get(key) === p) memo.delete(key); });
+  }
+  return p;
+}
+
+const lineMemo = new Map<string, Promise<unknown>>();
+function onceLine<T>(key: string, load: () => Promise<T>, cap: number): Promise<T> {
+  let p = lineMemo.get(key) as Promise<T> | undefined;
+  if (p) {
+    lineMemo.delete(key);   // newest last: the first key is the oldest
+    lineMemo.set(key, p);
+    return p;
+  }
+  p = load();
+  lineMemo.set(key, p);
+  p.catch(() => { if (lineMemo.get(key) === p) lineMemo.delete(key); });
+  while (lineMemo.size > cap) {
+    const oldest = lineMemo.keys().next().value;
+    if (oldest === undefined || oldest === key) break;
+    lineMemo.delete(oldest);
   }
   return p;
 }
@@ -81,8 +101,8 @@ export const fetchLines = () =>
     import.meta.env.VITE_MOCK === "1" ? (await import("./mock")).mockLines() : staticJSON(`${STATIC_BASE}/lines.json`, b => Array.isArray(b.lines) && b.lines.length > 0));
 
 export const fetchLineStatic = (line: string) =>
-  once("line:" + line, async (): Promise<LineStatic> =>
-    import.meta.env.VITE_MOCK === "1" ? (await import("./mock")).mockLineStatic(line) : staticJSON(lineStaticUrl(line), b => isObj(b.variants) && isObj(b.stops)));
+  onceLine("line:" + line, async (): Promise<LineStatic> =>
+    import.meta.env.VITE_MOCK === "1" ? (await import("./mock")).mockLineStatic(line) : staticJSON(lineStaticUrl(line), b => isObj(b.variants) && isObj(b.stops)), 48);
 
 // The cards' data goes through one cache: a card opened again shows the last answer at once (peek)
 // and asks again only past the server's cache time.
@@ -127,23 +147,41 @@ export const STOP_CACHE_TTL_MS = 3 * 3600 * 1000;
 export interface CachedStopResult extends FetchResult { cached?: true }
 interface StoredStopEntry { id: string; at: number; body: Record<string, unknown> }
 
+let stopStore: { storage: Storage; entries: StoredStopEntry[] } | null = null;
+let stopFlushTimer: ReturnType<typeof setTimeout> | undefined;
+const stopStorage = (): Storage | null => {
+  try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; }
+};
+// The parsed board cache is kept in memory and written back on a short debounce: polling a stop no longer
+// parses and stringifies the entire list on every read/write. A new Storage object (tests, storage reset) reloads.
 function loadStopStore(): StoredStopEntry[] {
+  const storage = stopStorage();
+  if (!storage) return [];
+  if (stopStore && stopStore.storage === storage) return stopStore.entries;
+  let entries: StoredStopEntry[] = [];
   try {
-    if (typeof localStorage === "undefined") return [];
-    const raw = localStorage.getItem(STOP_CACHE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((e): e is StoredStopEntry =>
-      !!e && typeof e === "object" && typeof e.id === "string" && typeof e.at === "number" && isObj(e.body)) : [];
-  } catch { return []; }
+    const raw = storage.getItem(STOP_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) entries = parsed.filter((e): e is StoredStopEntry =>
+        !!e && typeof e === "object" && typeof e.id === "string" && typeof e.at === "number" && isObj(e.body));
+    }
+  } catch { /* corrupt cache */ }
+  stopStore = { storage, entries };
+  return entries;
 }
 
-function saveStopStore(entries: StoredStopEntry[]): void {
-  try {
-    if (typeof localStorage === "undefined") return;
-    localStorage.setItem(STOP_CACHE_KEY, JSON.stringify(entries));
-  } catch { /* private mode / quota */ }
+function flushStopStore(): void {
+  if (stopFlushTimer !== undefined) { clearTimeout(stopFlushTimer); stopFlushTimer = undefined; }
+  const storage = stopStorage(), st = stopStore;
+  if (!storage || !st || st.storage !== storage) return;
+  try { storage.setItem(STOP_CACHE_KEY, JSON.stringify(st.entries)); } catch { /* private mode / quota */ }
 }
+function scheduleStopFlush(): void {
+  if (stopFlushTimer !== undefined) return;
+  stopFlushTimer = setTimeout(() => { stopFlushTimer = undefined; flushStopStore(); }, 250);
+}
+if (typeof window !== "undefined") window.addEventListener("pagehide", flushStopStore);
 
 function stopUpdatedMs(body: Record<string, unknown>, fallbackMs: number): number {
   const u = body.updated_at;
@@ -154,10 +192,16 @@ export function writeCachedStop(id: string, body: unknown, nowMs = Date.now()): 
   if (!isObj(body) || !Array.isArray(body.arrivals) || boardPending(body)) return;
   const updated = body.updated_at;
   if (typeof updated !== "number" || !Number.isFinite(updated) || updated <= 0) return;
-  const entries = loadStopStore().filter(e => e.id !== id && nowMs - stopUpdatedMs(e.body, e.at) <= STOP_CACHE_TTL_MS);
+  const entries = loadStopStore();
+  let keep = 0;
+  for (const e of entries) {
+    if (e.id === id || nowMs - stopUpdatedMs(e.body, e.at) > STOP_CACHE_TTL_MS) continue;
+    entries[keep++] = e;
+  }
+  entries.length = keep;
   entries.push({ id, at: nowMs, body });
   while (entries.length > STOP_CACHE_MAX) entries.shift();
-  saveStopStore(entries);
+  scheduleStopFlush();
 }
 
 export function readCachedStop(id: string, nowMs = Date.now()): CachedStopResult | undefined {

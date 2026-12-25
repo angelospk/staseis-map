@@ -211,6 +211,9 @@ export class AppState {
   private tripRemindTimer: ReturnType<typeof setTimeout> | undefined;
   // The trip being followed on the map («Ακολούθησέ τη»), and a timed trip the planner should open again.
   tripFollow = $state.raw<TripFollow | null>(null);
+  // Whether the planner page is open (Panel), and how the map's empty tap closes it.
+  plannerOpen = $state(false);
+  closePlanner: () => void = () => {};
   tripRerouteBusy = $state(false);
   tripRerouteError = $state<string | null>(null);
   tripRerouteUndo = $state.raw<TripFollow | null>(null);
@@ -379,6 +382,9 @@ export class AppState {
 
   private clock = new ClockOffset();
   private pollers = new Map<string, LinePoller>();
+  // The lines the planner put on the map (showTrip): they leave with the trip when it is closed or cleared.
+  private tripPicked: string[] = [];
+  markTripPick(id: string) { if (!this.tripPicked.includes(id)) this.tripPicked.push(id); }
   private cityPoller: LinePoller<CityLive> | null = null;
   private cityTiles = new CityTiles();
   private tileSeq = 0;               // only the last view change publishes
@@ -607,11 +613,27 @@ export class AppState {
   // and keeps its live data so its onboard marker remains available while the card is closed.
   private closeLine(id: string) {
     this.setFocus(id, null);
-    if (this.followStarted.has(id)) return;
-    this.pollers.get(id)?.stop();
-    this.empty.delete(id);
-    const { [id]: _, ...rest } = this.live;
-    this.live = rest;
+    if (!this.followStarted.has(id)) {
+      this.pollers.get(id)?.stop();
+      this.empty.delete(id);
+      const { [id]: _, ...rest } = this.live;
+      this.live = rest;
+    }
+    if (!this.selected.includes(id) && this.tempLine !== id && !this.followStarted.has(id)
+      && !this.alert?.lines.some(l => l.line === id)) this.dropStatic(id);
+  }
+
+  private dropStatic(id: string) {
+    if (!(id in this.statics)) return;
+    const { [id]: _, ...rest } = this.statics;
+    this.statics = rest;
+  }
+
+  // Keep the static route files of the lines on the map (and alert lines); free the rest after a trip or a close.
+  private pruneStatics() {
+    const keep = new Set<string>([...this.selected, ...(this.tempLine ? [this.tempLine] : []), ...this.followStarted,
+      ...(this.alert?.lines.map(l => l.line) ?? [])]);
+    for (const id of Object.keys(this.statics)) if (!keep.has(id)) this.dropStatic(id);
   }
 
   setCityOn(on: boolean) {
@@ -995,6 +1017,8 @@ export class AppState {
     for (const id of this.selected) if (!ids.includes(id)) this.closeLine(id);
     const added = ids.filter(id => !this.selected.includes(id));
     this.selected = ids;
+    this.tripPicked = ids;
+    this.pruneStatics();
     this.writeUrl();
     for (const id of added) this.startLine(id);
     for (const l of keep) this.setFocus(l.id, l.variants);
@@ -1016,9 +1040,33 @@ export class AppState {
     this.dropTemp();
     for (const id of this.selected) this.closeLine(id);
     this.selected = [];
+    this.tripPicked = [];
+    this.pruneStatics();
     this.writeUrl();
     ++this.tripGen;   // a fit still waiting for the lines of an older trip must not move the map
     this.tripPlan = fc;
+  }
+
+  // Leave a planned or followed trip: its path, stop pins, ends and any planner-chosen lines leave the map.
+  clearTrip() {
+    this.tripPreviewLeg = null;
+    this.tripStops = [];
+    this.tripPlan = null;
+    this.tripEnds = null;
+    if (this.tripFollow) {
+      this.tripFollow = null;
+      this.tripRerouteUndo = null;
+      this.syncFollowLines(null);
+    }
+    const picked = this.tripPicked;
+    this.tripPicked = [];
+    const drop = picked.filter(id => this.selected.includes(id));
+    if (drop.length) {
+      this.selected = this.selected.filter(id => !drop.includes(id));
+      for (const id of drop) this.closeLine(id);
+      this.writeUrl();
+      this.pruneStatics();
+    }
   }
 
   constructor() {
@@ -1168,9 +1216,7 @@ export class AppState {
     this.tripFollow = { ...f, camera: on };
   }
   stopTripFollow() {
-    this.tripPreviewLeg = null;
-    this.tripFollow = null;
-    this.syncFollowLines(null);
+    this.clearTrip();
   }
   // «Όλα τα βήματα» (TripFocusOverlay): back to the planner with this trip's steps open.
   openTripSteps() {

@@ -38,7 +38,10 @@ const byLine = (a: string, b: string) => a.localeCompare(b, "el", { numeric: tru
 // Stops grouped by name; one name far apart (ΕΚΚΛΗΣΙΑ) is several places. A stop joins a group only
 // near its first stop, so a chain of stops cannot stretch a place across a district. Stops are taken
 // south to north, so the result does not depend on their order in the index.
+const placesCache = new WeakMap<TripIndex, Place[]>();
 export function places(ix: TripIndex): Place[] {
+  const cached = placesCache.get(ix);
+  if (cached) return cached;
   const lines = ix.s.map(() => new Set<string>());
   for (const [line, vs] of Object.entries(ix.l)) for (const seq of Object.values(vs)) for (const k of seq) lines[k]?.add(line);
   const order = ix.s.map((_, k) => k).sort((a, b) => ix.s[a][1] - ix.s[b][1] || ix.s[a][2] - ix.s[b][2] || a - b);
@@ -54,7 +57,9 @@ export function places(ix: TripIndex): Place[] {
     g.place.pts.push(p);
     for (const l of lines[k]) g.lines.add(l);
   }
-  return [...groups.values()].flat().map(g => ({ ...g.place, lines: [...g.lines].sort(byLine) }));
+  const out = [...groups.values()].flat().map(g => ({ ...g.place, lines: [...g.lines].sort(byLine) }));
+  placesCache.set(ix, out);
+  return out;
 }
 
 const folded = new WeakMap<Place, string>();
@@ -321,7 +326,10 @@ export function termini(ix: TripIndex, line: string, variantIds: string[]): stri
 export function toggleTripLine(app: AppState, t: TripLine) {
   const was = app.selected.includes(t.line);
   app.toggleLine(t.line);
-  if (!was && app.selected.includes(t.line)) app.setFocus(t.line, t.variants.map(v => v.id));
+  if (!was && app.selected.includes(t.line)) {
+    app.markTripPick(t.line);
+    app.setFocus(t.line, t.variants.map(v => v.id));
+  }
 }
 
 // Metro, ISAP and tram stations as places to start or end at, with their lines; one place for the

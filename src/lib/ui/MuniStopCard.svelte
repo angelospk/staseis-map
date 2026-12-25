@@ -8,6 +8,7 @@
   import { athensClock, type MuniLine, type MuniTimetable } from "../muniTimes";
   import { stopRows } from "../muniLine";
   import Back from "./Back.svelte";
+  import Icon from "./Icon.svelte";
 
   let { app }: { app: AppState } = $props();
 
@@ -54,6 +55,15 @@
     if (items.length) app.muniReport = { stop: name, items };
   };
   const chipText = (ref: string | null) => ref ?? "Δ";
+  function plan(end: "to" | "from") {
+    if (!stop) return;
+    const p = {
+      label: name, pts: [[stop.lat, stop.lon] as [number, number]],
+      lines: rows.map(r => r.ref ?? r.card), kind: "stop" as const,
+    };
+    app.closeCards();
+    if (end === "to") app.tripTo = p; else app.tripFrom = p;
+  }
 </script>
 
 <svelte:window onkeydown={e => { if (e.key === "Escape" && card && !app.muniReport) app.closeCards(); }} />
@@ -74,6 +84,12 @@
       <p>Η στάση δεν βρέθηκε.</p>
     {:else}
       <span class="sched">Δημοτική συγκοινωνία · προγραμματισμένα, όχι live</span>
+      {#if app.cityInfo.plan}
+        <div class="acts">
+          <button type="button" onclick={() => plan("to")}><Icon name="route" size={16} />Πώς πάω εκεί</button>
+          <button type="button" onclick={() => plan("from")}><Icon name="area" size={16} />Ταξίδι από εδώ</button>
+        </div>
+      {/if}
       <ul class="arr" aria-label="Επόμενα δρομολόγια">
         {#each rows as r, i (i)}
           <li><button type="button" class="row" onclick={() => open(r.card, r.dir)}>
@@ -107,6 +123,11 @@
   .sub { margin: 2px 0 0; font-size: 13px; }
   .sched { display: inline-block; margin-bottom: 4px; padding: 2px 7px; border-radius: 4px; background: var(--control);
     font-size: 11px; font-weight: 600; }
+  .acts { display: flex; gap: 8px; min-height: 36px; margin: 4px 0 6px; }
+  .acts button { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px;
+    padding: 0 10px; border: 0; border-radius: 10px; background: var(--control); color: var(--fg); font: inherit; font-size: 13px;
+    font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .acts button:hover { background: var(--control-hover); }
   .chip { flex: none; min-width: 40px; padding: 5px 7px; border-radius: 7px; background: #8c7fa6; color: #fff;
     font-size: 13px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; box-sizing: border-box; }
   ul { list-style: none; margin: 0; padding: 0; }

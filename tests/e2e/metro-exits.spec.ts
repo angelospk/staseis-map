@@ -139,6 +139,13 @@ test("a planner trip names the entrance and exit nearest to the walk before and 
   const exit = steps.getByRole("listitem").filter({ hasText: "Έξοδος από τον σταθμό Ευαγγελισμός" });
   await expect(exit).toContainText("Έξοδος: Βασιλίσσης Σοφίας/Ριζάρη");
   await expect(exit.getByRole("img", { name: "Ανελκυστήρας" })).toBeVisible();
+  // The exit step is not a boarding stop: it does not open the station board/card or leave the steps.
+  await expect(exit.locator("button.stile")).toHaveCount(0);
+  const url = page.url();
+  await exit.locator(".stile").click();
+  await expect(page.locator(".inline-board")).toHaveCount(0);
+  await expect(steps).toBeVisible();
+  expect(page.url()).toBe(url);
   // The opened trip moves the map onto its metro ride: only map tiles and label fonts may be missing from the recording.
   expect(net.missing.filter(u => !NO_TRIP_MISSING.test(u))).toEqual([]);
   expect(net.errors.filter(e => !MAP_404.test(e))).toEqual([]);

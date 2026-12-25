@@ -164,6 +164,7 @@ export function estimateRiderProgress(o: RiderProgressOptions): RiderProgress | 
 export interface FuseOnboardOptions {
   backendPosition: LngLat;
   route: LngLat[];
+  routeCum?: number[];
   riderAlongM: number;
   backendAlongM?: number | null;
   backendAgeS?: number;
@@ -173,7 +174,7 @@ export interface FuseOnboardOptions {
 export function fuseOnboardBusPosition(o: FuseOnboardOptions): LngLat {
   const { backendPosition, route, riderAlongM, riderOffRouteM = 0 } = o;
   if (route.length < 2 || !Number.isFinite(riderAlongM) || riderOffRouteM > 120) return backendPosition;
-  const cum = cumulativeLL(route), length = cum[cum.length - 1] ?? 0;
+  const cum = o.routeCum ?? cumulativeLL(route), length = cum[cum.length - 1] ?? 0;
   if (!Number.isFinite(length) || length <= 0) return backendPosition;
   let base = o.backendAlongM ?? null;
   if (base == null) {

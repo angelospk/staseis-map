@@ -30,7 +30,7 @@
   import { titleCase } from "../nearby";
   import { haloFC, hasLiveQuality, levelClass, levelsByKey, segmentText, type QualityLevel, type Segment, type VehicleQuality } from "../liveQuality";
   import type { LineStatic, Variant } from "../types";
-  import type { Itinerary, PlanResponse, PlanStep } from "../plan";
+  import type { Itinerary, PlanLeg, PlanResponse, PlanStep } from "../plan";
   import type { AppState, TripFollow } from "../state.svelte";
   import SpeedLegend from "../ui/SpeedLegend.svelte";
   import { baseGuard, boldFont, lightenDark, styleUrl, type Provider } from "./basemap";
@@ -63,6 +63,8 @@
   let map = $state.raw<MlMap>();
   // The map has its style and our layers; false while a new style (the other theme) loads.
   let loaded = $state(false);
+  // Signatures of the last GeoJSON written to each source: unchanged frames skip the worker round-trip and repaint.
+  let lastCitySig = "", lastTrailSig = "", lastTrainSig = "";
   // Moves the map to a tapped stop or vehicle (set once the map is up).
   let focusOn: (at: LngLat, min: number) => void = () => {};
   let noWebGL = $state(false);
@@ -404,6 +406,8 @@
     addLayers(m);
     addMeAcc(m);
     if (me) showAcc(m, me.fix);
+    lastCitySig = lastTrailSig = lastTrainSig = "";
+    nextCityAt = 0;
     nextDue = 0;   // the city layer and the trails start empty: draw them now
     cityWasEmpty = trailsWereEmpty = true;
     loaded = true;
@@ -591,9 +595,15 @@
       layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-width": 24, "line-opacity": 0 } }, under);
   }
 
+  const layerShown = (m: MlMap, id: string) => {
+    if (!m.getLayer(id)) return false;
+    const v = m.getLayoutProperty(id, "visibility");
+    return v == null || v === "visible";
+  };
+
   // The train under a click (finger margin r), the nearest if several.
   function nearestTrain(m: MlMap, p: { x: number; y: number }, r: number) {
-    if (!app.railShown || app.tripFocus || app.tripLineFocus) return null;
+    if (!app.railShown || !layerShown(m, "train-dot")) return null;
     const hits = m.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers: ["train-dot"] });
     const d = (f: (typeof hits)[number]) => {
       const q = m.project((f.geometry as GeoJSON.Point).coordinates as [number, number]);
@@ -610,7 +620,9 @@
 
   // The metro or suburban station under a click, with a finger-sized margin r; the nearest if several.
   function nearestStation(m: MlMap, p: { x: number; y: number }, r = 10) {
-    const hits = m.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers: ["metro-station", "suburban-station"] });
+    const layers = ["metro-station", "suburban-station"].filter(id => layerShown(m, id));
+    if (!layers.length) return null;
+    const hits = m.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers });
     const d = (f: (typeof hits)[number]) => {
       const q = m.project((f.geometry as GeoJSON.Point).coordinates as [number, number]);
       return Math.hypot(q.x - p.x, q.y - p.y);
@@ -624,7 +636,7 @@
 
   // The bus stop under a click, with a finger-sized margin; the nearest if several.
   function nearestBusStop(m: MlMap, p: { x: number; y: number }, r = 10) {
-    if (!m.getLayer("bus-stop") || m.getZoom() < STOPS_ZOOM) return null;
+    if (!layerShown(m, "bus-stop") || m.getZoom() < STOPS_ZOOM) return null;
     const hits = m.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers: ["bus-stop"] });
     const d = (f: (typeof hits)[number]) => {
       const q = m.project((f.geometry as GeoJSON.Point).coordinates as [number, number]);
@@ -639,7 +651,7 @@
 
   // The city vehicle under a click, with a finger-sized margin; the nearest if several.
   function nearestCity(m: MlMap, p: { x: number; y: number }) {
-    if (!m.getLayer("city-dot") || m.getLayoutProperty("city-dot", "visibility") === "none") return null;
+    if (!layerShown(m, "city-dot")) return null;
     const r = 12;
     const hits = m.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers: ["city-dot"] });
     let best = null, bestD = Infinity;
@@ -785,7 +797,7 @@
   // the tab is hidden. Off-screen city vehicles are not stepped: they snap when they come back.
   // With motion off, every vehicle is drawn at its last fix; a move to a new fix leaves a trail.
   let raf = 0, frameTimer: ReturnType<typeof setTimeout> | undefined, mapAlive = false;
-  let nextDue = 0, lastTrainsAt = 0, cityWasEmpty = true, trailsWereEmpty = true;
+  let nextDue = 0, nextCityAt = 0, lastTrainsAt = 0, cityWasEmpty = true, trailsWereEmpty = true;
   // Every vehicle's drawn heading turns toward its true one (turn.ts): no pointer or arrow snaps round.
   const turners = new Turners();
   const turnersTrain = new Set<string>();
@@ -806,19 +818,35 @@
     }
   }
   // The followed trip's active ride on a bus line, with the static variant that matches its leg.
-  function activeFollowRide(f: TripFollow | null) {
+  // The heavy route resolution is cached per step/static file: the frame loop runs many times per second.
+  type FollowRide = {
+    line: string; variantId: string; fromIdx: number; toIdx: number;
+    route: LngLat[]; startM: number; leg: PlanLeg; cum: number[];
+  };
+  let followRideCache: { key: string; st: LineStatic | undefined; val: FollowRide | null } | null = null;
+  function activeFollowRide(f: TripFollow | null): FollowRide | null {
     const step = f?.steps[f.active];
     if (!f || !step || step.kind !== "ride" || step.ride.kind !== "bus") return null;
     const line = busNative(step.ride.line);
     const st = app.statics[line];
-    if (!st) return null;
-    const leg = rideLegForStep(f.it, step);
-    if (!leg) return null;
-    const rv = resolveRideVariant(st, leg);
-    if (!rv) return null;
-    const legRoute = variantLegRoute(st, rv.variantId, rv.fromIdx, rv.toIdx);
-    return legRoute ? { line, variantId: rv.variantId, fromIdx: rv.fromIdx, toIdx: rv.toIdx, route: legRoute.route, startM: legRoute.startM, leg } : null;
+    const key = `${f.itKey}|${f.active}|${line}`;
+    if (followRideCache && followRideCache.key === key && followRideCache.st === st) return followRideCache.val;
+    let val: FollowRide | null = null;
+    if (st) {
+      const leg = rideLegForStep(f.it, step);
+      if (leg) {
+        const rv = resolveRideVariant(st, leg);
+        if (rv) {
+          const legRoute = variantLegRoute(st, rv.variantId, rv.fromIdx, rv.toIdx);
+          if (legRoute) val = { line, ...rv, route: legRoute.route, startM: legRoute.startM, leg, cum: cumulativeLL(legRoute.route) };
+        }
+      }
+    }
+    followRideCache = { key, st, val };
+    return val;
   }
+  type Onboard = { key: string; route: LngLat[]; routeCum: number[]; riderAlongM: number; offRouteM: number };
+  let onboardCache: { fix: Fix; key: string; live: unknown; route: LngLat[]; val: Onboard | null } | null = null;
   function frame() {
     raf = 0;
     const m = map;
@@ -826,30 +854,42 @@
     if (!m || !loaded || document.hidden) return;
     if (t < nextDue) { scheduleNext(nextDue - t); return; }
     const now = app.serverMs() / 1000, z = m.getZoom(), mpp = M_PER_PX_Z0 / 2 ** z;
+    // City dots and trains are background at route-fit zooms: publish them when they have moved enough to matter
+    // instead of repainting the whole map every frame (detailed lines and the rider still move at the frame cadence).
+    // While a route is studied from further out they stay visible as context, but repaint much less often.
+    const baseDelay = Math.min(4000, Math.max(33, (0.75 * mpp / 15) * 1000));
+    const mapDelay = (app.tripFocus || app.tripLineFocus) && z < 14 ? Math.max(12_000, baseDelay) : baseDelay;
+    const mapDue = t >= nextCityAt;
     const reduced = reducedMotion.matches;
     // Onboard bus marker fusion (#128): under a followed active ride with a fresh device fix, the
     // closest bus of that line and variant moves forward with the rider when its backend fix lags.
-    let onboard: { key: string; route: LngLat[]; riderAlongM: number; offRouteM: number } | null = null;
-    const fr = activeFollowRide(app.tripFollow);
+    let onboard: Onboard | null = null;
+    const fr = app.myFix ? activeFollowRide(app.tripFollow) : null;
     if (fr && app.myFix) {
-      const prog = app.riderProgress(fr.line, fr.variantId, app.myFix, fr.fromIdx, fr.toIdx);
-      if (prog) {
-        const cum = cumulativeLL(fr.route);
-        const riderAlongM = prog.alongM - fr.startM;
-        const live = new Map((app.live[fr.line]?.vehicles ?? []).map(v => [v.id, v]));
-        let bestKey = "", bestGap = Infinity;
-        for (const e of fleet.entries.values()) {
-          if (e.line !== fr.line) continue;
-          // A live vehicle can name a temporary pattern id; the static variant is its route_code.
-          const routeCode = live.get(e.id)?.route_code;
-          if (e.variant !== fr.variantId && routeCode !== fr.variantId) continue;
-          const base = project(fr.route, cum, e.pos);
-          if (base.off > 120) continue;
-          const gap = Math.abs(base.s - riderAlongM);
-          if (gap < bestGap) { bestGap = gap; bestKey = e.key; }
+      const live = app.live[fr.line];
+      const key = `${fr.line}|${fr.variantId}|${fr.fromIdx}|${fr.toIdx}|${app.tripFollow?.itKey}:${app.tripFollow?.active}`;
+      if (!onboardCache || onboardCache.fix !== app.myFix || onboardCache.key !== key || onboardCache.live !== live || onboardCache.route !== fr.route) {
+        let val: Onboard | null = null;
+        const prog = app.riderProgress(fr.line, fr.variantId, app.myFix, fr.fromIdx, fr.toIdx);
+        if (prog) {
+          const riderAlongM = prog.alongM - fr.startM;
+          const liveMap = new Map((live?.vehicles ?? []).map(v => [v.id, v]));
+          let bestKey = "", bestGap = Infinity;
+          for (const e of fleet.entries.values()) {
+            if (e.line !== fr.line) continue;
+            // A live vehicle can name a temporary pattern id; the static variant is its route_code.
+            const routeCode = liveMap.get(e.id)?.route_code;
+            if (e.variant !== fr.variantId && routeCode !== fr.variantId) continue;
+            const base = project(fr.route, fr.cum, e.pos);
+            if (base.off > 120) continue;
+            const gap = Math.abs(base.s - riderAlongM);
+            if (gap < bestGap) { bestGap = gap; bestKey = e.key; }
+          }
+          if (bestKey) val = { key: bestKey, route: fr.route, routeCum: fr.cum, riderAlongM, offRouteM: prog.offRouteM };
         }
-        if (bestKey) onboard = { key: bestKey, route: fr.route, riderAlongM, offRouteM: prog.offRouteM };
+        onboardCache = { fix: app.myFix, key, live, route: fr.route, val };
       }
+      onboard = onboardCache.val;
     }
     let cull: ((p: LngLat) => boolean) | null = null;
     if (z >= 12) {
@@ -862,6 +902,7 @@
     const turnNow = t / 1000;
     const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
     const trails: GeoJSON.Feature<GeoJSON.LineString>[] = [];
+    let citySig = "", trailSig = "";
     const s = app.selection, selKey = s?.kind === "vehicle" ? `${s.line}/${s.id}` : null, only = app.only;
     const hideOthers = !!s && app.others === "hide";
     const still = !app.motion;
@@ -891,7 +932,7 @@
       if (onboard && e.key === onboard.key) {
         const raw = pos;
         pos = fuseOnboardBusPosition({
-          backendPosition: raw, route: onboard.route, riderAlongM: onboard.riderAlongM,
+          backendPosition: raw, route: onboard.route, routeCum: onboard.routeCum, riderAlongM: onboard.riderAlongM,
           backendAgeS: Math.max(0, now - e.at), riderOffRouteM: onboard.offRouteM,
         });
         const shown = doms.get(e.key);
@@ -900,8 +941,11 @@
       if (moved) fixing = true;
       // A trail is drawn like its vehicle: not for one filtered out, hidden or dimmed by a selection.
       const o = dom || !s || app.others === "normal" || e.key === selKey || (s.kind === "route" && e.line === s.line) ? 1 : app.others === "dim" ? 0.22 : 0;
-      if (trail && shown && o && trail.geom.length > 1)
-        trails.push({ type: "Feature", geometry: { type: "LineString", coordinates: trail.geom }, properties: { alpha: trail.alpha * o, dom } });
+      if (trail && shown && o && trail.geom.length > 1) {
+        const alphaOut = trail.alpha * o;
+        trails.push({ type: "Feature", geometry: { type: "LineString", coordinates: trail.geom }, properties: { alpha: alphaOut, dom } });
+        trailSig += `${e.key}|${trail.geom.map(p => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join(";")}|${alphaOut.toFixed(2)}|${dom ? 1 : 0}\n`;
+      }
       if (dom) {
         const d = drawDom(e, pos, still, now, turnNow);
         d.wrap.classList.toggle("filtered", !shown);
@@ -909,29 +953,47 @@
         if (d.el.style.opacity !== fade) d.el.style.opacity = fade;
       }
       else {
-        const h = turners.toward(e.key, headingOf(e, still, now), turnNow);
+        // The city pointer layer only shows from zoom 13: no need to turn headings it does not draw.
+        const h = dom || z >= 13 ? turners.toward(e.key, headingOf(e, still, now), turnNow) : null;
+        const stale = isStalePos(now - e.at);
+        const fade = alpha < 1 ? Math.round(alpha * 100) / 100 : 1;
         features.push({ type: "Feature", geometry: { type: "Point", coordinates: pos },
-          properties: { line: e.line, id: e.id, cls: e.cls, mode: app.lineInfo.get(e.line)?.kind ?? "bus", stale: isStalePos(now - e.at), ...(h != null && { h }), ...(alpha < 1 && { fade: Math.round(alpha * 100) / 100 }) } });
+          properties: { line: e.line, id: e.id, cls: e.cls, mode: app.lineInfo.get(e.line)?.kind ?? "bus", stale, ...(h != null && { h }), ...(fade < 1 && { fade }) } });
+        citySig += `${e.key}|${pos[0].toFixed(6)},${pos[1].toFixed(6)}|${e.cls}|${stale ? 1 : 0}|${h == null ? "" : h.toFixed(1)}|${fade}\n`;
       }
     }
     for (const [k, d] of doms) {
       const e = fleet.entries.get(k);
       if (!e || !owned.has(e.line)) { d.marker.remove(); doms.delete(k); }
     }
-    if (app.cityOn && (features.length || !cityWasEmpty)) {
-      (m.getSource("city") as GeoJSONSource).setData({ type: "FeatureCollection", features });
-      cityWasEmpty = !features.length;
+    if (app.cityOn) {
+      if (mapDue) {
+        if (citySig !== lastCitySig) {
+          (m.getSource("city") as GeoJSONSource).setData({ type: "FeatureCollection", features });
+          lastCitySig = citySig;
+        }
+        cityWasEmpty = !features.length;
+        nextCityAt = t + mapDelay;
+      }
+    } else {
+      lastCitySig = "";
+      nextCityAt = 0;
+      if (!cityWasEmpty) {
+        (m.getSource("city") as GeoJSONSource).setData(EMPTY);
+        cityWasEmpty = true;
+      }
     }
-    const trainCadence = z >= 15 ? 100 : 450;
+    const trainCadence = mapDelay;
     if ((app.stasyTrains.length || app.suburbanTrains.length || !trainsWereEmpty) && (t - lastTrainsAt >= trainCadence || !app.stasyTrains.length && !app.suburbanTrains.length)) {
       drawTrains();
       lastTrainsAt = t;
       trainsWereEmpty = !app.stasyTrains.length && !app.suburbanTrains.length;
     }
-    if (trails.length || !trailsWereEmpty) {
+    if (trailSig !== lastTrailSig) {
       (m.getSource("trails") as GeoJSONSource).setData({ type: "FeatureCollection", features: trails });
-      trailsWereEmpty = !trails.length;
+      lastTrailSig = trailSig;
     }
+    trailsWereEmpty = !trails.length;
     if (me) {
       me.mover.reduced = reduced;
       const r = me.mover.step(Date.now() / 1000);
@@ -939,13 +1001,15 @@
       if (me.mover.fixing) fixing = true;
       if (follow && !m.isMoving()) m.setCenter(r.pos, { follow: true });   // not during the fly-to or a gesture
     }
-    // Corrections and trails: 30 fps close up; zoomed out, where they are a few pixels and every frame
-    // steps the whole city, 4 fps.
+    // Corrections and trails: 20 fps close up; zoomed out, where they are a few pixels and every frame
+    // steps the whole city, 4 fps. Turning headings only asks for a modest cadence: hundreds of vehicles
+    // turning somewhere in the city must not hold the whole map at 30 fps.
     // With motion off nothing steps: between fixes (a new one leaves a trail, fast again) once a second is enough.
-    if (turners.busy) fixing = true;   // a turn under way: smooth to its end
     if (fleet.entries.size + 200 < turners.size) turners.keep([...fleet.entries.keys(), ...turnersTrain]);
     const idle = still ? 1000 : Math.min(1000, Math.max(16, (0.5 * mpp / 20) * 1000));
-    const delay = fixing ? Math.min(idle, z >= 13 ? 33 : 250) : idle;
+    const turnCap = z >= 13 ? 150 : 400;
+    const delay = fixing ? Math.min(idle, z >= 13 ? 50 : 250)
+      : turners.busy ? Math.min(idle, turnCap) : idle;
     nextDue = t + delay;
     scheduleNext(delay);
   }
@@ -1220,7 +1284,7 @@
       }
       if ((e.originalEvent.target as Element | null)?.closest?.(".bus")) return;
       // A planned trip's leg: highlight its step in the planner, never move the camera.
-      const planLeg = app.tripPlan && app.tripFollow == null
+      const planLeg = app.tripPlan && app.tripFollow == null && layerShown(m, "trip-plan-hit")
         ? m.queryRenderedFeatures(e.point, { layers: ["trip-plan-hit"] }).find(f => f.properties.step != null) : null;
       if (planLeg) {
         popup.remove();
@@ -1232,8 +1296,9 @@
         popup.remove();
         return openTrain(onTrain);
       }
+      const stopsShown = layerShown(m, "stops");
       const onStation = nearestStation(m, e.point, 3);
-      if (onStation && !m.queryRenderedFeatures(e.point, { layers: ["stops"] }).length) {   // a line's stop is drawn over it
+      if (onStation && !(stopsShown && m.queryRenderedFeatures(e.point, { layers: ["stops"] }).length)) {   // a line's stop is drawn over it
         popup.remove();
         return openStation(onStation);
       }
@@ -1243,7 +1308,7 @@
         openMapCard(busVehicleCard(String(city.properties.line), String(city.properties.id)));
         return;
       }
-      const stop = m.queryRenderedFeatures(e.point, { layers: ["stops"] })[0];
+      const stop = stopsShown ? m.queryRenderedFeatures(e.point, { layers: ["stops"] })[0] : undefined;
       if (stop) {
         // Its card at once: it shows from the stop's board until the stop index loads (AppState.show, which also
         // drops a late index answer once another card is on top).
@@ -1264,12 +1329,13 @@
         openStation(station);
         return;
       }
-      const train = nearestTrain(m, e.point, 12);
+      const train = onTrain ? null : nearestTrain(m, e.point, 12);
       if (train) {
         popup.remove();
         return openTrain(train);
       }
-      const halo = m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ["route-halo"] })[0];
+      const halo = layerShown(m, "route-halo")
+        ? m.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ["route-halo"] })[0] : undefined;
       if (halo) {
         const p = halo.properties, el = document.createElement("div");
         el.className = "segpop q";
@@ -1283,9 +1349,9 @@
         popup.setLngLat(e.lngLat).setDOMContent(el).addTo(m);
         return;
       }
-      const route = m.queryRenderedFeatures(e.point, { layers: ["routes-hit"] })[0];
+      const route = layerShown(m, "routes-hit") ? m.queryRenderedFeatures(e.point, { layers: ["routes-hit"] })[0] : undefined;
       if (route) return openMapCard(routeCard(String(route.properties.line), String(route.properties.variant)));
-      if (app.municipalOn) {
+      if (app.municipalOn && (layerShown(m, "municipal-stop") || layerShown(m, "municipal-hit"))) {
         const near = (r: number) => m.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]],
           { layers: ["municipal-stop", "municipal-hit"] });
         const hits = near(10), muni = hits.find(f => f.properties.kind === "stop") ?? hits[0];
@@ -1296,7 +1362,7 @@
         if (c) { popup.remove(); return openMapCard(c); }
       }
       const box: [[number, number], [number, number]] = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
-      const seg = app.speedOn ? m.queryRenderedFeatures(box, { layers: ["speed"] })[0] : undefined;
+      const seg = app.speedOn && layerShown(m, "speed") ? m.queryRenderedFeatures(box, { layers: ["speed"] })[0] : undefined;
       if (seg) {
         const p = seg.properties;
         const kmh = (v: unknown) => (v == null ? "–" : `${Math.round(Number(v))}`);
@@ -1309,7 +1375,10 @@
       const at: [number, number] = [e.lngLat.lat, e.lngLat.lng];
       const runEmpty = () => {
         if (disposed || app.stopFix || app.addressPin || Boolean(app.finder)) return;
-        if (emptyMapAction(app.stack.length, !!document.querySelector(".popwrap.planner")) === "close") app.closeCards();
+        if (emptyMapAction(app.stack.length, !!document.querySelector(".popwrap.planner")) === "close") {
+          app.closeCards();
+          if (app.plannerOpen) app.closePlanner();
+        }
         else app.pinNearby(at);
       };
       pendingPinTimer = setTimeout(() => {
@@ -1323,6 +1392,7 @@
     }
     // Hovering a leg of the planned trip previews its step; leaving clears it, with no camera move.
     let hoverPlanLeg: number | null = null;
+    let lastMoveAt = -Infinity;
     const clearHoverPlanLeg = () => {
       if (hoverPlanLeg == null) return;
       const k = hoverPlanLeg;
@@ -1331,6 +1401,9 @@
     };
     m.on("mousemove", e => {
       if (!loaded || app.tripFollow != null || !app.tripPlan || (e.originalEvent as MouseEvent).buttons) { clearHoverPlanLeg(); return; }
+      const now = performance.now();
+      if (now - lastMoveAt < 50) return;
+      lastMoveAt = now;
       const hit = m.queryRenderedFeatures(e.point, { layers: ["trip-plan-hit"] }).find(f => f.properties.step != null);
       const k = hit ? Number(hit.properties.step) : null;
       if (k === hoverPlanLeg) return;
@@ -1459,14 +1532,13 @@
 
   $effect(() => {
     const vis = app.railShown ? "visible" : "none";
-    const focus = app.tripFocus || app.tripLineFocus;
     if (loaded) for (const id of ["train-sel", "train-edge", "train-dot", "train-hole", "train-heading", "train-age", "train-route", "train-route-2", "train-route-casing", "metro-station", "metro-station-glyph", "metro-label",
-      "suburban-station", "suburban-label"]) map!.setLayoutProperty(id, "visibility", focus ? "none" : vis);
+      "suburban-station", "suburban-label"]) map!.setLayoutProperty(id, "visibility", vis);
     // Tracks have their own opt-in. Stations, vehicles and selected routes keep their current visibility.
     if (loaded) for (const id of ["metro-line", "suburban-line"])
-      map!.setLayoutProperty(id, "visibility", !focus && app.railTracks && !app.railAside ? "visible" : "none");
+      map!.setLayoutProperty(id, "visibility", app.railTracks && !app.railAside && !app.tripFocus && !app.tripLineFocus ? "visible" : "none");
     if (loaded) {
-      const stationVis = focus ? "none" : app.trainsOn ? "visible" : "none";
+      const stationVis = app.trainsOn ? "visible" : "none";
       for (const id of ["metro-station", "metro-station-glyph", "metro-label", "suburban-station", "suburban-label"])
         map!.setLayoutProperty(id, "visibility", stationVis);
       map!.setPaintProperty("metro-station", "circle-opacity", app.railAside ? 0.5 : 1);
@@ -1474,6 +1546,7 @@
       map!.setPaintProperty("metro-label", "text-opacity", app.railAside ? 0.5 : 1);
       map!.setPaintProperty("suburban-station", "circle-opacity", app.railAside ? 0.5 : 1);
       map!.setPaintProperty("suburban-label", "text-opacity", app.railAside ? 0.5 : 1);
+      map!.getContainer().dataset.railLayer = layerShown(map!, "train-dot") ? "on" : "off";
     }
   });
 
@@ -1506,11 +1579,12 @@
     const fc = trainsFC({ stasy: app.stasyTrains, suburban: app.suburbanTrains, corridors: app.suburban?.corridors ?? {},
       nowS: now / 1000, sel: app.train, tracks, motions: app.stasyMotion, glide: t => glide.at(t.train, now) });
     const tNow = performance.now() / 1000;
+    const turn = (map?.getZoom() ?? 0) >= 13;
     turnersTrain.clear();
     for (const f of fc.features) {
       const pr = f.properties!, key = `train/${pr.id}`;
       turnersTrain.add(key);
-      const h = turners.toward(key, (pr.h as number | undefined) ?? null, tNow);
+      const h = turn ? turners.toward(key, (pr.h as number | undefined) ?? null, tNow) : (pr.h as number | undefined) ?? null;
       if (h != null) pr.h = h;
     }
     // icon-offset is in the image's pixels, times icon-size: TRACK_SHIFT of them land on the track's line-offset.
@@ -1519,6 +1593,9 @@
       f.properties!.off = [x * TRACK_SHIFT, y * TRACK_SHIFT];
       f.properties!.goff = [(x * TRACK_SHIFT) / GLYPH_K, (y * TRACK_SHIFT) / GLYPH_K];
     }
+    const sig = JSON.stringify(fc.features.map(f => [(f.geometry as GeoJSON.Point).coordinates, f.properties]));
+    if (sig === lastTrainSig) return;
+    lastTrainSig = sig;
     (map!.getSource("trains") as GeoJSONSource).setData(fc);
   }
   let trainsWereEmpty = true;
@@ -1561,17 +1638,21 @@
     const vis = app.municipalOn && !app.tripFocus && !app.tripLineFocus ? "visible" : "none";
     if (loaded) for (const id of MUNI_LAYERS) map!.setLayoutProperty(id, "visibility", vis);
   });
-  // Studying a route: the trip and its own stops/ends read alone. Other transit layers and saved places step aside
-  // (the rider's switches are untouched), and come back when the trip leaves the map.
-  const TRIP_FOCUS_HIDDEN = ["stops", "routes", "routes-hit", "route-halo", "route-arrows",
+  // Studying a route: the trip path and its stops/ends read first. The other route lines, highlights, trails and
+  // municipal focus step aside; live buses, trains, stations and ready stops stay so the city is still readable.
+  const TRIP_FOCUS_HIDDEN = ["routes", "routes-hit", "route-halo", "route-arrows",
     "highlight", "highlight-casing", "highlight-arrows", "trails-city", "trails-line", "muni-focus-casing", "muni-focus-line", "muni-focus-bus"];
   $effect(() => {
-    const focus = app.tripFocus, line = app.tripLineFocus;
+    const focus = app.tripFocus;
     if (!loaded) return;
     for (const id of TRIP_FOCUS_HIDDEN)
       if (map!.getLayer(id)) map!.setLayoutProperty(id, "visibility", focus ? "none" : "visible");
-    for (const id of ["bus-stop", "bus-stop-selected"])
-      if (map!.getLayer(id)) map!.setLayoutProperty(id, "visibility", focus || line ? "none" : "visible");
+  });
+  // Entering/leaving a studied route changes the background cadence: publish the city and trains right away.
+  $effect(() => {
+    if (!loaded) return;
+    void (app.tripFocus || app.tripLineFocus);
+    untrack(() => { nextCityAt = 0; wakeFrame(); });
   });
 
   $effect(() => {
@@ -1815,7 +1896,10 @@
       owned = own;
       fleet.city(on && city ? city.vehicles : [], own, app.serverMs() / 1000, cityRoute);
       wakeFrame();   // draw new fixes (and their trails) now
-      if (loaded && !on) (map!.getSource("city") as GeoJSONSource).setData(EMPTY);
+      if (loaded && !on) {
+        (map!.getSource("city") as GeoJSONSource).setData(EMPTY);
+        lastCitySig = "";
+      }
     });
   });
 
@@ -1844,12 +1928,12 @@
     m.setFilter("city-heading", filter ? ["all", ["has", "h"], filter] : ["has", "h"]);
     m.setFilter("city-label", filter);
     m.setFilter("city-selected", s?.kind === "vehicle" ? sel : ["boolean", false]);
-    const focused = app.tripFocus || app.tripLineFocus;
-    const vis = app.cityOn && !focused ? "visible" : "none";
+    const vis = app.cityOn ? "visible" : "none";
     for (const id of ["city-dot", "city-label", "city-heading", "city-selected"]) m.setLayoutProperty(id, "visibility", vis);
+    m.getContainer().dataset.cityLayer = layerShown(m, "city-dot") ? "on" : "off";
     // Athens, Thessaloniki: colour on a vehicle means its live level (the ring), and the tiles carry no level, so the
     // city layer shows no delay dot there (rt issue for a level in the tiles).
-    m.setLayoutProperty("city-delay", "visibility", app.cityOn && !focused && !liveQ ? "visible" : "none");
+    m.setLayoutProperty("city-delay", "visibility", app.cityOn && !liveQ ? "visible" : "none");
   });
 
   $effect(() => {
@@ -2057,7 +2141,7 @@
 </script>
 
 <!-- data-rail: whether the trains show (an open bus or bus line hides them); data-trip-focus: a studied route is
-     alone ("on") or a line-built trip keeps only its lines ("line"). -->
+     "on" (other lines step aside, live city/rail vehicles stay) or a line-built trip keeps only its lines ("line"). -->
 <div class="map ages-{app.ageMode}" data-rail={app.railShown ? "on" : "off"}
   data-trip-focus={app.tripFocus ? "on" : app.tripLineFocus ? "line" : "off"} {@attach setup}></div>
 {#if app.speedOn}<SpeedLegend meta={speedData?.meta ?? null} onclose={() => app.setSpeedOn(false)} />{/if}

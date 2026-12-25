@@ -5,6 +5,9 @@ import { expect, test, geocoder } from "./net";
 
 const PLAN = /transit\.haroldpoi\.dev\/v2\/plan\?/;
 
+// Planner pages repaint the map in software WebGL during clock jumps; give them the CI budget locally too.
+test.describe.configure({ timeout: 60_000 });
+
 // Places come from the geocoder after a pause in typing, so a recording may or may not hold them: no places here.
 test.beforeEach(({ net }) => net.answer(geocoder, { type: "FeatureCollection", features: [] }));
 
@@ -391,6 +394,9 @@ test("«Ακολούθησέ τη» walks a trip step by step with Next", async 
   await expect(box).toContainText("Έφτασες: Κηφισιά");
   await box.getByRole("button", { name: "Σταμάτα" }).click();
   await expect(box).toHaveCount(0);
+  // Stopping a followed trip also clears its route, stops and ends from the map.
+  await expect(page.locator(".map")).toHaveAttribute("data-trip-focus", "off");
+  await expect(page.locator(".trip-end")).toHaveCount(0);
 });
 
 function boxOrFollow(page: import("@playwright/test").Page) { return page.locator(".follow-card"); }
@@ -448,6 +454,44 @@ test("mobile toolbar pages: gear settings, help and planner are full screen with
   await expect(page.locator(".popwrap")).toHaveCount(0);
 });
 
+test("closing a planned route leaves no route on the map", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await plan(page);
+  await expect(page.locator(".map")).toHaveAttribute("data-trip-focus", "on");
+  await expect(page.locator(".trip-end")).toHaveCount(2);
+  // Back to the map from the full-screen planner.
+  await page.getByRole("button", { name: "Πίσω στον χάρτη" }).click();
+  await expect(page.locator(".popwrap")).toHaveCount(0);
+  await expect(page.locator(".map")).toHaveAttribute("data-trip-focus", "off");
+  await expect(page.locator(".trip-end")).toHaveCount(0);
+});
+
+test("closing the planner from the toolbar on a desktop also clears its route", async ({ page, net }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await plan(page);
+  await expect(page.locator(".trip-end")).toHaveCount(2);
+  await page.getByRole("button", { name: /Διαδρομή: ποιες γραμμές/ }).click();
+  await expect(page.locator(".popwrap")).toHaveCount(0);
+  await expect(page.locator(".map")).toHaveAttribute("data-trip-focus", "off");
+  await expect(page.locator(".trip-end")).toHaveCount(0);
+});
+
+test("clearing one end clears the planned route from the map at once", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await plan(page);
+  await expect(page.locator(".trip-end")).toHaveCount(2);
+  const to = page.getByRole("combobox", { name: "Προς" });
+  await to.click();
+  await to.fill("");
+  await expect(page.locator(".map")).toHaveAttribute("data-trip-focus", "off");
+  await expect(page.locator(".trip-end")).toHaveCount(0);
+  await expect(page.locator(".cards .card")).toHaveCount(0);
+});
+
 test("studying a route shows it alone and tapping or hovering a step never moves the camera", async ({ page, net }) => {
   await net.replay("athens-trip");
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -455,6 +499,9 @@ test("studying a route shows it alone and tapping or hovering a step never moves
   await expect(page.locator(".cards .card").first()).toBeVisible();
   // The first trip is previewed on the map: the route is alone, the other transit layers step aside.
   await expect(page.locator(".map")).toHaveAttribute("data-trip-focus", "on");
+  // The city's live buses and trains stay visible while studying the route.
+  await expect(page.locator(".map")).toHaveAttribute("data-city-layer", "on");
+  await expect(page.locator(".map")).toHaveAttribute("data-rail-layer", "on");
   const markers = page.locator(".trip-end");
   await expect(markers).toHaveCount(2);
   const boxes = async () => Promise.all([0, 1].map(async i => (await markers.nth(i).boundingBox())!));

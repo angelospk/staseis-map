@@ -246,7 +246,7 @@
   function selectOption(o: EveningOption) {
     const latest = options.find(x => x.key === o.key);
     if (!latest || !latest.canCatch(nowS)) return;
-    if (selected === latest.key) { selected = null; return; }
+    if (selected === latest.key) { selected = null; app.clearTrip(); return; }
     selected = latest.key;
     const it = latest.adjusted, r = latest.plan;
     const fc = planFC(it, r);
@@ -304,8 +304,11 @@
 
   function collapse() {
     expanded = false;
-    selected = null;
+    if (selected != null) { selected = null; app.clearTrip(); }
   }
+  $effect(() => {
+    if (!active && selected != null) { selected = null; app.clearTrip(); }
+  });
 </script>
 
 {#if active}
