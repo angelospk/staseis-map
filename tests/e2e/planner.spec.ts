@@ -645,7 +645,10 @@ test("on a phone the folded planner is only its summary: the map under it shows"
 test("«Διάλεξε στον χάρτη»: two taps on the map are the two ends; «Άκυρο» and Escape change nothing", async ({ page, net }) => {
   await net.replay("athens-trip");
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => localStorage.setItem("places.v1.athens",
+    JSON.stringify([{ kind: "home", place: { label: "Ερμού 1", pts: [[37.976, 23.734]], lines: [] } }])));
   await page.goto("/athens/");
+  const pin = page.locator(".saved-place-marker");
   await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
   const chip = page.getByRole("button", { name: "Διάλεξε στον χάρτη" });
   const from = page.getByRole("combobox", { name: "Από" }), to = page.getByRole("combobox", { name: "Προς" });
@@ -656,8 +659,10 @@ test("«Διάλεξε στον χάρτη»: two taps on the map are the two en
   await expect(banner).toContainText("Πάτα στον χάρτη την αφετηρία");
   await expect(page.locator(".trip")).toBeHidden();
   await expect(page.getByRole("region", { name: "Λεπτομέρειες" })).toBeHidden();   // no sheet in the way of the tap
+  await expect(pin).toHaveJSProperty("inert", true);   // Tab and Enter cannot open a pin while picking
   await banner.getByRole("button", { name: "Άκυρο" }).click();
   await expect(page.locator(".trip")).toBeVisible();
+  await expect(pin).toHaveJSProperty("inert", false);
   await chip.click();
   await page.keyboard.press("Escape");
   await expect(banner).toHaveCount(0);

@@ -1077,6 +1077,7 @@
     const wrap = document.createElement("div");
     wrap.className = "vm";
     wrap.append(el, age);
+    wrap.inert = !!untrack(() => app.mapPick);
     const marker = new Marker({ element: wrap, anchor: "center", subpixelPositioning: true }).setLngLat(pos).addTo(map!);
     paint(el, e.line);
     // Avoid synchronous layout reflow (el.offsetWidth) inside marker creation loops; .bus has fixed 30px width.
@@ -1905,6 +1906,7 @@
       el.textContent = savedPlaceEmoji(sp);
       el.title = savedPlaceLabel(sp);
       el.setAttribute("aria-label", savedPlaceLabel(sp));
+      el.inert = !!untrack(() => app.mapPick);
       el.addEventListener("click", e => { e.stopPropagation(); if (!app.stopFix) app.openPlace(sp.place, { frame: false }); });
       const at = sp.place.pts[0];
       return new Marker({ element: el, anchor: "center", subpixelPositioning: true })
@@ -1913,7 +1915,12 @@
     return () => markers.forEach(marker => marker.remove());
   });
 
-  $effect(() => { if (app.mapPick) map?.getCanvas().focus({ preventScroll: true }); });
+  // Picking a trip end: the markers leave the tab order too (a new vehicle marker is born inert).
+  $effect(() => {
+    const on = !!app.mapPick;
+    map?.getContainer().querySelectorAll<HTMLElement>(".maplibregl-marker").forEach(e => { e.inert = on; });
+    if (on) map?.getCanvas().focus({ preventScroll: true });
+  });
 
   // New city data, or a change of the lines drawn in detail: hand the vehicles to the fleet.
   $effect(() => {
