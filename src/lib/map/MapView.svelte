@@ -1613,7 +1613,7 @@
   });
   $effect(() => {
     void app.stasyTrains; void app.suburbanTrains; void app.stasyMotion;
-    if (loaded && trainsWereEmpty) untrack(wakeFrame);
+    if (loaded && trainsWereEmpty) { nextTrainsAt = 0; untrack(wakeFrame); }   // the first trains do not wait their turn
   });
 
   // The picked rail line, or the tapped train's: the metro line's track, or the suburban corridor.

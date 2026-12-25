@@ -581,6 +581,20 @@ test("a tracked bus goes first, with its own time, over a faster one known only 
   await expect(page.getByRole("list", { name: "Βήματα" }).locator(".st.ride")).toContainText("ζωντανά");
 });
 
+test("slow stop boards: the cards wait for them, and show already in their live order", async ({ page, net }) => {
+  const { board } = await stageBuses(net);
+  net.answer(/\/v2\/stops\/oasa%3A900001/, board("oasa:900001", []));
+  await page.route(/\/v2\/stops\/oasa%3A900002/, async route => {
+    const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+    await new Promise(r => setTimeout(r, 1200));
+    await route.fulfill({ json: board("oasa:900002", [{ line: "oasa:902", headsign: "ΤΕΡΜΑ", run: "oasa:run:other", source: "live", at: now + 9 * 60 }]) });
+  });
+  await plan(page);
+  const first = page.locator(".cards .card .mode").first();
+  await first.waitFor();
+  expect(await first.innerText()).toContain("902");   // no retry: the first thing shown is already the live order
+});
+
 test("«Διαγραφή διαδρομής» on the map removes the route and the ends, also after the planner is closed", async ({ page, net }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await net.replay("athens-trip");

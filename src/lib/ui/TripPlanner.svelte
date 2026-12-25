@@ -361,7 +361,8 @@
   });
   // Live first (liveFirst.ts): the arrivals of the boarding stops move each trip to the buses that are tracked,
   // and tracked trips come first. The order is settled when the first arrivals are in, so no card jumps later.
-  const BOARD_POLL_MS = 30_000, BOARD_STOPS = 16;
+  // A stop slower than BOARD_WAIT_MS does not hold the cards back: they show with what is in.
+  const BOARD_POLL_MS = 30_000, BOARD_STOPS = 16, BOARD_WAIT_MS = 2500;
   let boards = $state.raw<{ key: string; by: Record<string, Arrival[]> } | null>(null);
   let order = $state.raw<{ key: string; n: number; its: string[] } | null>(null);
   const live = $derived(departure == null);
@@ -372,14 +373,19 @@
     if (!stopsKey) return;
     const [key, stops] = JSON.parse(stopsKey) as [string, string[]];
     let gone = false;
-    const load = () => Promise.all(stops.map(async stop => {
-      const res = await fetchV2Stop(stop);
-      const list = res.status === 200 ? (res.body as { arrivals?: unknown } | null)?.arrivals : null;
-      return [stop, Array.isArray(list) ? (list as Arrival[]) : []] as const;
-    })).then(all => { if (!gone) boards = { key, by: Object.fromEntries(all) }; });
+    const by: Record<string, Arrival[]> = {};
+    let cap: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      return Promise.all(stops.map(async stop => {
+        const res = await fetchV2Stop(stop);
+        const list = res.status === 200 ? (res.body as { arrivals?: unknown } | null)?.arrivals : null;
+        by[stop] = Array.isArray(list) ? (list as Arrival[]) : [];
+      })).then(() => { clearTimeout(cap); if (!gone) boards = { key, by: { ...by } }; });
+    };
+    cap = setTimeout(() => { if (!gone && untrack(() => boards?.key) !== key) boards = { key, by: { ...by } }; }, BOARD_WAIT_MS);
     void load();
     const poll = setInterval(() => { if (!document.hidden) void load(); }, BOARD_POLL_MS);
-    return () => { gone = true; clearInterval(poll); };
+    return () => { gone = true; clearInterval(poll); clearTimeout(cap); };
   });
   const adjusted = $derived.by((): LiveItinerary[] => {
     if (!plan) return [];
@@ -427,7 +433,7 @@
   });
   // loading: asked, no answer yet; ok: timed trips to show; none: the backend has none (or failed): the lines show.
   const planState = $derived<"off" | "loading" | "ok" | "none">(
-    !planKey ? "off" : plan?.key === planKey ? (planRows.length ? "ok" : "none") : planFail === planKey ? "none" : "loading");
+    !planKey ? "off" : plan?.key === planKey ? (!planRows.length ? "none" : ready ? "ok" : "loading") : planFail === planKey ? "none" : "loading");
   // Under the timed trips, the lines that go there too (the stop index), without those a timed trip already rides.
   const others = $derived(planState === "ok" && trips ? otherRoutes(planRows, trips, xfers) : null);
   const fallback = $derived(planState === "off" || planState === "none");
