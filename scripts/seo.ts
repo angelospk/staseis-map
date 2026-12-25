@@ -435,6 +435,15 @@ export async function fetchSeoText(url: string): Promise<string | null> {
   return retryGet(url, res => res.text(), true);
 }
 
+const RETRY_AFTER_MAX_MS = 120_000;
+
+function parseRetryAfter(header: string | null): number | undefined {
+  const h = header?.trim();
+  if (!h) return undefined;
+  const ms = /^\d+$/.test(h) ? Number(h) * 1000 : Date.parse(h) - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, ms) : undefined;
+}
+
 async function retryGet<T>(url: string, read: (res: Response) => Promise<T>): Promise<T>;
 async function retryGet<T>(url: string, read: (res: Response) => Promise<T>, missingOk: boolean): Promise<T | null>;
 async function retryGet<T>(url: string, read: (res: Response) => Promise<T>, missingOk = false): Promise<T | null> {
@@ -446,12 +455,14 @@ async function retryGet<T>(url: string, read: (res: Response) => Promise<T>, mis
       if (res.ok) return await read(res);
       await res.body?.cancel().catch(() => {});
       if (missingOk && res.status === 404) return null;
-      throw new Error(`${res.status} ${url}`);
+      const retryAfter = res.headers.get("retry-after")?.trim();
+      throw new Error(`${res.status} ${url}${retryAfter ? ` (Retry-After: ${retryAfter})` : ""}`);
     } catch (err) {
-      // Do not retry malformed JSON, permanent errors, or earlier than Retry-After.
+      // Do not retry malformed JSON, permanent errors, or a Retry-After longer than the cap.
       if (attempt >= delays.length || err instanceof SyntaxError) throw err;
-      if (res && !res.ok && (![500, 502, 503, 504].includes(res.status) || res.headers.has("retry-after"))) throw err;
-      const delay = delays[attempt];
+      const wait = res && !res.ok ? parseRetryAfter(res.headers.get("retry-after")) : undefined;
+      if (res && !res.ok && (![500, 502, 503, 504].includes(res.status) || (wait ?? 0) > RETRY_AFTER_MAX_MS)) throw err;
+      const delay = Math.max(delays[attempt], wait ?? 0);
       const cause = res?.ok ? "body read error" : res?.status ?? "network error";
       console.warn(`seo: ${cause} ${url}; retry ${attempt + 1}/${delays.length} in ${delay}ms`);
       await new Promise(resolve => setTimeout(resolve, delay));
