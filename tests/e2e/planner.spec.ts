@@ -597,6 +597,16 @@ async function stageBuses(net: Parameters<Parameters<typeof test>[2]>[0]["net"])
   return { board, now: () => now };
 }
 
+test("a timetable bus that has left goes from the list, and the planner asks again", async ({ page, net }) => {
+  const { board } = await stageBuses(net);
+  net.answer(/\/v2\/stops\/oasa%3A90000/, board("x", []));
+  await plan(page);
+  await expect(page.locator(".cards .card")).toHaveCount(2);
+  const again = page.waitForRequest(PLAN);
+  await page.clock.fastForward(10 * 60_000);
+  await again;
+});
+
 test("a tracked bus goes first, with its own time, over a faster one known only from the timetable", async ({ page, net }) => {
   const { board } = await stageBuses(net);
   // The recording holds no board for these stops: answered from the stage, at the time the plan was asked.

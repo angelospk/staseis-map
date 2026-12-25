@@ -72,6 +72,23 @@ describe("liveAdjust", () => {
     expect(planTight(out[0], { leaveIn: 10 } as PlanSummary)).toBe("Οριακά: η ανταπόκριση μάλλον χάνεται");
   });
 
+  it("lets a timetable bus that has left expire, also with a tracked bus later in the trip", () => {
+    const [alone] = liveAdjust([simple()], {}, min(25));
+    expect(alone.depart_at).toBeLessThan(min(25) - 60);
+    expect(alone.legs[1].depart_at).toBe(min(15));
+    const two = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), ride("oasa:9", "bus", "s2", "s4", 40, 10));
+    const [it] = liveAdjust([two], { s2: [live("oasa:9", 45)] }, min(25));
+    expect(it.depart_at).toBeLessThan(min(25) - 60);
+  });
+
+  it("marks a suburban train the late bus misses; the frequent metro is only moved", () => {
+    const via = (mode: string) => trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), ride("x:1", mode, "s2", "s4", 28, 10));
+    const boards = { s1: [live("oasa:3", 28)] };
+    expect(liveAdjust([via("suburban")], boards, NOW)[0].legs[2].missed).toBe(true);
+    expect(liveAdjust([via("metro")], boards, NOW)[0].legs[2].missed).toBeUndefined();
+    expect(liveAdjust([via("tram")], boards, NOW)[0].legs[2].missed).toBeUndefined();
+  });
+
   it("does not move a change that still works", () => {
     const two = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), walk("s2", "m1", 25, 2), ride("stasy:M1", "metro", "m1", "m2", 30, 10));
     const [it] = liveAdjust([two], { s1: [live("oasa:3", 13)] }, NOW);

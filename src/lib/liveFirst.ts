@@ -1,7 +1,7 @@
 // The planner's answer is the timetable (/v2/plan). Where a bus is tracked, its real time takes the
 // timetable's place: the live arrivals of the boarding stops move each trip, and trips with tracked buses
 // come first. Metro, tram and suburban stay on the timetable. Pure: no fetch, no DOM.
-import { isRailMode, rankPlans, type Itinerary, type PlanLeg } from "./plan";
+import { isRailMode, rankPlans, rideKind, type Itinerary, type PlanLeg } from "./plan";
 import { fold } from "./search";
 
 export interface Arrival { line: string; at: number; source: string; run?: string | null; headsign?: string | null }
@@ -60,11 +60,13 @@ function adjust(it: Itinerary, boards: Record<string, readonly Arrival[]>, nowS:
           && (!a.headsign || !l.headsign || fold(a.headsign) === fold(l.headsign))).sort((a, b) => a.at - b.at)[0]
       : undefined;
     // The first boarding keeps its planned time without a live bus: the walk can start later.
-    const depart = live ? live.at : n === first ? Math.max(l.depart_at, nowS) : planned;
+    const depart = live ? live.at : n === first ? l.depart_at : planned;
     if (live) taken.set(slot, live.at);
     const swap = live && live.line !== l.line ? { line: live.line, alt_lines: lines.filter((x): x is string => !!x && x !== live.line) } : null;
-    // A later bus with no tracker that has left before the rider gets there: the next one's time is not known.
-    const missed = !live && n !== first && isBus(l) && ready > l.depart_at + GRACE_S;
+    // A later ride with no tracker that has left before the rider gets there: the next one's time is not known.
+    // Metro and tram come often enough to take the next one as read; a bus and a suburban train do not.
+    const kind = rideKind(l.mode ?? "");
+    const missed = !live && n !== first && kind !== "metro" && kind !== "tram" && ready > l.depart_at + GRACE_S;
     legs.push({ ...l, ...swap, depart_at: depart, arrive_at: depart + dur, source: live ? "live" : "timetable", ...(missed && { missed }) });
     ready = depart + dur;
   }
@@ -79,7 +81,10 @@ function adjust(it: Itinerary, boards: Record<string, readonly Arrival[]>, nowS:
   const all = [...before, ...legs];
   // Nothing tracked and nothing moved: the planner's answer stands as it came.
   if (all.every((l, n) => l.depart_at === it.legs[n].depart_at && l.source !== "live")) return { ...it, key };
-  const depart_at = Math.max(nowS, all[0].depart_at), arrive_at = all.at(-1)!.arrive_at;
+  // A first ride the rider can no longer reach keeps its past start, so the list drops it.
+  const boarding = legs.find(l => l.kind === "ride")!;
+  const gone = boarding.source !== "live" && nowS + walkIn > boarding.depart_at + GRACE_S;
+  const depart_at = gone ? all[0].depart_at : Math.max(nowS, all[0].depart_at), arrive_at = all.at(-1)!.arrive_at;
   return { ...it, key, legs: all, depart_at, arrive_at, duration_s: arrive_at - depart_at };
 }
 
