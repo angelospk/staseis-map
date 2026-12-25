@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appPage, build, fetchSeoJson, fileOf, homePage, homePath, linePage, linePath, linesPage, linesPath, movedPage, robots, sitemap, slug, stopPage, stopPath, SITE, type GetJson, type LineDetail, type SeoLine, type StopEntry } from "../scripts/seo";
+import { appPage, build, fetchSeoJson, fetchSeoText, fileOf, homePage, homePath, linePage, linePath, linesPage, linesPath, movedPage, robots, sitemap, slug, stopPage, stopPath, SITE, type GetJson, type LineDetail, type SeoLine, type StopEntry } from "../scripts/seo";
 import type { CityId } from "../src/lib/cities";
 
 const l040: SeoLine = { id: "oasa:040", mode: "bus", label: "040", name: "ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ", color: "#153ce0", text_color: "#ffffff" };
@@ -256,6 +256,21 @@ describe("SEO API retries", () => {
     await expect(result).resolves.toEqual({ lines: [] });
     expect(get.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
     expect(get.mock.calls[1][1].signal).not.toBe(get.mock.calls[0][1].signal);
+  });
+
+  it("reads a text file through a 503, and a 404 is null", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const get = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response("day"))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    vi.stubGlobal("fetch", get);
+    const result = fetchSeoText(url);
+    await vi.runAllTimersAsync();
+    await expect(result).resolves.toBe("day");
+    await expect(fetchSeoText(url)).resolves.toBeNull();
+    expect(get).toHaveBeenCalledTimes(3);
   });
 
   it("propagates a persistent 502 after three attempts", async () => {

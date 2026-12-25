@@ -427,13 +427,25 @@ export async function build(
 // Two immediate attempts can hit the same gateway outage. Retry the failed GET only,
 // keeping its worker slot. Never skip a missing Athens route to get a green build.
 export async function fetchSeoJson(url: string): Promise<unknown> {
+  return retryGet(url, res => res.json());
+}
+
+// The stats branch on GitHub raw (503 twice on 2026-12-25). null: no such file.
+export async function fetchSeoText(url: string): Promise<string | null> {
+  return retryGet(url, res => res.text(), true);
+}
+
+async function retryGet<T>(url: string, read: (res: Response) => Promise<T>): Promise<T>;
+async function retryGet<T>(url: string, read: (res: Response) => Promise<T>, missingOk: boolean): Promise<T | null>;
+async function retryGet<T>(url: string, read: (res: Response) => Promise<T>, missingOk = false): Promise<T | null> {
   const delays = [1000, 4000];
   for (let attempt = 0; ; attempt++) {
     let res: Response | undefined;
     try {
       res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-      if (res.ok) return await res.json();
+      if (res.ok) return await read(res);
       await res.body?.cancel().catch(() => {});
+      if (missingOk && res.status === 404) return null;
       throw new Error(`${res.status} ${url}`);
     } catch (err) {
       // Do not retry malformed JSON, permanent errors, or earlier than Retry-After.
@@ -461,20 +473,8 @@ if (isMain) {
   // The stats pages (web#48) read the stats branch of staseis-rt on GitHub.
   const { buildStats } = await import("./stats-pages");
   const statsBase = (process.env.VITE_STATS_BASE || "https://raw.githubusercontent.com/angelospk/staseis-rt/stats/v1").replace(/\/+$/, "");
-  const getText = async (url: string) => {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const res = await fetch(url);
-        if (res.status === 404) return null;
-        if (!res.ok) throw new Error(`${res.status} ${url}`);
-        return await res.text();
-      } catch (err) {
-        if (attempt >= 1) throw err;
-      }
-    }
-  };
   try {
-    const stats = await buildStats(outDir, getText, statsBase);
+    const stats = await buildStats(outDir, fetchSeoText, statsBase);
     // The preview (Cloudflare Pages, ~20,000 files) sets SEO_CITYBUS_STOPS=0: no stop pages for the 28
     // citybus.gr cities, or the deploy would pass the file limit (web#54).
     const stopPages = (c: CityId) => process.env.SEO_CITYBUS_STOPS !== "0" || c === "athens" || c === "thessaloniki";
