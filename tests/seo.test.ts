@@ -273,6 +273,37 @@ describe("SEO API retries", () => {
     expect(get).toHaveBeenCalledTimes(3);
   });
 
+  it("waits for Retry-After before retrying a 503", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const get = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503, headers: { "Retry-After": "2" } }))
+      .mockResolvedValueOnce(new Response("day"));
+    vi.stubGlobal("fetch", get);
+    const result = fetchSeoText(url);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(get).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toBe("day");
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for an HTTP-date Retry-After before retrying", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-25T21:30:00Z"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const get = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503, headers: { "Retry-After": "Fri, 25 Dec 2026 21:30:05 GMT" } }))
+      .mockResolvedValueOnce(new Response("day"));
+    vi.stubGlobal("fetch", get);
+    const result = fetchSeoText(url);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(get).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toBe("day");
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
   it("propagates a persistent 502 after three attempts", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -284,14 +315,20 @@ describe("SEO API retries", () => {
     expect(get).toHaveBeenCalledTimes(3);
   });
 
-  it.each([new Response(null, { status: 404 }), new Response("bad json"),
-    new Response(null, { status: 503, headers: { "Retry-After": "60" } })])(
-    "does not retry a permanent, malformed or deferred response (%#)", async response => {
+  it.each([new Response(null, { status: 404 }), new Response("bad json")])(
+    "does not retry a permanent or malformed response (%#)", async response => {
       const get = vi.fn(async () => response);
       vi.stubGlobal("fetch", get);
       await expect(fetchSeoJson(url)).rejects.toThrow();
       expect(get).toHaveBeenCalledTimes(1);
     });
+
+  it("fails fast when Retry-After is longer than the cap", async () => {
+    const get = vi.fn(async () => new Response(null, { status: 503, headers: { "Retry-After": "121" } }));
+    vi.stubGlobal("fetch", get);
+    await expect(fetchSeoJson(url)).rejects.toThrow(/503 .*Retry-After: 121/);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("build", () => {
