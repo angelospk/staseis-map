@@ -27,6 +27,7 @@ export interface PlanLeg {
   hops?: number;
   source?: string;
   alt_lines?: string[];
+  missed?: boolean;   // liveFirst.ts: a later bus that left before the rider can be there
 }
 
 export interface Itinerary {
@@ -122,7 +123,7 @@ export function plannerBoardInfo(it: Itinerary, r: PlanResponse, nowS: number, a
   const walkS = walk ? Math.max(0, walk.arrive_at - walk.depart_at) : 0;
   // Keep the first bus that can be reached. If the first live run is too tight, retain its
   // short warning while showing the later catchable run on the card.
-  const near = moved ? arrivals.filter(a => a.source === "live" && a.line === leg.line && a.at >= nowS - 60 && a.at < leg.depart_at).sort((a, b) => a.at - b.at) : liveArrivals;
+  const near = moved ? arrivals.filter(a => a.source === "live" && a.line === leg.line && a.at >= nowS - 60 && a.at <= leg.depart_at).sort((a, b) => a.at - b.at) : liveArrivals;
   const live = moved ? leg.depart_at : (liveArrivals.find(a => !walkS || a.at - nowS >= walkS) ?? liveArrivals[0]).at;
   const missed = near.find(a => walkS > 0 && a.at - nowS < walkS && a.at - nowS >= walkS - 180);
   const warning = missed ? justMissedWalkingWarning(nowS, walkS, missed.at) : undefined;
@@ -148,7 +149,7 @@ export function justMissedWalkingWarning(nowS: number, walkS: number, arrivalAt:
 export type PlanStep =
   | { kind: "walk"; m: number; min: number; from: [number, number]; to: [number, number]; toName: string | null; first: boolean }
   | { kind: "station"; station: string; at: [number, number]; min: number; entry?: boolean; exit?: boolean; change?: boolean; line?: string }
-  | { kind: "ride"; ride: PlanRide; depart: string; arrive: string; hops: number; min: number; wait: number; change: boolean; live?: boolean;
+  | { kind: "ride"; ride: PlanRide; depart: string; arrive: string; hops: number; min: number; wait: number; change: boolean; live?: boolean; missed?: boolean;
       fromStop: string | null; toStop: string | null; fromAt: [number, number]; toAt: [number, number] };
 
 interface PlanPin { at: [number, number]; name: string }
@@ -396,7 +397,7 @@ export function planSteps(it: Itinerary, r: PlanResponse): PlanStep[] {
       out.push({
         kind: "ride", ride: planRide(l, r), depart: hhmm(l.depart_at), arrive: hhmm(l.arrive_at), hops: l.hops ?? 0,
         min: minutes(l.arrive_at - l.depart_at), change: rode,
-        wait: Math.max(0, Math.round((l.depart_at - prevEnd) / 60)), live: l.source === "live",
+        wait: Math.max(0, Math.round((l.depart_at - prevEnd) / 60)), live: l.source === "live", missed: l.missed,
         fromStop: l.from.stop, toStop: l.to.stop, fromAt: [l.from.lat, l.from.lon], toAt: [l.to.lat, l.to.lon],
       });
       rode = true;
@@ -480,6 +481,7 @@ export function planChangeWait(it: Itinerary): number | null {
 
 // «Οριακά»: leaving now or a change with two minutes or less to spare. Null when the trip is comfortable.
 export function planTight(it: Itinerary, s: PlanSummary): string | null {
+  if (it.legs.some(l => l.missed)) return "Οριακά: η ανταπόκριση μάλλον χάνεται";
   if (s.leaveIn <= 1) return s.leaveIn === 0 ? "Οριακά: ξεκίνα τώρα" : "Οριακά: 1′ για να ξεκινήσεις";
   const wait = planChangeWait(it);
   if (wait != null && wait <= 2) return wait === 0 ? "Οριακά: αλλαγή χωρίς αναμονή" : `Οριακά: αλλαγή με ${wait}′ αναμονή`;

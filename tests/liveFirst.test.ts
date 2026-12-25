@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boardStops, liveAdjust, rankLive, type Arrival } from "../src/lib/liveFirst";
-import type { Itinerary, PlanLeg } from "../src/lib/plan";
+import { planTight, type Itinerary, type PlanLeg, type PlanSummary } from "../src/lib/plan";
 
 const NOW = 1_000_000;
 const min = (n: number) => NOW + n * 60;
@@ -60,6 +60,16 @@ describe("liveAdjust", () => {
     expect(it.legs[3].depart_at).toBe(min(34));   // 32 at the stop + 2 walk: the planned train has left
     expect(it.legs[5]).toMatchObject({ depart_at: min(49), source: "live" });
     expect(it.arrive_at).toBe(min(59));
+  });
+
+  it("marks a timetable bus the rider can no longer make, and ranks that trip behind", () => {
+    const missed = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), ride("oasa:9", "bus", "s2", "s4", 30, 10));
+    const sound = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), ride("oasa:7", "bus", "s2", "s4", 45, 10));
+    const out = liveAdjust([missed, sound], { s1: [live("oasa:3", 28)] }, NOW);
+    expect(out[0].legs[2]).toMatchObject({ missed: true, source: "timetable" });
+    expect(out[1].legs[2].missed).toBeUndefined();
+    expect(rankLive(out, NOW)[0].legs[2].line).toBe("oasa:7");
+    expect(planTight(out[0], { leaveIn: 10 } as PlanSummary)).toBe("Οριακά: η ανταπόκριση μάλλον χάνεται");
   });
 
   it("does not move a change that still works", () => {

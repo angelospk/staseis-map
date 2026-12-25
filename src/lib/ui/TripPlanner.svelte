@@ -370,7 +370,7 @@
   // The arrivals are in (or none are asked for): only then is a first trip drawn and ranked.
   const ready = $derived(!!plan && (!live || boards?.key === plan.key));
   $effect(() => {
-    if (!stopsKey) return;
+    if (!stopsKey) { untrack(() => { boards = null; order = null; }); return; }
     const [key, stops] = JSON.parse(stopsKey) as [string, string[]];
     let gone = false;
     const by: Record<string, Arrival[]> = {};
@@ -542,9 +542,12 @@
     }
     app.setTripRemind({ key: remindKey, at: detailIt.depart_at, text: `${from?.label ?? ""} → ${to?.label ?? ""} · ξεκίνα στις ${detailSum.depart}` });
   }
-  // A tracked bus moved: the armed reminder moves with it.
+  // A tracked bus moved: the armed reminder moves with it, also with its steps closed.
   $effect(() => {
-    if (remindOn && detailIt && Math.abs(app.tripRemind!.at - detailIt.depart_at) >= 60) untrack(() => toggleRemind(true));
+    const r = app.tripRemind;
+    const it = r && planIts.find(x => itKey(x) === r.key);
+    if (!r || !it || !plan || Math.abs(r.at - it.depart_at) < 60) return;
+    untrack(() => app.setTripRemind({ key: r.key, at: it.depart_at, text: `${from?.label ?? ""} → ${to?.label ?? ""} · ξεκίνα στις ${planSummary(it, plan!.r, nowS).depart}` }));
   });
   // The trip as the bot checks it (push.ts) and the message Telegram shows when the bot has no link yet.
   const detailShare = $derived(from && to && detailSum ? planShareText(from.label, to.label, detailSum) : "");
@@ -990,7 +993,7 @@
               <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from} <span class="caret" class:open={openInline === `${k}:from`} aria-hidden="true"></span></button></span>
             <span class="body">
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
-              <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′{#if st.ride.altLines?.length} · όποιο έρθει πρώτο{/if}{#if st.live} <span class="arrival live-departure">ζωντανά</span>{:else if st.ride.kind === "bus"} <span class="arrival">πρόγραμμα</span>{/if}</small>
+              <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′{#if st.ride.altLines?.length} · όποιο έρθει πρώτο{/if}{#if st.live} <span class="arrival live-departure">ζωντανά</span>{:else if st.missed} <span class="arrival">μάλλον χάνεται · ώρα κατ’ εκτίμηση</span>{:else if st.ride.kind === "bus"} <span class="arrival">πρόγραμμα</span>{/if}</small>
               {#if ex}{@render via(ex, "Έξοδος")}{/if}
             </span>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>

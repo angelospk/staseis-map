@@ -12,6 +12,7 @@ export type LiveItinerary = Itinerary & { key: string };
 const GRACE_S = 60;            // a bus due a minute before the walk ends is still worth running for
 const FAR_S = 30 * 60;         // a tracked bus this much after the planned one: an untracked one may come first
 const UNTRACKED_S = 8 * 60;    // ranking cost of a bus ride known only from the timetable (as one change)
+const MISSED_S = 15 * 60;      // ranking cost of a connection that has probably gone
 const HORIZON_S = 25 * 60;     // further ahead no bus is tracked yet, so none is charged for it
 
 const isBus = (l: PlanLeg) => l.kind === "ride" && !isRailMode(l.mode ?? "");
@@ -63,7 +64,9 @@ function adjust(it: Itinerary, boards: Record<string, readonly Arrival[]>, nowS:
     const depart = live ? live.at : n === first ? Math.max(l.depart_at, nowS) : planned;
     if (live) taken.set(slot, live.at);
     const swap = live && live.line !== l.line ? { line: live.line, alt_lines: lines.filter((x): x is string => !!x && x !== live.line) } : null;
-    legs.push({ ...l, ...swap, depart_at: depart, arrive_at: depart + dur, source: live ? "live" : "timetable" });
+    // A later bus with no tracker that has left before the rider gets there: the next one's time is not known.
+    const missed = !live && n !== first && isBus(l) && ready > l.depart_at + GRACE_S;
+    legs.push({ ...l, ...swap, depart_at: depart, arrive_at: depart + dur, source: live ? "live" : "timetable", ...(missed && { missed }) });
     ready = depart + dur;
   }
   // The walk to the first stop ends at the boarding, and never starts in the past.
@@ -82,4 +85,5 @@ function adjust(it: Itinerary, boards: Record<string, readonly Arrival[]>, nowS:
 }
 
 export const rankLive = <T extends Itinerary>(its: readonly T[], nowS: number): T[] => rankPlans(its, it =>
-  it.legs.filter(l => isBus(l) && l.source !== "live" && l.depart_at - nowS < HORIZON_S).length * UNTRACKED_S);
+  it.legs.filter(l => isBus(l) && l.source !== "live" && l.depart_at - nowS < HORIZON_S).length * UNTRACKED_S
+    + (it.legs.some(l => l.missed) ? MISSED_S : 0));

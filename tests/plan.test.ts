@@ -432,6 +432,11 @@ describe("planner departure clarity", () => {
     expect(info?.warning).toBe("οριακά · δεν προλαβαίνεις");
     expect(justMissedWalkingWarning(1000, 240, 1060)).toBe("σε 1′ · θέλει 4′ περπάτημα");
     expect(justMissedWalkingWarning(1000, 240, 1250)).toBeNull();
+    // The bus liveFirst moved the leg to is itself the tight one: the warning stays on it.
+    const moved = structuredClone(it);
+    const leg = moved.legs.find(l => l.kind === "ride")!;
+    Object.assign(leg, { source: "live", depart_at: 1791185370 });
+    expect(plannerBoardInfo(moved, plan, 1791185350, [{ line: leg.line!, at: 1791185370, source: "live" }])?.warning).toBe("οριακά · δεν προλαβαίνεις");
   });
   it("shows the next catchable live run after a tight one", () => {
     const it = plan.itineraries[0];
