@@ -11,6 +11,7 @@
   import { busVehicleCard } from "../legacy";
   import { stopRows, type StopRow, type V2Arrival, type V2Line, type V2Stop, type V2Vehicle } from "../v2";
   import type { AppState } from "../state.svelte";
+  import { loadAccents } from "../nearby";
   import CardSheet, { whenText } from "./CardSheet.svelte";
   import Icon from "./Icon.svelte";
   import Toward from "./Toward.svelte";
@@ -24,6 +25,9 @@
   let { app }: { app: AppState } = $props();
   // The stop index, for which way each starred bus stop goes (Toward).
   $effect(() => { if (app.favs.stops.some(s => isBusId(s.id))) void app.loadStops(); });
+  // The accents of stop names (titleCase) come in their own chunk: the routines are drawn again when it lands.
+  let accents = $state(false);
+  void loadAccents().then(() => { accents = true; });
 
   const POLL_MS = 30_000, PARALLEL = 8, OTHERS = 3;
   const open = $derived(app.favsOpen && app.stack.length === 0);
@@ -136,6 +140,7 @@
   // Pinned Home and Work routines (routines.ts, app favs_screen.dart): the nearest favourite stop within 350 m
   // with its next departure, a saved address, or a prompt to set one.
   const routines = $derived.by(() => (["home", "work"] as const).map(place => {
+    void accents;
     const saved = app.savedPlaces.find(s => s.kind === place) ?? null;
     const favStop = routineFavStop(app.favs.stops, saved?.place.pts[0] ?? null);
     const first = favStop ? rowsOf(favStop)[0] ?? null : null;
