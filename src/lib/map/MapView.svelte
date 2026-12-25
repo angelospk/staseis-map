@@ -99,7 +99,10 @@
   // City layer (contract rev 20): the static files of the lines of vehicles in view with along_m,
   // loaded once each (the HTTP cache keeps them across loads), so those vehicles drive on along
   // their whole shape. A failed file is asked again after a minute.
-  const CITY_STATICS_MAX = 60;
+  // At least the lines on screen: under that, each new city answer re-asks for the files it has just dropped
+  // (profiled zoomed in on Athens: 106 lines, a cap of 60, four requests a second).
+  const CITY_STATICS_MIN = 60;
+  let cityStaticsMax = CITY_STATICS_MIN;
   const cityStatics = new Map<string, LineStatic>();            // loaded static files (LRU capped)
   const cityFailedAt = new Map<string, number>();               // last failure time per line
   const cityPending = new Set<string>();                        // queued or in-flight lines (never evicted)
@@ -113,7 +116,7 @@
       if (app.statics[line] || cityStatics.has(line)) { cityPending.delete(line); continue; }
       cityInflight++;
       fetchLineStatic(line)
-        .then(st => { cityFailedAt.delete(line); lruSet(cityStatics, line, st, CITY_STATICS_MAX); },
+        .then(st => { cityFailedAt.delete(line); lruSet(cityStatics, line, st, cityStaticsMax); },
           () => { cityFailedAt.set(line, Date.now()); })
         .finally(() => { cityPending.delete(line); cityInflight--; pumpCityStatics(); });
     }
@@ -1903,6 +1906,7 @@
     const city = app.city, on = app.cityOn, own = app.cityExclude;
     untrack(() => {
       owned = own;
+      if (on && city) cityStaticsMax = Math.max(CITY_STATICS_MIN, new Set(city.vehicles.map(v => v.line)).size);
       fleet.city(on && city ? city.vehicles : [], own, app.serverMs() / 1000, cityRoute);
       wakeFrame();   // draw new fixes (and their trails) now
       if (loaded && !on) {
