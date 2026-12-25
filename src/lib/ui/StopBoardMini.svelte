@@ -132,7 +132,7 @@
     const m = Math.round((at * 1000 - app.serverTick) / 60_000);
     return m <= 0 ? "τώρα" : m < 60 ? `σε ${m}′` : `στις ${clock(at).slice(0, 5)}`;
   };
-  // «Επίσης βολεύουν»: other lines at the same stop and when the next one comes, besides the route line.
+  // The other lines at the same stop and when the next one comes. They do not all go the rider's way.
   const routeLabel = $derived(line ? labelOf(line) : null);
   const ownRows = $derived(routeLabel ? rows.filter(r => labelOf(r.line) === routeLabel) : rows);
   const also = $derived.by(() => {
@@ -172,7 +172,7 @@
       {/each}
     </ul>
     {#if also.length}
-      <p class="also"><b>Επίσης βολεύουν:</b> {#each also as a, i (a.label)}{#if i > 0} · {/if}{a.label} <span>{soon(a.at)}</span>{/each}</p>
+      <p class="also"><b>Άλλες γραμμές εδώ:</b> {#each also as a, i (a.label)}{#if i > 0} · {/if}{a.label} <span>{soon(a.at)}</span>{/each}</p>
     {/if}
   {:else if lineNames.length}
     <p class="muted">Περνούν: {lineNames.slice(0, 8).join(" · ")}{lineNames.length > 8 ? " …" : ""}. Καμία άφιξη τώρα.</p>

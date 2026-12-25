@@ -247,7 +247,7 @@ test("a step opens its boarding stop's lines inline, refreshes every 30 s, and i
   await expect(mini).toBeVisible();
   await expect(mini).toContainText("Επόμενες αφίξεις");
   // Another line at the same stop, and how soon it comes.
-  await expect(mini).toContainText("Επίσης βολεύουν:");
+  await expect(mini).toContainText("Άλλες γραμμές εδώ:");
   await expect(mini).toContainText("040");
   await expect(mini).toContainText("σε 4′");
   await expect(mini).toContainText("M1");
@@ -349,7 +349,7 @@ test("a bus step's inline board reads /v1 stops: warming retries in 2 s, then 20
   await expect(mini).toContainText("025");
   await expect(mini).toContainText("Μουσείο");
   await expect(mini).toContainText("3′");
-  await expect(mini).toContainText("Επίσης βολεύουν:");
+  await expect(mini).toContainText("Άλλες γραμμές εδώ:");
   await expect(mini).toContainText("230");
   await expect(mini).not.toContainText("20′");
   await expect(mini).not.toContainText("099");
