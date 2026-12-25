@@ -8,21 +8,24 @@ const trip = {
   rides: [{ line: "stasy:M1", from: "Μοναστηράκι", to: "Κηφισιά", headsign: "Κηφισιά", at: "21:31" }],
 };
 
-function setup() {
+function setup(apiFor?: BotDeps["apiFor"]) {
   const sent: Record<string, unknown>[] = [];
+  const gets: string[] = [];
   const deps: BotDeps = {
     urls: { trips: "https://t/trips.json", static: "https://s", api: "https://a" },
     now: () => 0, sleep: async () => {}, save: () => {},
     tg: async (_m, body) => { sent.push(body); return { ok: true }; },
     push: async () => 201,
-    get: async (url): Promise<Fetched> => url === `https://a/v2/lines/${encodeURIComponent("stasy:M1")}`
+    apiFor,
+    get: async (url): Promise<Fetched> => gets.push(url) && url === `https://a/v2/lines/${encodeURIComponent("stasy:M1")}`
+      || url === `https://skg/v2/lines/${encodeURIComponent("stasy:M1")}`
       ? { status: 200, body: { line: { label: "M1" }, patterns: [{ headsign: "Κηφισιά" }], stops: { a: { name: "Μοναστηράκι" }, b: { name: "Κηφισιά" } } } }
       : { status: 404, body: null },
   };
   const bot = new Bot(deps);
   const share = (t: unknown) => bot.web({ method: "POST", path: "/alerts", body: { trip: t, tg: true } });
   const start = async (p: string) => { await bot.handle([{ update_id: 1, message: { chat: { id: 7, type: "private" }, text: `/start ${p}` } }]); await bot.settle(); await bot.flush(); };
-  return { sent, share, start };
+  return { sent, gets, share, start };
 }
 
 describe("Bot shared trips", () => {
@@ -42,5 +45,16 @@ describe("Bot shared trips", () => {
     const { at, ...ride } = trip.rides[0];
     expect((await t.share({ ...trip, rides: [ride] })).status).toBe(201);
     expect((await t.share({ ...trip, rides: [{ ...ride, at: "πέρνα από εδώ" }] })).status).toBe(400);
+  });
+  it("checks another city's trip on that city's server, and takes no text of the page", async () => {
+    const t = setup(city => city === "thessaloniki" ? "https://skg" : undefined);
+    const spam = "Κέρδισες δώρο";
+    expect((await t.share({ ...trip, city: "thessaloniki", rides: [{ ...trip.rides[0], from: spam }] })).status).toBe(400);
+    expect((await t.share({ ...trip, city: "nowhere" })).status).toBe(400);
+    const r = await t.share({ ...trip, city: "thessaloniki", from: spam, to: spam, rides: [{ ...trip.rides[0], headsign: spam }] });
+    expect(r.status).toBe(201);
+    expect(t.gets.every(u => u.startsWith("https://skg/"))).toBe(true);
+    await t.start((r.body as { p: string }).p);
+    expect(String(t.sent.at(-1)!.text)).not.toContain(spam);
   });
 });
