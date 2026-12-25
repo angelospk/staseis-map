@@ -14,6 +14,8 @@ describe("the planner's modes", () => {
   beforeEach(() => {
     store.clear();
     Object.assign(globalThis, { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } });
+    saveModes(ALL_MODES);   // drops a choice held from a test whose storage failed
+    store.clear();
   });
   it("starts with all, and keeps the rider's choice", () => {
     expect(loadModes()).toEqual(ALL_MODES);
