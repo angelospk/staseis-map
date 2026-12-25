@@ -161,3 +161,20 @@ test("Street View follows the moved pin and matches the submitted stopfix coordi
   expect(url).toBe(base + lat + "," + lon);
   expect(url).not.toBe(base + "37.980000,23.730000");
 });
+
+test("the map's auto-zoom switch sits top-right as a lock toggle and is remembered", async ({ page, net }) => {
+  await page.goto(stop);
+  const toggle = page.getByRole("toolbar", { name: "Εργαλεία χάρτη" }).getByRole("button", { name: /Αυτόματο ζουμ/ });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toHaveAttribute("aria-label", /ενεργό/);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("autoFrame")!))).toBe(true);
+  await page.reload();
+  await expect(page.getByRole("toolbar", { name: "Εργαλεία χάρτη" }).getByRole("button", { name: /Αυτόματο ζουμ/ })).toHaveAttribute("aria-pressed", "true");
+  // The old map-icon toggle in the card header is gone.
+  await page.goto("/athens/line/oasa-040");
+  await expect(page.getByText("Πειραιάς - Σύνταγμα")).toBeVisible();
+  await expect(page.locator("header").getByRole("button", { name: /Αυτόματη προβολή/ })).toHaveCount(0);
+});

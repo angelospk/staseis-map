@@ -446,3 +446,45 @@ test("mobile toolbar pages: gear settings, help and planner are full screen with
   await page.getByRole("button", { name: "Πίσω στον χάρτη" }).click();
   await expect(page.locator(".popwrap")).toHaveCount(0);
 });
+
+test("studying a route shows it alone and tapping or hovering a step never moves the camera", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await plan(page);
+  await expect(page.locator(".cards .card").first()).toBeVisible();
+  // The first trip is previewed on the map: the route is alone, the other transit layers step aside.
+  await expect(page.locator(".map")).toHaveAttribute("data-trip-focus", "on");
+  const markers = page.locator(".trip-end");
+  await expect(markers).toHaveCount(2);
+  const boxes = async () => Promise.all([0, 1].map(async i => (await markers.nth(i).boundingBox())!));
+  const sameBoxes = async (before: { x: number; y: number; width: number; height: number }[]) => {
+    const after = await boxes();
+    for (let i = 0; i < before.length; i++) {
+      expect(Math.abs(after[i].x - before[i].x)).toBeLessThan(1);
+      expect(Math.abs(after[i].y - before[i].y)).toBeLessThan(1);
+    }
+  };
+  const initial = await boxes();
+  // The initial framing is the whole route, not an over-zoomed-out map (the planner's own cards are not a sheet).
+  expect(Math.abs(initial[1].y - initial[0].y)).toBeGreaterThan(100);
+  // Opening a trip card and looking at a leg highlights it without a camera move.
+  await page.locator(".cards .card").first().click();
+  const steps = page.getByRole("list", { name: "Βήματα" });
+  await expect(steps).toBeVisible();
+  await sameBoxes(initial);
+  const step = steps.locator(".st.ride").first();
+  await step.hover();
+  await sameBoxes(initial);
+  await step.click({ position: { x: 30, y: 16 } });
+  await expect(step).toHaveClass(/preview/);
+  await sameBoxes(initial);
+  // A second option also does not refit the camera.
+  await page.getByRole("button", { name: "Όλες οι διαδρομές" }).click();
+  await page.locator(".cards .card").nth(1).click();
+  await expect(steps).toBeVisible();
+  await sameBoxes(initial);
+  // Closing the planner brings the other layers back.
+  await page.getByRole("button", { name: "Κλείσιμο διαδρομής" }).first().click();
+  await expect(page.locator(".map")).toHaveAttribute("data-trip-focus", "off");
+  await expect(markers).toHaveCount(0);
+});

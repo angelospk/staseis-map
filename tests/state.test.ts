@@ -750,6 +750,24 @@ describe("AppState map-tap framing", () => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
   });
 
+  it("focuses a studied route: a timed trip alone, a line-built planner trip keeps only its lines", () => {
+    const app = new AppState();
+    expect(app.tripFocus).toBe(false);
+    expect(app.tripLineFocus).toBe(false);
+    app.tripEnds = { from: [37.98, 23.73], to: [38.07, 23.8] };
+    app.showTrip([{ id: "ZL3", variants: ["v1"] }]);
+    expect(app.tripFocus).toBe(false);
+    expect(app.tripLineFocus).toBe(true);
+    app.showPlan({ type: "FeatureCollection", features: [] });
+    expect(app.tripEnds).not.toBeNull();
+    expect(app.tripFocus).toBe(true);
+    expect(app.tripLineFocus).toBe(false);
+    app.tripPlan = null;
+    app.tripEnds = null;
+    expect(app.tripFocus).toBe(false);
+    expect(app.tripLineFocus).toBe(false);
+  });
+
   it("clears card focus and restores a trip focus when cards close", () => {
     const app = new AppState();
     app.setFocus("ZL1", ["trip"]);

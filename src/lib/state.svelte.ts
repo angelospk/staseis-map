@@ -400,6 +400,12 @@ export class AppState {
   // Trains and stations on the map: the rider's choice, but not while a bus or a bus line is open.
   railAside = $derived(railStepsAside(this.stack.at(-1), isBusId));
   railShown = $derived(this.trainsOn && !this.railAside);
+  // Studying a route on the map (a planned trip or one being followed): it reads alone. The rider's
+  // switches (city, trains, rail tracks, municipal, speed) are kept and come back when the trip is left.
+  tripFocus = $derived(this.tripPlan != null || this.tripFollow != null);
+  // A line-built trip from the planner (its lines are the picks): the planner's route keeps its lines
+  // and stops, while the other traffic steps aside.
+  tripLineFocus = $derived(this.tripEnds != null && this.tripPlan == null && this.selected.length > 0);
   private nav: CardNav | null = null;
   private baseTitle = "";
 

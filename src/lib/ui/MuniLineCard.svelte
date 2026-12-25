@@ -81,10 +81,7 @@
 </script>
 
 {#if card}
-  <CardSheet {app} key={card.id} onfit={() => {
-    const pts = route ? stitch(route.shape).map(([lat, lon]) => [lon, lat] as [number, number]) : [];
-    if (pts.length) app.fitPoints(pts);
-  }}>
+  <CardSheet {app} key={card.id}>
     {#snippet header()}
       <span class="pill" style:--c="#8c7fa6" style:--t="#fff">{mc?.ref ?? "Δ"}</span>
       <h2>{mc?.name ?? ""}</h2>

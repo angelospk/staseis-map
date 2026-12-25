@@ -417,6 +417,13 @@
 {#if !pop && !app.stack.length && !app.selectedPlace && !app.finder && !app.tripFollow}<BottomBar {app} />{/if}
 
 <div class="rail" role="toolbar" aria-label="Εργαλεία χάρτη" inert={pop === "layers" && narrow.current}>
+  <!-- Automatic camera framing: a switch, locked when the map goes to each selection. -->
+  <button type="button" class="tool auto-zoom" class:on={app.autoFrame} aria-pressed={app.autoFrame}
+    aria-label={app.autoFrame ? "Αυτόματο ζουμ ενεργό. Πάτα για να το κλείσεις" : "Αυτόματο ζουμ κλειστό. Πάτα για να το ανοίξεις"}
+    data-tip={app.autoFrame ? "Αυτόματο ζουμ: ενεργό — πάτα για να το κλείσεις" : "Αυτόματο ζουμ: κλειστό — πάτα για να το ανοίξεις"}
+    onclick={() => app.setAutoFrame(!app.autoFrame)}>
+    <Icon name={app.autoFrame ? "lock" : "lock-open"} size={18} />
+  </button>
   <button type="button" class="tool" class:on={pop === "layers"} class:filtering={app.only.fresh || app.only.onTime} aria-expanded={pop === "layers"} aria-controls="pop-layers"
     bind:this={layersButton} aria-label="Ρυθμίσεις" data-tip="Ρυθμίσεις: τι δείχνει ο χάρτης, θέμα, φίλτρα, ταχύτητα" onclick={() => toggle("layers")}>
     <Icon name="sliders" size={18} />
@@ -476,6 +483,8 @@
   .tool { position: relative; }
   .tool.filtering::after, .tool.pinned::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px;
     border-radius: 50%; background: var(--accent); }
+  .tool.auto-zoom[aria-pressed="true"]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px;
+    border-radius: 50%; background: var(--accent); }
   /* The map buttons (right, under the zoom and locate buttons) and the popover that opens beside them. */
   /* The same look and size as MapLibre's zoom and locate buttons above it (white in dark too). */
   .rail { position: absolute; z-index: 5; top: calc(116px + env(safe-area-inset-top)); right: 10px; width: 29px; display: flex;
@@ -486,7 +495,7 @@
   .rail .tool:last-child { border-radius: 0 0 4px 4px; }
   .rail .tool:hover, .rail .tool.on { background: rgba(0, 0, 0, .08); color: #333; }
   .rail .tool.on { color: var(--accent); }
-  .rail .tool.filtering::after, .rail .tool.pinned::after { top: 3px; right: 3px; }
+  .rail .tool.filtering::after, .rail .tool.pinned::after, .rail .tool.auto-zoom[aria-pressed="true"]::after { top: 3px; right: 3px; }
   /* What a button does: beside it, on hover or keyboard focus (no tooltip on a touch screen; the popover itself opens). */
   .rail .tool::before { content: attr(data-tip); position: absolute; right: calc(100% + 10px); top: 50%; translate: 0 -50%; width: max-content;
     max-width: 220px; padding: 6px 9px; border-radius: 8px; background: var(--panel); color: var(--fg); border: 1px solid var(--border);

@@ -19,7 +19,7 @@
   import Back from "./Back.svelte";
   import Icon from "./Icon.svelte";
 
-  let { app, key, header, children, starred, onstar, starLabel, onfit, closeOnEscape = true, onclose, bar = false }: {
+  let { app, key, header, children, starred, onstar, starLabel, closeOnEscape = true, onclose, bar = false }: {
     app: AppState;
     key: string;                       // a new key opens the sheet again
     header: Snippet;
@@ -27,7 +27,6 @@
     starred?: boolean;                 // with onstar: the star button
     onstar?: () => void;
     starLabel?: string;
-    onfit?: () => void;
     closeOnEscape?: boolean;
     onclose?: () => void;              // × and Escape; default: close the cards
     bar?: boolean;                     // a home sheet: on a phone it stands above the bar at the foot (BottomBar)
@@ -53,11 +52,6 @@
     <header>
       <Back {app} />
       <div class="hd">{@render header()}</div>
-      {#if onfit}
-        <button type="button" class="fit" class:on={app.autoFrame} aria-pressed={app.autoFrame}
-          title="Αυτόματη προβολή όλης της γραμμής" aria-label="Αυτόματη προβολή όλης της γραμμής"
-          onclick={() => { const on = !app.autoFrame; app.setAutoFrame(on); if (on) onfit(); }}><Icon name="map" size={19} /></button>
-      {/if}
       {#if onstar}
         <button type="button" class="star" class:on={starred} aria-pressed={starred} title={starLabel} aria-label={starLabel} onclick={onstar}><Icon name={starred ? "star-filled" : "star"} size={20} /></button>
       {/if}
@@ -99,9 +93,6 @@
     cursor: pointer; border-radius: 8px; }
   .star:hover { background: var(--control); }
   .star.on { color: var(--star); }
-  .fit { flex: none; width: 36px; height: 36px; margin: -8px -4px -8px 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
-  .fit:hover { background: var(--control); color: var(--accent); }
-  .fit.on { color: var(--accent); }
   @media (prefers-reduced-motion: reduce) { .card { transition: none !important; } }
   @media (max-width: 719px) {
     /* GreekCaptain's fork: it floats 8 px in, rounded all round; as tall as its content, at most the screen. */

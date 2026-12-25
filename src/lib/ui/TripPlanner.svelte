@@ -393,12 +393,14 @@
     return it && plan ? planSummary(it, plan.r, nowS) : null;
   });
   function showPlanOnMap(at: string) {
+    const first = !app.tripPlan;
     const r = plan!.r, it = r.itineraries.find(x => itKey(x) === at)!, fc = planFC(it, r, { steps: planSteps(it, r), active: -1 });
     app.showPlan(fc);
     app.tripStops = planStops(it, r);
     planSel = { key: plan!.key, at };
     picked = null;
-    app.fitPoints(fc.features.flatMap(f => f.geometry.coordinates as [number, number][]));
+    // Frame the route when it first appears; looking at another leg or option only highlights it (no camera jump).
+    if (first) app.fitPoints(fc.features.flatMap(f => f.geometry.coordinates as [number, number][]));
   }
   // A trip tapped: on the map, and its steps in the planner.
   function openDetail(at: string) {
@@ -666,6 +668,7 @@
     stopSearch();
     app.tripEnds = null;
     app.tripStops = [];
+    app.setTripPreviewLeg(null);
     app.tripPlan = null;
     onclose();
   }

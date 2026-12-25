@@ -7,7 +7,7 @@
   import { fmtDelay } from "../format";
   import { HELD_MAX_MS, heldNote, refreshHeld, type Held } from "../held";
   import { vehiclePhrase } from "../liveQuality";
-  import { busStopCard, busVehicleCard } from "../legacy";
+  import { busVehicleCard, stopCardOf } from "../legacy";
   import { directionGroups } from "../directions";
   import { dirLabels, firstDir, headsignName, lineVehicleRows, withDirections, type LineDetail, type V2Vehicle } from "../v2";
   import type { AppState } from "../state.svelte";
@@ -165,7 +165,6 @@
 
 {#if card}
   <CardSheet {app} key={card.id} closeOnEscape={!stripList} starred={starred} starLabel={starred ? "Αφαίρεση από τις αγαπημένες" : "Προσθήκη στις αγαπημένες"}
-    onfit={() => app.fit([nativeLine])}
     onstar={() => app.toggleFavLine({ id: card.id, label })}>
     {#snippet header()}
       {#if isBus}<LineChip {label} bg={color.bg} fg={color.fg} />
@@ -198,7 +197,11 @@
           <p class="muted">{rows ? "Κανένα όχημα σε αυτή την κατεύθυνση τώρα." : vFailed ? "Δεν φόρτωσαν τα οχήματα. Νέα προσπάθεια σε λίγο." : "Φόρτωση…"}</p>
         {/if}
         <StopStrip bind:listOpen={stripList} {strip} stops={detail.stops} {color} {isBus} {tc} onvehicle={open}
-          onstop={isBus ? (id, name) => app.push(busStopCard(native(id), name), { frame: false }) : undefined} />
+          onstop={(id, name) => {
+            // A bus stop, or for a metro/tram/suburban line its station: the same card a map tap opens.
+            const c = stopCardOf(id, name, app.metro);
+            if (c) app.push(c, { frame: false });
+          }} />
       {/if}
       {@const rest = strip ? (rows ?? []).filter(r => strip.elsewhere.includes(r.vehicle)) : rows ?? []}
       {#if rest.length}

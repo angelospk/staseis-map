@@ -586,11 +586,14 @@
     m.addLayer({ id: "trip-plan-active-walk", type: "line", source: "trip-plan", filter: ["all", walk, on] as FilterSpecification,
       layout: { "line-join": "round", "line-cap": "butt" },
       paint: { "line-color": walkColor, "line-width": 7, "line-dasharray": walkDash } }, under);
+    // Invisible, wide copy of the trip path: hovering or tapping a leg previews its step without moving the camera.
+    m.addLayer({ id: "trip-plan-hit", type: "line", source: "trip-plan",
+      layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-width": 24, "line-opacity": 0 } }, under);
   }
 
   // The train under a click (finger margin r), the nearest if several.
   function nearestTrain(m: MlMap, p: { x: number; y: number }, r: number) {
-    if (!app.railShown) return null;
+    if (!app.railShown || app.tripFocus || app.tripLineFocus) return null;
     const hits = m.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers: ["train-dot"] });
     const d = (f: (typeof hits)[number]) => {
       const q = m.project((f.geometry as GeoJSON.Point).coordinates as [number, number]);
@@ -1216,6 +1219,14 @@
         return;
       }
       if ((e.originalEvent.target as Element | null)?.closest?.(".bus")) return;
+      // A planned trip's leg: highlight its step in the planner, never move the camera.
+      const planLeg = app.tripPlan && app.tripFollow == null
+        ? m.queryRenderedFeatures(e.point, { layers: ["trip-plan-hit"] }).find(f => f.properties.step != null) : null;
+      if (planLeg) {
+        popup.remove();
+        app.setTripPreviewLeg(Number(planLeg.properties.step));
+        return;
+      }
       const onTrain = nearestTrain(m, e.point, 4);
       if (onTrain) {
         popup.remove();
@@ -1310,6 +1321,28 @@
       m.on("mouseenter", layer, () => (m.getCanvas().style.cursor = "pointer"));
       m.on("mouseleave", layer, () => (m.getCanvas().style.cursor = ""));
     }
+    // Hovering a leg of the planned trip previews its step; leaving clears it, with no camera move.
+    let hoverPlanLeg: number | null = null;
+    const clearHoverPlanLeg = () => {
+      if (hoverPlanLeg == null) return;
+      const k = hoverPlanLeg;
+      hoverPlanLeg = null;
+      if (app.tripPlan && app.tripPreviewLeg === k) app.setTripPreviewLeg(null);
+    };
+    m.on("mousemove", e => {
+      if (!loaded || app.tripFollow != null || !app.tripPlan || (e.originalEvent as MouseEvent).buttons) { clearHoverPlanLeg(); return; }
+      const hit = m.queryRenderedFeatures(e.point, { layers: ["trip-plan-hit"] }).find(f => f.properties.step != null);
+      const k = hit ? Number(hit.properties.step) : null;
+      if (k === hoverPlanLeg) return;
+      const had = hoverPlanLeg;
+      hoverPlanLeg = k;
+      if (had != null && app.tripPreviewLeg === had) app.setTripPreviewLeg(null);
+      if (k != null) {
+        app.setTripPreviewLeg(k);
+        m.getCanvas().style.cursor = "pointer";
+      } else if (m.getCanvas().style.cursor === "pointer") m.getCanvas().style.cursor = "";
+    });
+    m.on("mouseout", clearHoverPlanLeg);
 
     map = m;
     app.fit = fitTo;
@@ -1326,10 +1359,14 @@
       return card ? Math.max(0, innerHeight - card.top + 16) : 300;   // fallback before the overlay chunk mounts
     };
     const sheetPad = () => {
-      const pp = padding(), card = document.querySelector(".card")?.getBoundingClientRect();
+      const pp = padding(), card = document.querySelector("section.card")?.getBoundingClientRect();
       const pad = typeof pp === "number" ? { top: pp, bottom: pp, left: pp, right: pp } : { ...pp };
       if (app.tripFollow) pad.bottom = Math.max(pad.bottom, followReserve());
-      else if (innerWidth < 720) pad.bottom = Math.max(pad.bottom, card ? innerHeight - card.top + 16 : innerHeight * 0.45);
+      else if (innerWidth < 720) {
+        if (card) pad.bottom = Math.max(pad.bottom, innerHeight - card.top + 16);
+        // A card opened from the search is not in the page yet: assume the sheet's usual half screen.
+        else if (app.stack.length || app.selectedPlace || app.nearShown) pad.bottom = Math.max(pad.bottom, innerHeight * 0.45);
+      }
       return pad;
     };
     padNow = sheetPad;
@@ -1422,12 +1459,14 @@
 
   $effect(() => {
     const vis = app.railShown ? "visible" : "none";
+    const focus = app.tripFocus || app.tripLineFocus;
     if (loaded) for (const id of ["train-sel", "train-edge", "train-dot", "train-hole", "train-heading", "train-age", "train-route", "train-route-2", "train-route-casing", "metro-station", "metro-station-glyph", "metro-label",
-      "suburban-station", "suburban-label"]) map!.setLayoutProperty(id, "visibility", vis);
+      "suburban-station", "suburban-label"]) map!.setLayoutProperty(id, "visibility", focus ? "none" : vis);
     // Tracks have their own opt-in. Stations, vehicles and selected routes keep their current visibility.
-    if (loaded) for (const id of ["metro-line", "suburban-line"]) map!.setLayoutProperty(id, "visibility", app.railTracks && !app.railAside ? "visible" : "none");
+    if (loaded) for (const id of ["metro-line", "suburban-line"])
+      map!.setLayoutProperty(id, "visibility", !focus && app.railTracks && !app.railAside ? "visible" : "none");
     if (loaded) {
-      const stationVis = app.trainsOn ? "visible" : "none";
+      const stationVis = focus ? "none" : app.trainsOn ? "visible" : "none";
       for (const id of ["metro-station", "metro-station-glyph", "metro-label", "suburban-station", "suburban-label"])
         map!.setLayoutProperty(id, "visibility", stationVis);
       map!.setPaintProperty("metro-station", "circle-opacity", app.railAside ? 0.5 : 1);
@@ -1510,7 +1549,7 @@
 
 
   $effect(() => {
-    const on = app.speedOn;
+    const want = app.speedOn, on = want && !app.tripFocus && !app.tripLineFocus;
     if (on && !speedData) loadSpeed().then(d => (speedData = d), () => {
       app.notify("Δεν φόρτωσαν οι ταχύτητες. Δοκίμασε ξανά.");
       app.setSpeedOn(false);
@@ -1519,8 +1558,20 @@
   });
 
   $effect(() => {
-    const vis = app.municipalOn ? "visible" : "none";
+    const vis = app.municipalOn && !app.tripFocus && !app.tripLineFocus ? "visible" : "none";
     if (loaded) for (const id of MUNI_LAYERS) map!.setLayoutProperty(id, "visibility", vis);
+  });
+  // Studying a route: the trip and its own stops/ends read alone. Other transit layers and saved places step aside
+  // (the rider's switches are untouched), and come back when the trip leaves the map.
+  const TRIP_FOCUS_HIDDEN = ["stops", "routes", "routes-hit", "route-halo", "route-arrows",
+    "highlight", "highlight-casing", "highlight-arrows", "trails-city", "trails-line", "muni-focus-casing", "muni-focus-line", "muni-focus-bus"];
+  $effect(() => {
+    const focus = app.tripFocus, line = app.tripLineFocus;
+    if (!loaded) return;
+    for (const id of TRIP_FOCUS_HIDDEN)
+      if (map!.getLayer(id)) map!.setLayoutProperty(id, "visibility", focus ? "none" : "visible");
+    for (const id of ["bus-stop", "bus-stop-selected"])
+      if (map!.getLayer(id)) map!.setLayoutProperty(id, "visibility", focus || line ? "none" : "visible");
   });
 
   $effect(() => {
@@ -1741,7 +1792,7 @@
   // Saved places stay visible as small emoji pins. They are DOM markers so a tap opens the
   // same PlaceCard as a searched place, while the base map remains fully interactive around them.
   $effect(() => {
-    if (!loaded || !map) return;
+    if (!loaded || !map || app.tripFocus || app.tripLineFocus) return;
     const markers = app.savedPlaces.map(sp => {
       const el = document.createElement("button");
       el.type = "button";
@@ -1793,11 +1844,12 @@
     m.setFilter("city-heading", filter ? ["all", ["has", "h"], filter] : ["has", "h"]);
     m.setFilter("city-label", filter);
     m.setFilter("city-selected", s?.kind === "vehicle" ? sel : ["boolean", false]);
-    const vis = app.cityOn ? "visible" : "none";
+    const focused = app.tripFocus || app.tripLineFocus;
+    const vis = app.cityOn && !focused ? "visible" : "none";
     for (const id of ["city-dot", "city-label", "city-heading", "city-selected"]) m.setLayoutProperty(id, "visibility", vis);
     // Athens, Thessaloniki: colour on a vehicle means its live level (the ring), and the tiles carry no level, so the
     // city layer shows no delay dot there (rt issue for a level in the tiles).
-    m.setLayoutProperty("city-delay", "visibility", app.cityOn && !liveQ ? "visible" : "none");
+    m.setLayoutProperty("city-delay", "visibility", app.cityOn && !focused && !liveQ ? "visible" : "none");
   });
 
   $effect(() => {
@@ -2004,8 +2056,10 @@
   });
 </script>
 
-<!-- data-rail: whether the trains show (an open bus or bus line hides them), for the end-to-end tests. -->
-<div class="map ages-{app.ageMode}" data-rail={app.railShown ? "on" : "off"} {@attach setup}></div>
+<!-- data-rail: whether the trains show (an open bus or bus line hides them); data-trip-focus: a studied route is
+     alone ("on") or a line-built trip keeps only its lines ("line"). -->
+<div class="map ages-{app.ageMode}" data-rail={app.railShown ? "on" : "off"}
+  data-trip-focus={app.tripFocus ? "on" : app.tripLineFocus ? "line" : "off"} {@attach setup}></div>
 {#if app.speedOn}<SpeedLegend meta={speedData?.meta ?? null} onclose={() => app.setSpeedOn(false)} />{/if}
 {#if Info}<Info bind:open={infoOpen} bind:tab={infoTab} motion={app.motion} {ended} />{/if}
 {#if noWebGL || baseFailure}
@@ -2038,6 +2092,6 @@
     background: var(--warn-bg); box-shadow: var(--shadow); font-size: 13px; text-align: center; }
   /* Leave room for the map tools on short phones and the stop sheet below. */
   @media (max-width: 440px) {
-    .map-error { top: max(32%, calc(240px + env(safe-area-inset-top))); font-size: clamp(12px, 3.75vw, 13px); padding-inline: 6px; }
+    .map-error { top: max(32%, calc(288px + env(safe-area-inset-top))); font-size: clamp(12px, 3.75vw, 13px); padding-inline: 6px; }
   }
 </style>
