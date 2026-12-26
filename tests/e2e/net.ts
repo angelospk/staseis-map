@@ -82,9 +82,10 @@ export const test = base.extend<{ net: Net }>({
       if (rule) return rule.run(r, recorded);
       if (recorded) return fulfill(r, recorded);
       // Long-term statistics are an optional enhancement. Older recordings do not include
-      // the stats branch, so let the component stay empty without failing unrelated flows.
-      if (/raw\.githubusercontent\.com\/angelospk\/staseis-rt\/stats\/v1\/index\.json$/.test(url)) {
-        return r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_recorded"}' });
+      // the stats branch, so answer an empty index for every city: the component stays
+      // empty and the browser does not log a 404 console error.
+      if (/\/angelospk\/staseis-rt\/stats\/v1\/(?:[a-z]+\/)?index\.json$/.test(url)) {
+        return r.fulfill({ status: 200, contentType: "application/json", body: '{"version":1,"days":[]}' });
       }
       missing.push(url);
       return r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_recorded"}' });
