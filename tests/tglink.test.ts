@@ -15,7 +15,7 @@ describe("encodeAlert / decodeAlert", () => {
     const closed = { ...plain, v: "2026-11-18-closed-400507" };
     const lines = [pick("622", "5433", 2)];
     const p = encodeAlert(closed, 3, lines)!;
-    expect(p).toBe("31qw7nod0xsp86300002");
+    expect(p).toBe("11xt-NDAwNTA3_300002");
     expect(decodeAlert(closed, p)).toEqual({ ok: true, n: 3, lines });
     expect(decodeAlert(plain, p)).toEqual({ ok: false, why: "old" });
     expect(decodeAlert(closed, encodeAlert(plain, 3, lines)!)).toEqual({ ok: false, why: "old" });
