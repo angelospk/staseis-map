@@ -279,6 +279,9 @@ export type Stored = { days: DayStats[]; partial: number; bad: number; all: DayS
 
 export type OftenMissedDeparture = { direction: number; time: string };
 
+export type ReliabilityPart = { missed: number; measured: number };
+export type LineReliability = { weekday: ReliabilityPart | null; weekend: ReliabilityPart | null };
+
 const validClock = (value: unknown): value is string => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const minuteOf = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 
@@ -290,6 +293,27 @@ function usableMissedDay(day: DayStats, line: string): boolean {
   if (denominator <= 0 || trips.missed / denominator > .25) return false;
   const row = trips.by_line.find(x => x.line === line);
   return !!row && row.schedule_source === "oasa_daily" && row.run + row.partial > 0 && row.unmeasured === 0;
+}
+
+/** Measured trips that did not appear over complete days with the current OASA timetable. */
+export function lineReliability(days: DayStats[], line: string, minMeasured = 20): LineReliability {
+  const result = { weekday: { missed: 0, measured: 0 }, weekend: { missed: 0, measured: 0 } };
+  for (const day of days) {
+    if (!complete(day)) continue;
+    const trips = day.trips;
+    const row = trips?.by_line.find(x => x.line === line);
+    if (!trips || !row || row.schedule_source !== "oasa_daily" || row.unmeasured > 0 || row.run + row.partial <= 0) continue;
+    const measured = row.planned - row.unmeasured;
+    const totalMeasured = trips.planned - trips.unmeasured;
+    if (measured <= 0 || totalMeasured <= 0 || trips.missed / totalMeasured > .25) continue;
+    const part = isWeekend(day.date) ? result.weekend : result.weekday;
+    part.missed += row.missed;
+    part.measured += measured;
+  }
+  return {
+    weekday: result.weekday.measured >= minMeasured ? result.weekday : null,
+    weekend: result.weekend.measured >= minMeasured ? result.weekend : null,
+  };
 }
 
 /** Future departures that were missed on at least four of the five newest usable weekdays. */

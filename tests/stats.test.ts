@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schedule } from "../src/lib/timetable";
-import { byDayType, complete, gaps, hourBand, hourly, isWeekend, kmh, lineTrends, oftenMissedDepartures, ranking, tripShare, type TripLine, type DayStats, type LineStats } from "../src/lib/stats";
+import { byDayType, complete, gaps, hourBand, hourly, isWeekend, kmh, lineReliability, lineTrends, oftenMissedDepartures, ranking, tripShare, type TripLine, type DayStats, type LineStats } from "../src/lib/stats";
 
 const line = (id: string, speed: number, hours: number): LineStats =>
   ({ line: id, fixes: 1, vehicles: 1, time_s: hours * 3600, dist_m: (speed / 3.6) * hours * 3600 });
@@ -221,5 +221,19 @@ describe("oftenMissedDepartures", () => {
   it("does not warn on weekends or for a departure already past", () => {
     expect(oftenMissedDepartures(days, "040", schedule, Date.parse("2026-12-26T10:00:00Z"))).toEqual([]);
     expect(oftenMissedDepartures(days, "040", schedule, Date.parse("2026-12-24T15:01:00Z"))).toEqual([]);
+  });
+});
+
+describe("lineReliability", () => {
+  it("keeps weekday and weekend totals and skips stale or incomplete days", () => {
+    const make = (date: string, missed: number, source: "oasa_daily" | "gtfs" = "oasa_daily"): DayStats => ({
+      ...day([]), date, fixes: 240, first_fix: (Date.parse(`${date}T00:00:00Z`) - 2 * 3600_000) / 1000, last_fix: (Date.parse(`${date}T00:00:00Z`) - 2 * 3600_000 + 23 * 3600_000) / 1000,
+      trips: { gtfs: "g", gtfs_expired: false, min_coverage: .5, planned: 100, run: 90 - missed, partial: 0, missed, unmeasured: 0,
+        by_line: [{ line: "040", planned: 20, run: 18 - missed, partial: 0, missed, unmeasured: 0, missed_trips: null, schedule_source: source }] },
+    });
+    expect(lineReliability([
+      make("2026-12-21", 2), make("2026-12-22", 1), make("2026-12-19", 3), make("2026-12-18", 2),
+      make("2026-12-20", 2, "gtfs"), { ...make("2026-12-17", 2), fixes: 0 },
+    ], "040")).toEqual({ weekday: { missed: 5, measured: 60 }, weekend: { missed: 3, measured: 20 } });
   });
 });
