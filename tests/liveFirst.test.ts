@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boardStops, liveAdjust, rankLive, type Arrival } from "../src/lib/liveFirst";
-import { planTight, type Itinerary, type PlanLeg, type PlanSummary } from "../src/lib/plan";
+import { planTight, timeBreakdown, timeBreakdownText, type Itinerary, type PlanLeg, type PlanSummary } from "../src/lib/plan";
 
 const NOW = 1_000_000;
 const min = (n: number) => NOW + n * 60;
@@ -28,6 +28,18 @@ describe("liveAdjust", () => {
     expect(it.arrive_at).toBe(min(32));
     expect(it.duration_s).toBe(29 * 60);
     expect(it.key).toBe(`${min(10)}-${min(39)}-0`);   // the planner's own times: stable while the bus moves
+  });
+
+  it("clamps the first leg to now when a live bus leaves the walk start in the past, keeping the breakdown", () => {
+    // Five-minute walk with the live bus arriving in four and a half minutes: the walk would start 30 s ago.
+    const [it] = liveAdjust([simple()], { s1: [{ ...live("oasa:3", 8), at: NOW + 270 }] }, NOW);
+    expect(it.depart_at).toBe(NOW);
+    expect(it.legs[0]).toMatchObject({ depart_at: NOW, arrive_at: NOW + 270 });
+    expect(it.duration_s).toBe(it.arrive_at - NOW);
+    const times = timeBreakdown(it)!;
+    expect(times).toEqual({ walk: 270 + 240, wait: 0, ride: 20 * 60 });
+    expect(times.walk + times.wait + times.ride).toBe(it.duration_s);
+    expect(timeBreakdownText(times, Math.round(it.duration_s / 60))).toBe("Περπάτημα 9′ · Αναμονή 0′ · Διαδρομή 20′");
   });
 
   it("skips a live bus the walk cannot reach, and one for another direction", () => {

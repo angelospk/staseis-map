@@ -85,6 +85,9 @@ function adjust(it: Itinerary, boards: Record<string, readonly Arrival[]>, nowS:
   const boarding = legs.find(l => l.kind === "ride")!;
   const gone = boarding.source !== "live" && nowS + walkIn > boarding.depart_at + GRACE_S;
   const depart_at = gone ? all[0].depart_at : Math.max(nowS, all[0].depart_at), arrive_at = all.at(-1)!.arrive_at;
+  // A live bus within the grace window can pull the first leg before now: start it at the clamped departure
+  // so the legs still span depart_at..arrive_at for planSteps and the time breakdown.
+  if (depart_at > all[0].depart_at && depart_at <= all[0].arrive_at) all[0] = { ...all[0], depart_at };
   return { ...it, key, legs: all, depart_at, arrive_at, duration_s: arrive_at - depart_at };
 }
 
