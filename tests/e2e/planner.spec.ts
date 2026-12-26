@@ -71,6 +71,23 @@ test("timed trips show as cards, then «Άλλες διαδρομές» without 
   await expect(cards.first()).toContainText(/\d\d:\d\d → \d\d:\d\d/);
   await expect(cards.first().locator(".mode").first()).toContainText(/M[123]/);
   await expect(cards.first()).toContainText(/χωρίς αλλαγή|1 αλλαγή|\d αλλαγές/);
+  // Each row shows how its total splits into walking, waiting and riding (app parity #116).
+  await expect(cards.locator(".times")).toHaveText([
+    "Περπάτημα 19′ · Αναμονή 0′ · Διαδρομή 32′",
+    "Περπάτημα 19′ · Αναμονή 0′ · Διαδρομή 32′",
+    "Περπάτημα 11′ · Αναμονή 1′ · Διαδρομή 35′",
+  ]);
+  const checkBreakdown = async () => {
+    for (const card of await cards.all()) {
+      const line = card.locator(".times");
+      await expect(line).toHaveText(/^Περπάτημα \d+′ · Αναμονή \d+′ · Διαδρομή \d+′$/);
+      const mins = (await line.innerText()).match(/\d+/g)!.map(Number);
+      expect(mins).toHaveLength(3);
+      const total = Number((await card.locator(".dur").innerText()).replace("′", ""));
+      expect(mins.reduce((a, b) => a + b, 0)).toBe(total);
+    }
+  };
+  await checkBreakdown();
   for (const gone of ["Γραμμές κοντά, χωρίς ώρες", "Ώρες από το πρόγραμμα", "Χρόνοι κατά προσέγγιση", "Περιοχές: © OpenStreetMap"])
     await expect(page.getByText(gone)).toHaveCount(0);
   // One list, as on the app: under the timed trips the bus lines that go there too, the ones no timed trip rides.
@@ -94,6 +111,7 @@ test("timed trips show as cards, then «Άλλες διαδρομές» without 
   const before = await cards.count();
   await page.getByRole("button", { name: "Αργότερα" }).click();
   await expect.poll(() => cards.count()).toBeGreaterThan(before);
+  await checkBreakdown();
   expect(net.missing.filter(u => PLAN.test(u))).toEqual([]);
   expect(net.errors).toEqual([]);
 });

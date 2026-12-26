@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
-import { changesText, departAfter, groupCorridorPlans, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planChangeWait, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, plannerBoardInfo, justMissedWalkingWarning, rideKind, walkText, rankPlans, riderScore,
+import { changesText, departAfter, groupCorridorPlans, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planChangeWait, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, plannerBoardInfo, justMissedWalkingWarning, rideKind, timeBreakdown, timeBreakdownMinutes, timeBreakdownText, walkText, rankPlans, riderScore,
   type Itinerary, type PlanResponse, type PlanSummary } from "../src/lib/plan";
 
 const plan = fixture as unknown as PlanResponse;
@@ -409,6 +409,58 @@ describe("texts of a row", () => {
   });
   it("says when to leave, only within the hour", () => {
     expect([0, 4, 60, 61].map(leaveText)).toEqual(["φύγε τώρα", "φύγε σε 4′", "φύγε σε 60′", null]);
+  });
+});
+
+describe("time breakdown", () => {
+  it("counts walking, waiting and riding seconds, including gaps before rides", () => {
+    const it = twoRides.itineraries[0];
+    // 0 m walk + 200 s change walk + 400 s final walk; 50 s + 100 s gaps before the rides; 1000 s + 900 s riding.
+    expect(timeBreakdown(it)).toEqual({ walk: 600, wait: 150, ride: 1900 });
+    const times = timeBreakdown(it)!;
+    expect(times.walk + times.wait + times.ride).toBe(it.duration_s);
+    // A direct train shift only moves the wait, as the app's Itinerary.timeBreakdown.
+    expect(timeBreakdown(it, 60)).toEqual({ walk: 600, wait: 210, ride: 1900 });
+    expect(timeBreakdown(it, -150)).toEqual({ walk: 600, wait: 0, ride: 1900 });
+    expect(timeBreakdown(it, -151)).toBeNull();
+  });
+
+  it("is independent of the reported total duration", () => {
+    const it = { ...twoRides.itineraries[0], duration_s: 9999 };
+    expect(timeBreakdown(it)).toEqual({ walk: 600, wait: 150, ride: 1900 });
+  });
+
+  it("returns null for malformed leg timelines, like the app", () => {
+    const base = twoRides.itineraries[0];
+    expect(timeBreakdown({ ...base, legs: [] })).toBeNull();
+    expect(timeBreakdown({ ...base, depart_at: base.depart_at + 1 })).toBeNull();
+    expect(timeBreakdown({ ...base, arrive_at: base.arrive_at + 1 })).toBeNull();
+    // A gap before a walk is not waiting time.
+    const gapWalk = structuredClone(base);
+    gapWalk.legs[2].depart_at += 60;
+    gapWalk.legs[2].arrive_at += 60;
+    gapWalk.legs[3].depart_at += 60;
+    gapWalk.legs[3].arrive_at += 60;
+    gapWalk.legs[4].depart_at += 60;
+    gapWalk.legs[4].arrive_at += 60;
+    gapWalk.arrive_at += 60;
+    expect(timeBreakdown(gapWalk)).toBeNull();
+    const reversed = structuredClone(base);
+    reversed.legs[1].arrive_at = reversed.legs[1].depart_at - 1;
+    expect(timeBreakdown(reversed)).toBeNull();
+    const unknown = structuredClone(base);
+    (unknown.legs[0] as { kind: string }).kind = "station";
+    expect(timeBreakdown(unknown)).toBeNull();
+  });
+
+  it("renders the app's Greek line with minutes that add up to the displayed total", () => {
+    const it = plan.itineraries[0];
+    const s = planSummary(it, plan, 0);
+    expect(timeBreakdownText(timeBreakdown(it)!, s.mins)).toBe("Περπάτημα 3′ · Αναμονή 0′ · Διαδρομή 15′");
+    // 44′ total with parts that independently round to 10 + 3 + 32 = 45′: the line still adds up.
+    const times = timeBreakdown(twoRides.itineraries[0])!;
+    expect(timeBreakdownMinutes(times, 44)).toEqual({ walk: 10, wait: 2, ride: 32 });
+    expect(timeBreakdownText(times, 44)).toBe("Περπάτημα 10′ · Αναμονή 2′ · Διαδρομή 32′");
   });
 });
 
