@@ -174,12 +174,10 @@ export interface Button { text: string; callback_data?: string; request_location
 // Telegram takes at most 64 bytes of callback_data: a button that would not fit is left out.
 const fits = (data: string) => new TextEncoder().encode(data).length <= 64;
 
-// trips.json's places and search (src/lib/trip.ts) load on the first search. That file reads
-// import.meta.env as it loads, and the node build (bot/main.ts) has none: give it one first.
+// trips.json's places and search (src/lib/trip.ts) load on the first search.
 type Trip = typeof import("../src/lib/trip");
 let tripMod: Trip | null = null;
 async function trip(): Promise<Trip> {
-  (import.meta as unknown as { env?: Record<string, string> }).env ??= {};
   tripMod ??= await import("../src/lib/trip");
   return tripMod;
 }
