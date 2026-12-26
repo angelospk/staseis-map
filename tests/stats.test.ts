@@ -208,12 +208,13 @@ describe("oftenMissedDepartures", () => {
   };
   const dates = ["2026-12-23", "2026-12-22", "2026-12-21", "2026-12-18", "2026-12-17"];
   const days = dates.map((date, i) => ({
-    ...day([]), date,
+    ...day([]), date, fixes: 240, first_fix: (Date.parse(`${date}T00:00:00Z`) - 2 * 3600_000) / 1000, last_fix: (Date.parse(`${date}T00:00:00Z`) - 2 * 3600_000 + 23 * 3600_000) / 1000,
     trips: { gtfs: "g", gtfs_expired: false, min_coverage: .5, planned: 100, run: 90, partial: 5, missed: 5, unmeasured: 0,
       by_line: [{ line: "040", planned: 20, run: 15, partial: 5, missed: 0, unmeasured: 0, missed_trips: i === 4 ? ["go 15:00"] : ["go 14:30"] , schedule_source: "oasa_daily" as const }] },
   })) as DayStats[];
 
   it("flags a future departure missed on four of five usable weekdays", () => {
+    expect(days.every(d => complete(d))).toBe(true);
     expect(oftenMissedDepartures(days, "040", schedule, Date.parse("2026-12-24T10:00:00Z"))).toEqual([{ direction: 0, time: "14:30" }]);
   });
 
