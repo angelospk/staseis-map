@@ -317,7 +317,7 @@ export function oftenMissedDepartures(days: DayStats[], line: string, schedule: 
   const out: OftenMissedDeparture[] = [];
   for (const direction of schedule.directions) {
     for (const departure of direction.departures) {
-      if (departure.seen != null || !validClock(departure.t) || minuteOf(departure.t) <= nowMinute) continue;
+      if (departure.seen === true || !validClock(departure.t) || minuteOf(departure.t) <= nowMinute) continue;
       if ((missed.get(`${direction.direction}|${departure.t}`) ?? 0) >= 4) out.push({ direction: direction.direction, time: departure.t });
     }
   }

@@ -19,6 +19,16 @@
   let failed = $state(false);
   let list: HTMLElement | undefined = $state();
 
+  async function loadOftenMissed(schedule: Schedule, signal: AbortSignal) {
+    if (schedule.source !== "oasa-daily") return;
+    try {
+      const stored = await storedDays(now);
+      if (!signal.aborted) oftenMissed = stored ? oftenMissedDepartures(stored.all, line, schedule, now) : [];
+    } catch {
+      if (!signal.aborted) oftenMissed = [];
+    }
+  }
+
   $effect(() => {
     const l = line;
     const ac = new AbortController();
@@ -34,16 +44,9 @@
         const ok = r.status === 200 && !!r.body && Array.isArray((r.body as Schedule).directions);
         sched = ok ? (r.body as Schedule) : null;
         failed = !ok;
-        if (ok && (r.body as Schedule).source === "oasa-daily") {
-          try {
-            const stored = await storedDays(now);
-            if (!ac.signal.aborted) oftenMissed = stored ? oftenMissedDepartures(stored.all, l, r.body as Schedule, now) : [];
-          } catch {
-            if (!ac.signal.aborted) oftenMissed = [];
-          }
-        }
         // The first time, scroll the next runs into view (a whole day is long).
         if (ok && first) { first = false; await tick(); list?.querySelector(".next")?.scrollIntoView({ block: "nearest" }); }
+        if (ok) void loadOftenMissed(r.body as Schedule, ac.signal);
       }
       timer = setTimeout(load, REFRESH_MS);
     };
