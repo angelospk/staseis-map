@@ -22,6 +22,7 @@
   import { matchDirection, type Schedule } from "../timetable";
   import { lineQuality, shownDay, statsLineId, type DayWord, type QualityDay } from "../quality";
   import QualityPill from "./QualityPill.svelte";
+  import LineReliability from "./LineReliability.svelte";
   import StopStrip from "./StopStrip.svelte";
   import { stopStrip } from "../stopStrip";
   import type { Segment } from "../liveQuality";
@@ -232,6 +233,7 @@
           {#if quality && qShown}
             {#key card.id}<QualityPill q={quality} word={qShown.word} date={qShown.date} line={qLine} dir={qDir} limits={qDay?.origin_otp} />{/key}
           {/if}
+          {#if isBus}<LineReliability line={qLine} />{/if}
         </div>
         {#if showTimes}
           <div id="card-times"><Timetable line={nativeLine} headsign={dirHeadsign} now={app.serverMinute} /></div>

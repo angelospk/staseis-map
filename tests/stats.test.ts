@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { byDayType, complete, gaps, hourBand, hourly, isWeekend, kmh, lineTrends, ranking, tripShare, type TripLine, type DayStats, type LineStats } from "../src/lib/stats";
+import type { Schedule } from "../src/lib/timetable";
+import { byDayType, complete, gaps, hourBand, hourly, isWeekend, kmh, lineReliability, lineTrends, oftenMissedDepartures, ranking, tripShare, type TripLine, type DayStats, type LineStats } from "../src/lib/stats";
 
 const line = (id: string, speed: number, hours: number): LineStats =>
   ({ line: id, fixes: 1, vehicles: 1, time_s: hours * 3600, dist_m: (speed / 3.6) * hours * 3600 });
@@ -197,5 +198,42 @@ describe("tripShare", () => {
     expect(tripShare({ ...day([]), trips: { ...base, schedule_source: "mixed", by_line: [daily, old] } })).toMatchObject({ expired: true, source: "mixed", gtfsLines: 1 });
     // A valid GTFS is no warning, whatever the source.
     expect(tripShare({ ...day([]), trips: { ...base, gtfs_expired: false, by_line: [old] } })).toMatchObject({ expired: false });
+  });
+});
+
+describe("oftenMissedDepartures", () => {
+  const schedule: Schedule = {
+    line: "040", date: "2026-12-24", expired: false, source: "oasa-daily",
+    directions: [{ direction: 0, headsign: "Σύνταγμα", departures: [{ t: "14:30", trip: "x", seen: false }, { t: "15:00", trip: "y" }] }],
+  };
+  const dates = ["2026-12-23", "2026-12-22", "2026-12-21", "2026-12-18", "2026-12-17"];
+  const days = dates.map((date, i) => ({
+    ...day([]), date, fixes: 240, first_fix: (Date.parse(`${date}T00:00:00Z`) - 2 * 3600_000) / 1000, last_fix: (Date.parse(`${date}T00:00:00Z`) - 2 * 3600_000 + 23 * 3600_000) / 1000,
+    trips: { gtfs: "g", gtfs_expired: false, min_coverage: .5, planned: 100, run: 90, partial: 5, missed: 5, unmeasured: 0,
+      by_line: [{ line: "040", planned: 20, run: 15, partial: 5, missed: 0, unmeasured: 0, missed_trips: i === 4 ? ["go 15:00"] : ["go 14:30"] , schedule_source: "oasa_daily" as const }] },
+  })) as DayStats[];
+
+  it("flags a future departure missed on four of five usable weekdays", () => {
+    expect(days.every(d => complete(d))).toBe(true);
+    expect(oftenMissedDepartures(days, "040", schedule, Date.parse("2026-12-24T10:00:00Z"))).toEqual([{ direction: 0, time: "14:30" }]);
+  });
+
+  it("does not warn on weekends or for a departure already past", () => {
+    expect(oftenMissedDepartures(days, "040", schedule, Date.parse("2026-12-26T10:00:00Z"))).toEqual([]);
+    expect(oftenMissedDepartures(days, "040", schedule, Date.parse("2026-12-24T15:01:00Z"))).toEqual([]);
+  });
+});
+
+describe("lineReliability", () => {
+  it("keeps weekday and weekend totals and skips stale or incomplete days", () => {
+    const make = (date: string, missed: number, source: "oasa_daily" | "gtfs" = "oasa_daily"): DayStats => ({
+      ...day([]), date, fixes: 240, first_fix: (Date.parse(`${date}T00:00:00Z`) - 2 * 3600_000) / 1000, last_fix: (Date.parse(`${date}T00:00:00Z`) - 2 * 3600_000 + 23 * 3600_000) / 1000,
+      trips: { gtfs: "g", gtfs_expired: false, min_coverage: .5, planned: 100, run: 90 - missed, partial: 0, missed, unmeasured: 0,
+        by_line: [{ line: "040", planned: 20, run: 18 - missed, partial: 0, missed, unmeasured: 0, missed_trips: null, schedule_source: source }] },
+    });
+    expect(lineReliability([
+      make("2026-12-21", 2), make("2026-12-22", 1), make("2026-12-19", 3), make("2026-12-18", 2),
+      make("2026-12-20", 2, "gtfs"), { ...make("2026-12-17", 2), fixes: 0 },
+    ], "040")).toEqual({ weekday: { missed: 5, measured: 60 }, weekend: { missed: 3, measured: 20 } });
   });
 });
