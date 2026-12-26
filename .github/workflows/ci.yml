@@ -21,12 +21,27 @@ jobs:
       VITE_GEOCODE_URL: https://geocode.haroldpoi.dev/api
     steps:
       - uses: actions/checkout@v7
+      # Shift left: fetch the stats branch once here, not ~1,000 raw.githubusercontent reads inside the build.
+      - name: Prepare stats snapshot
+        uses: actions/checkout@v7
+        with:
+          repository: angelospk/staseis-rt
+          ref: stats
+          path: .stats-snapshot
+          fetch-depth: 1
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
+      - name: Validate stats snapshot
+        run: |
+          test -s .stats-snapshot/v1/index.json
+          bun -e 'const i = JSON.parse(require("node:fs").readFileSync(".stats-snapshot/v1/index.json", "utf8")); if (!Array.isArray(i.days)) throw new Error("stats snapshot: bad v1/index.json")'
+          echo "stats snapshot: $(git -C .stats-snapshot rev-parse HEAD)"
       - run: bun install --frozen-lockfile
       - run: bun run test
       - run: bun run check
       - run: bun run build
         env:
+          SEO_STATS_DIR: .stats-snapshot/v1
           VITE_FEEDBACK_URL: ${{ vars.VITE_FEEDBACK_URL }}
           VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
       - run: bunx playwright install --with-deps chromium

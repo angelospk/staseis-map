@@ -137,6 +137,7 @@ bun run e2e        # Playwright E2E tests on dist/ at phone size (recorded backe
 | `VITE_API_BASE_THESSALONIKI` | `https://transit-thess.haroldpoi.dev` | Thessaloniki live + static API |
 | `VITE_API_BASE_CITYBUS` | `https://staseis-rt.haroldpoi.dev` | Base URL for the 28 `citybus.gr` cities (`/{code}/...`) |
 | `VITE_STATS_BASE` | `https://raw.githubusercontent.com/angelospk/staseis-rt/stats/v1` | Daily stats JSON branch |
+| `SEO_STATS_DIR` | unset | Build from a local snapshot directory of the stats branch (CI checks it out once); unset reads `VITE_STATS_BASE` |
 | `VITE_GEOCODE_URL` | `https://photon.komoot.io/api/` | Area and street search of the trip planner (Photon API) |
 | `VITE_DEMO_VIDEO_URL` | `https://github.com/angelospk/staseis-map#readme` | Video linked from the "no connection" banner |
 | `VITE_FEEDBACK_URL` | unset | Feedback form Apps Script endpoint (unset = text-only form) |

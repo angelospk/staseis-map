@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appPage, build, fetchSeoJson, fetchSeoText, fileOf, homePage, homePath, linePage, linePath, linesPage, linesPath, movedPage, robots, sitemap, slug, stopPage, stopPath, SITE, type GetJson, type LineDetail, type SeoLine, type StopEntry } from "../scripts/seo";
+import { appPage, build, fetchSeoJson, fetchSeoText, fileOf, homePage, homePath, linePage, linePath, linesPage, linesPath, movedPage, robots, sitemap, slug, statsSource, stopPage, stopPath, SITE, type GetJson, type LineDetail, type SeoLine, type StopEntry } from "../scripts/seo";
 import type { CityId } from "../src/lib/cities";
 
 const l040: SeoLine = { id: "oasa:040", mode: "bus", label: "040", name: "ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ", color: "#153ce0", text_color: "#ffffff" };
@@ -328,6 +328,27 @@ describe("SEO API retries", () => {
     vi.stubGlobal("fetch", get);
     await expect(fetchSeoJson(url)).rejects.toThrow(/503 .*Retry-After: 121/);
     expect(get).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("stats source", () => {
+  it("reads a prepared local snapshot and treats a missing day file as null", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stats-src-"));
+    writeFileSync(join(dir, "index.json"), '{"days":[]}');
+    const source = statsSource({ SEO_STATS_DIR: `${dir}/` });
+    expect(source.base).toBe(dir);
+    await expect(source.get(`${source.base}/index.json`)).resolves.toBe('{"days":[]}');
+    await expect(source.get(`${source.base}/days/missing.json`)).resolves.toBeNull();
+  });
+
+  it("fails fast when the local snapshot has no v1/index.json", () => {
+    const dir = mkdtempSync(join(tmpdir(), "stats-src-empty-"));
+    expect(() => statsSource({ SEO_STATS_DIR: dir })).toThrow(/index\.json/);
+  });
+
+  it("falls back to the raw stats branch when no local snapshot is set", () => {
+    expect(statsSource({}).base).toBe("https://raw.githubusercontent.com/angelospk/staseis-rt/stats/v1");
+    expect(statsSource({ VITE_STATS_BASE: "https://mirror.example/v1/" }).base).toBe("https://mirror.example/v1");
   });
 });
 
