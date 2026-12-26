@@ -2,6 +2,8 @@
 // read from its `stats` branch on GitHub so the home server does not serve them.
 import { PAGE_CITY, STATS_BASE } from "./config";
 import { isCitybusCity, STATS_DIRS } from "./cities";
+import { athensDay } from "./disruptions";
+import type { Schedule } from "./timetable";
 
 export type HourStats = { h: number; fixes: number; vehicles: number; lines: number; dist_m: number; time_s: number };
 export type LineStats = { line: string; fixes: number; vehicles: number; dist_m: number; time_s: number };
@@ -274,6 +276,53 @@ export function validDay(d: unknown, date: string): d is DayStats {
 
 // days: the complete ones (long-term figures); all: every readable one, partial too (start delays).
 export type Stored = { days: DayStats[]; partial: number; bad: number; all: DayStats[] };
+
+export type OftenMissedDeparture = { direction: number; time: string };
+
+const validClock = (value: unknown): value is string => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+const minuteOf = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+
+function usableMissedDay(day: DayStats, line: string): boolean {
+  if (!complete(day)) return false;
+  const trips = day.trips;
+  if (!trips) return false;
+  const denominator = trips.planned - trips.unmeasured;
+  if (denominator <= 0 || trips.missed / denominator > .25) return false;
+  const row = trips.by_line.find(x => x.line === line);
+  return !!row && row.schedule_source === "oasa_daily" && row.run + row.partial > 0 && row.unmeasured === 0;
+}
+
+/** Future departures that were missed on at least four of the five newest usable weekdays. */
+export function oftenMissedDepartures(days: DayStats[], line: string, schedule: Schedule, now: number): OftenMissedDeparture[] {
+  if (schedule.source !== "oasa-daily" || schedule.expired) return [];
+  const wall = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const weekday = new Date(`${athensDay(now)}T12:00:00Z`).getUTCDay() || 7;
+  if (weekday > 5) return [];
+  const today = athensDay(now);
+  const usable = days.filter(d => d.date < today && new Date(`${d.date}T12:00:00Z`).getUTCDay() >= 1 && new Date(`${d.date}T12:00:00Z`).getUTCDay() <= 5 && usableMissedDay(d, line))
+    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  if (usable.length < 5) return [];
+  const missed = new Map<string, number>();
+  for (const day of usable) {
+    const seen = new Set<string>();
+    const row = day.trips!.by_line.find(x => x.line === line);
+    for (const raw of row?.missed_trips ?? []) {
+      const [way, time] = raw.trim().split(/\s+/);
+      if ((way !== "go" && way !== "come") || !validClock(time)) continue;
+      seen.add(`${way === "go" ? 0 : 1}|${time}`);
+    }
+    for (const key of seen) missed.set(key, (missed.get(key) ?? 0) + 1);
+  }
+  const nowMinute = Number(wall.find(x => x.type === "hour")?.value ?? 0) * 60 + Number(wall.find(x => x.type === "minute")?.value ?? 0);
+  const out: OftenMissedDeparture[] = [];
+  for (const direction of schedule.directions) {
+    for (const departure of direction.departures) {
+      if (departure.seen != null || !validClock(departure.t) || minuteOf(departure.t) <= nowMinute) continue;
+      if ((missed.get(`${direction.direction}|${departure.t}`) ?? 0) >= 4) out.push({ direction: direction.direction, time: departure.t });
+    }
+  }
+  return out.sort((a, b) => a.time.localeCompare(b.time));
+}
 
 const TIMEOUT = 15_000;
 // null for 404. A body that is not JSON throws, or gives null when `lenient` (a day file: counted as bad).

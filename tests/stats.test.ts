@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { byDayType, complete, gaps, hourBand, hourly, isWeekend, kmh, lineTrends, ranking, tripShare, type TripLine, type DayStats, type LineStats } from "../src/lib/stats";
+import type { Schedule } from "../src/lib/timetable";
+import { byDayType, complete, gaps, hourBand, hourly, isWeekend, kmh, lineTrends, oftenMissedDepartures, ranking, tripShare, type TripLine, type DayStats, type LineStats } from "../src/lib/stats";
 
 const line = (id: string, speed: number, hours: number): LineStats =>
   ({ line: id, fixes: 1, vehicles: 1, time_s: hours * 3600, dist_m: (speed / 3.6) * hours * 3600 });
@@ -197,5 +198,27 @@ describe("tripShare", () => {
     expect(tripShare({ ...day([]), trips: { ...base, schedule_source: "mixed", by_line: [daily, old] } })).toMatchObject({ expired: true, source: "mixed", gtfsLines: 1 });
     // A valid GTFS is no warning, whatever the source.
     expect(tripShare({ ...day([]), trips: { ...base, gtfs_expired: false, by_line: [old] } })).toMatchObject({ expired: false });
+  });
+});
+
+describe("oftenMissedDepartures", () => {
+  const schedule: Schedule = {
+    line: "040", date: "2026-12-24", expired: false, source: "oasa-daily",
+    directions: [{ direction: 0, headsign: "Σύνταγμα", departures: [{ t: "14:30", trip: "x" }, { t: "15:00", trip: "y" }] }],
+  };
+  const dates = ["2026-12-23", "2026-12-22", "2026-12-21", "2026-12-18", "2026-12-17"];
+  const days = dates.map((date, i) => ({
+    ...day([]), date,
+    trips: { gtfs: "g", gtfs_expired: false, min_coverage: .5, planned: 100, run: 90, partial: 5, missed: 5, unmeasured: 0,
+      by_line: [{ line: "040", planned: 20, run: 15, partial: 5, missed: 0, unmeasured: 0, missed_trips: i === 4 ? ["go 15:00"] : ["go 14:30"] , schedule_source: "oasa_daily" as const }] },
+  })) as DayStats[];
+
+  it("flags a future departure missed on four of five usable weekdays", () => {
+    expect(oftenMissedDepartures(days, "040", schedule, Date.parse("2026-12-24T10:00:00Z"))).toEqual([{ direction: 0, time: "14:30" }]);
+  });
+
+  it("does not warn on weekends or for a departure already past", () => {
+    expect(oftenMissedDepartures(days, "040", schedule, Date.parse("2026-12-26T10:00:00Z"))).toEqual([]);
+    expect(oftenMissedDepartures(days, "040", schedule, Date.parse("2026-12-24T15:01:00Z"))).toEqual([]);
   });
 });

@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import { fetchSchedule } from "../api";
   import { athensClock, matchDirection, timetableView, type Schedule } from "../timetable";
+  import { oftenMissedDepartures, storedDays, type OftenMissedDeparture } from "../stats";
   import { CITIES } from "../cities";
   import { PAGE_CITY } from "../config";
 
@@ -14,6 +15,7 @@
   const REFRESH_MS = 60_000;
   const agency = CITIES[PAGE_CITY].agency;
   let sched = $state.raw<Schedule | null>(null);
+  let oftenMissed = $state.raw<OftenMissedDeparture[]>([]);
   let failed = $state(false);
   let list: HTMLElement | undefined = $state();
 
@@ -22,6 +24,7 @@
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     sched = null;
+    oftenMissed = [];
     failed = false;
     let first = true;
     const load = async () => {
@@ -31,6 +34,14 @@
         const ok = r.status === 200 && !!r.body && Array.isArray((r.body as Schedule).directions);
         sched = ok ? (r.body as Schedule) : null;
         failed = !ok;
+        if (ok && (r.body as Schedule).source === "oasa-daily") {
+          try {
+            const stored = await storedDays(now);
+            if (!ac.signal.aborted) oftenMissed = stored ? oftenMissedDepartures(stored.all, l, r.body as Schedule, now) : [];
+          } catch {
+            if (!ac.signal.aborted) oftenMissed = [];
+          }
+        }
         // The first time, scroll the next runs into view (a whole day is long).
         if (ok && first) { first = false; await tick(); list?.querySelector(".next")?.scrollIntoView({ block: "nearest" }); }
       }
@@ -43,6 +54,7 @@
   const dir = $derived(sched ? matchDirection(sched.directions, headsign) : null);
   const soft = $derived(sched?.source === "citybus");
   const view = $derived(dir ? timetableView(dir, athensClock(now, sched!.date), 3, !soft) : null);
+  const flagged = $derived(dir ? new Set(oftenMissed.filter(x => x.direction === dir!.direction).map(x => x.time)) : new Set<string>());
 </script>
 
 {#if view}
@@ -52,9 +64,13 @@
     {:else if view.known}· <span class:bad={view.seen < view.known}>έγιναν {view.seen} από {view.known} ως τώρα</span>{/if}
   </p>
   {#if view.items.length}
+    {#if flagged.size}
+      <p class="often-missed">Συχνά δεν περνάει: {Array.from(flagged).slice(0, 3).join(", ")}{flagged.size > 3 ? ` · και ${flagged.size - 3} ακόμη` : ""}</p>
+      <p class="often-missed-detail">Δεν είδαμε λεωφορείο σε τουλάχιστον 4 από τις 5 τελευταίες μετρημένες καθημερινές. Ίσως έλειπε μόνο το GPS.</p>
+    {/if}
     <ol class="runs" bind:this={list} aria-label="Δρομολόγια σήμερα">
       {#each view.items as it, i (i)}
-        <li class={it.state} class:seen={soft && it.seen && !it.live} class:live={soft && it.live}
+        <li class={it.state} class:often-missed={flagged.has(it.t)} class:seen={soft && it.seen && !it.live} class:live={soft && it.live}
           title={it.state === "missed" ? "Δεν φάνηκε λεωφορείο να ξεκινά" : soft && it.live ? "Λεωφορείο στον δρόμο τώρα" : soft && it.seen ? "Φάνηκε λεωφορείο στον χάρτη" : undefined}>{it.t}</li>
       {/each}
     </ol>
@@ -81,4 +97,6 @@
   .seen::before { content: "✓ "; color: var(--ok-text); }
   .live { color: var(--accent); font-weight: 700; }
   .live::before { content: "● "; font-size: 9px; vertical-align: 2px; }
+  .often-missed { margin: 8px 0 2px; color: var(--late-text); font-size: 13px; font-weight: 600; }
+  .often-missed-detail { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
 </style>
