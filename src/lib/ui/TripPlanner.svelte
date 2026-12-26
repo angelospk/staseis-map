@@ -1445,7 +1445,7 @@
     font-size: 13px; text-align: left; cursor: pointer; }
   .card:hover { border-color: var(--muted); }
   .card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  .go { align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px;
+  .go { grid-row: 1 / -1; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px;
     border-radius: 10px; background: var(--control); font-variant-numeric: tabular-nums; }
   .go small { font-size: 11px; font-weight: 600; color: var(--muted); }
   .go b { font-size: 20px; font-weight: 800; line-height: 1.1; }
