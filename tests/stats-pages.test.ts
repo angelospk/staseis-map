@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { DayStats } from "../src/lib/stats";
+import { localSeoText } from "../scripts/seo";
 import {
   buildStats, cityStatsPage, csvPath, hoursCsv, LICENSE_URL, linesCsv, rawDayUrl, STATS_CITIES, statsPath, type GetText,
 } from "../scripts/stats-pages";
@@ -269,5 +270,16 @@ describe("buildStats", () => {
   it("rejects when the stats branch cannot be read, so a deploy keeps the old site", async () => {
     const out = mkdtempSync(join(tmpdir(), "stats-"));
     await expect(buildStats(out, async () => { throw new Error("HTTP 500"); }, RAW)).rejects.toThrow("HTTP 500");
+  });
+
+  it("builds from a local snapshot directory without network reads", async () => {
+    const root = mkdtempSync(join(tmpdir(), "stats-snapshot-"));
+    const out = mkdtempSync(join(tmpdir(), "stats-local-"));
+    mkdirSync(join(root, "days"), { recursive: true });
+    writeFileSync(join(root, "index.json"), JSON.stringify({ version: 1, latest: "2026-11-05", days: ["2026-11-05"] }));
+    writeFileSync(join(root, "days/2026-11-05.json"), JSON.stringify(day("2026-11-05")));
+    const r = await buildStats(out, localSeoText, root);
+    expect(r.cities).toEqual([{ id: "athens", days: 1, bad: 0 }]);
+    expect(existsSync(join(out, "athens/stats/index.html"))).toBe(true);
   });
 });

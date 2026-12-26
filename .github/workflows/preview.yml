@@ -34,12 +34,27 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.SHA }} # the branch head, not the PR's merge commit
+      # Shift left: fetch the stats branch once here, not ~1,000 raw.githubusercontent reads inside the build.
+      - name: Prepare stats snapshot
+        uses: actions/checkout@v7
+        with:
+          repository: angelospk/staseis-rt
+          ref: stats
+          path: .stats-snapshot
+          fetch-depth: 1
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
+      - name: Validate stats snapshot
+        run: |
+          test -s .stats-snapshot/v1/index.json
+          bun -e 'const i = JSON.parse(require("node:fs").readFileSync(".stats-snapshot/v1/index.json", "utf8")); if (!Array.isArray(i.days)) throw new Error("stats snapshot: bad v1/index.json")'
+          echo "stats snapshot: $(git -C .stats-snapshot rev-parse HEAD)"
       - run: bun install --frozen-lockfile
       - run: bun run test
       - run: bun run check
       - run: bun run build
         env:
+          SEO_STATS_DIR: .stats-snapshot/v1 # the stats branch, checked out once above
           VITE_GEOCODE_URL: ${{ (env.BRANCH == 'feat/tachyon-geocoder' || env.BRANCH == 'feat/address-anywhere') && 'https://geocode.haroldpoi.dev/api' || '' }}
           VITE_FEEDBACK_URL: ${{ vars.VITE_FEEDBACK_URL }} # the Apps Script of docs/feedback; unset = text-only form
           VITE_API_BASE_THESSALONIKI: ${{ vars.VITE_API_BASE_THESSALONIKI }} # Thessaloniki's own instance (web#40)

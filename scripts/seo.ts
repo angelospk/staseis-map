@@ -3,10 +3,12 @@
 // without these. Every page lives under a city (web#47). Run by `bun scripts/seo.ts dist`
 // after `vite build`.
 
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { basesFor } from "../src/lib/cityBases";
 import { CITIES, type CityId } from "../src/lib/cities";
+import type { GetText } from "./stats-pages";
 
 // The site's one host: bus.haroldpoi.dev answers with a 301 to it.
 export const SITE = "https://staseis.gr";
@@ -435,6 +437,28 @@ export async function fetchSeoText(url: string): Promise<string | null> {
   return retryGet(url, res => res.text(), true);
 }
 
+// The stats branch on GitHub raw (503 twice on 2026-12-25). CI instead checks the branch out
+// once as a snapshot and sets SEO_STATS_DIR; a wrong local path must fail before any page is built.
+const STATS_RAW = "https://raw.githubusercontent.com/angelospk/staseis-rt/stats/v1";
+
+export async function localSeoText(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+export function statsSource(env: NodeJS.ProcessEnv = process.env): { base: string; get: GetText } {
+  const dir = env.SEO_STATS_DIR?.replace(/\/+$/, "");
+  if (dir) {
+    if (!existsSync(join(dir, "index.json"))) throw new Error(`stats snapshot missing ${join(dir, "index.json")}`);
+    return { base: dir, get: localSeoText };
+  }
+  return { base: (env.VITE_STATS_BASE || STATS_RAW).replace(/\/+$/, ""), get: fetchSeoText };
+}
+
 const RETRY_AFTER_MAX_MS = 120_000;
 
 function parseRetryAfter(header: string | null): number | undefined {
@@ -481,11 +505,11 @@ if (isMain) {
     return path => fetchSeoJson(`${base}/v2/${path}`);
   };
   const legacy = process.env.SEO_LEGACY !== "0";
-  // The stats pages (web#48) read the stats branch of staseis-rt on GitHub.
+  // The stats pages (web#48) read a local snapshot of the stats branch, or the branch on GitHub.
   const { buildStats } = await import("./stats-pages");
-  const statsBase = (process.env.VITE_STATS_BASE || "https://raw.githubusercontent.com/angelospk/staseis-rt/stats/v1").replace(/\/+$/, "");
   try {
-    const stats = await buildStats(outDir, fetchSeoText, statsBase);
+    const source = statsSource();
+    const stats = await buildStats(outDir, source.get, source.base);
     // The preview (Cloudflare Pages, ~20,000 files) sets SEO_CITYBUS_STOPS=0: no stop pages for the 28
     // citybus.gr cities, or the deploy would pass the file limit (web#54).
     const stopPages = (c: CityId) => process.env.SEO_CITYBUS_STOPS !== "0" || c === "athens" || c === "thessaloniki";
