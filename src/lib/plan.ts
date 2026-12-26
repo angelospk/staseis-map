@@ -87,6 +87,12 @@ export interface PlanSummary {
   altLines?: { label: string; bg: string; fg: string }[];
 }
 
+export interface TimeBreakdown {
+  walk: number;
+  wait: number;
+  ride: number;
+}
+
 export interface PlannerBoardInfo {
   kind: "live" | "estimate" | "scheduled";
   arrivalAt?: number;
@@ -375,6 +381,52 @@ export function planSummary(it: Itinerary, r: PlanResponse, nowS: number): PlanS
     ...(altLines.length ? { altLines } : {}),
   };
 }
+
+// Use leg times, including time between legs when the next one is a ride. A direct train prediction
+// shifts the boarding time, with the ride and subsequent walk retaining their planned lengths.
+// Same seconds as the app's Itinerary.timeBreakdown (lib/core/plan.dart).
+export function timeBreakdown(it: Itinerary, shift = 0): TimeBreakdown | null {
+  const legs = it.legs;
+  if (!legs.length || legs[0].depart_at !== it.depart_at || legs[legs.length - 1].arrive_at !== it.arrive_at) return null;
+  let walk = 0, wait = 0, ride = 0, previous = it.depart_at;
+  for (const leg of legs) {
+    const gap = leg.depart_at - previous;
+    const elapsed = leg.arrive_at - leg.depart_at;
+    if (gap < 0 || elapsed < 0) return null;
+    if (leg.kind === "walk" && gap === 0) walk += elapsed;
+    else if (leg.kind === "ride") { wait += gap; ride += elapsed; }
+    else return null;
+    previous = leg.arrive_at;
+  }
+  wait += shift;
+  return wait < 0 ? null : { walk, wait, ride };
+}
+
+// Whole minutes for a row, rounded as the app does, but with the leftover second rounding assigned
+// to the largest fraction so the three parts add up to the displayed total.
+export function timeBreakdownMinutes(times: TimeBreakdown, totalMin: number): TimeBreakdown {
+  const raw = [times.walk, times.wait, times.ride];
+  const floors = raw.map(s => Math.floor(s / 60));
+  const exactTotal = Math.round(raw.reduce((a, b) => a + b, 0) / 60);
+  if (exactTotal !== totalMin) {
+    // A malformed total that disagrees with the legs keeps the app's per-part rounding.
+    return { walk: Math.round(times.walk / 60), wait: Math.round(times.wait / 60), ride: Math.round(times.ride / 60) };
+  }
+  const mins = [...floors];
+  let left = totalMin - floors.reduce((a, b) => a + b, 0);
+  const order = raw.map((s, i) => ({ i, rem: s / 60 - floors[i] })).sort((a, b) => b.rem - a.rem || a.i - b.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    mins[i]++;
+    left--;
+  }
+  return { walk: mins[0], wait: mins[1], ride: mins[2] };
+}
+
+export const timeBreakdownText = (times: TimeBreakdown, totalMin = Math.round((times.walk + times.wait + times.ride) / 60)): string => {
+  const m = timeBreakdownMinutes(times, totalMin);
+  return `Περπάτημα ${m.walk}′ · Αναμονή ${m.wait}′ · Διαδρομή ${m.ride}′`;
+};
 
 const RAIL_MODES = new Set(["metro", "tram", "suburban", "rail"]);
 export const isRailMode = (mode: string) => RAIL_MODES.has(mode);

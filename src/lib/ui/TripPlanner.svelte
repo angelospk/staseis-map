@@ -11,7 +11,7 @@
   import { loadAccents, titleCase } from "../nearby";
   import { boardStops, liveAdjust, planItKey as itKey, rankLive, type Arrival, type LiveItinerary } from "../liveFirst";
   import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
-    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, rideKind, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep, type RideKind, hhmm } from "../plan";
+    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, rideKind, timeBreakdown, timeBreakdownText, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep, type RideKind, hhmm } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
   import { needsAddressPin } from "../geo";
@@ -462,7 +462,9 @@
       // Quiet: the first bus to catch is known only from the timetable.
       const bus = it.legs.find(l => l.kind === "ride" && rideKind(l.mode ?? plan!.r.lines[l.line ?? ""]?.mode ?? "") === "bus");
       const walkMin = s.chain.reduce((n, c) => n + (c.kind === "walk" ? c.min : 0), 0);
-      return { at, ...s, tight: planTight(it, s), best: at === bestAt, quiet: live && !!bus && bus.source !== "live", walkMin };
+      const times = timeBreakdown(it);
+      return { at, ...s, tight: planTight(it, s), best: at === bestAt, quiet: live && !!bus && bus.source !== "live", walkMin,
+        times: times ? timeBreakdownText(times, s.mins) : null };
     });
   });
   const boardInfo = $derived.by(() => {
@@ -1209,6 +1211,7 @@
                 <span class="span tnum"><span class="sr-only">{p.depart}</span> → <b>{p.arrive}</b></span>
                 <small class="tnum"><b class="dur">{p.mins}′</b>{#if p.walkMin} · <Icon name="walk" size={12} />{p.walkMin}′{/if}</small>
               </span>
+              {#if p.times}<span class="times tnum">{p.times}</span>{/if}
               <span class="sr-only">{changesText(p.transfers)}. {[...new Set(p.rides.map(r => r.headsign).filter(Boolean))].map(h => `προς ${h}`).join(", ")}</span>
             </button>
           </li>
@@ -1437,7 +1440,7 @@
 
   /* The timed trips: one compact row each — when to leave, what to ride, when you arrive. */
   .cards { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
-  .card { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 66px;
+  .card { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 2px; width: 100%; min-height: 66px;
     padding: 6px 10px 6px 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--fg);
     font-size: 13px; text-align: left; cursor: pointer; }
   .card:hover { border-color: var(--muted); }
@@ -1463,6 +1466,7 @@
   .when-end .span { font-size: 12.5px; color: var(--muted); }
   .when-end .span b { font-size: 15px; color: var(--fg); }
   .when-end small { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
+  .times { grid-column: 2 / -1; grid-row: 2; justify-self: stretch; text-align: right; font-size: 11.5px; line-height: 1.25; color: var(--muted); }
   .dur { font-weight: 700; }
   /* Timetable-only buses read quieter: outlined lines, no filled block to pull the eye. */
   .card.quiet { background: transparent; }
