@@ -204,7 +204,7 @@ describe("tripShare", () => {
 describe("oftenMissedDepartures", () => {
   const schedule: Schedule = {
     line: "040", date: "2026-12-24", expired: false, source: "oasa-daily",
-    directions: [{ direction: 0, headsign: "Σύνταγμα", departures: [{ t: "14:30", trip: "x" }, { t: "15:00", trip: "y" }] }],
+    directions: [{ direction: 0, headsign: "Σύνταγμα", departures: [{ t: "14:30", trip: "x", seen: false }, { t: "15:00", trip: "y" }] }],
   };
   const dates = ["2026-12-23", "2026-12-22", "2026-12-21", "2026-12-18", "2026-12-17"];
   const days = dates.map((date, i) => ({
