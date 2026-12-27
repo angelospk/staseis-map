@@ -3,7 +3,7 @@
 // recording, so the vehicles and arrivals in it are fresh. A spec changes single answers on top of it
 // (`answer`, `edit`, `fail`) to stage a case: a warming backend, no network, a bus with a guessed run.
 //
-// E2E_RECORD=1 records the answers again from the live servers (`npm run e2e:record`). Map tiles are never
+// E2E_RECORD=1 records the answers again from the live servers (`bun run e2e:record`). Map tiles are never
 // recorded. Tests use a tiny synthetic vector tile so MapLibre gets real geometry even offline; films fetch
 // the live street tiles once (falling back to the synthetic tile offline) so the map is visible to watch.
 import { test as base, expect, type Route } from "@playwright/test";
@@ -46,8 +46,8 @@ const fulfill = (r: Route, a: Answer) =>
 
 export const test = base.extend<{ net: Net }>({
   net: async ({ page, context }, use) => {
-    const errors: string[] = [], missing: string[] = [], rules: Rule[] = [];
-    page.on("pageerror", e => errors.push(String(e)));
+    const errors: string[] = [], pageErrors: string[] = [], missing: string[] = [], rules: Rule[] = [];
+    page.on("pageerror", e => { const error = String(e); pageErrors.push(error); errors.push(error); });
     page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
     // «Υπάρχει και εφαρμογή» shows once per browser (appPromo.ts): seen already at the first load, so it covers no other
     // test. Only the first load of the tab: a test of it removes the key and reloads (tests/e2e/promo.spec.ts).
@@ -82,9 +82,9 @@ export const test = base.extend<{ net: Net }>({
       if (rule) return rule.run(r, recorded);
       if (recorded) return fulfill(r, recorded);
       // Long-term statistics are an optional enhancement. Older recordings do not include
-      // the stats branch, so let the component stay empty without failing unrelated flows.
-      if (/raw\.githubusercontent\.com\/angelospk\/staseis-rt\/stats\/v1\/index\.json$/.test(url)) {
-        return r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_recorded"}' });
+      // the stats branch, so return an empty index without creating a browser 404.
+      if (/raw\.githubusercontent\.com\/angelospk\/staseis-rt\/stats\/v1(?:\/[^/]+)?\/index\.json$/.test(url)) {
+        return r.fulfill({ status: 200, contentType: "application/json", body: '{"days":[]}' });
       }
       missing.push(url);
       return r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_recorded"}' });
@@ -95,7 +95,7 @@ export const test = base.extend<{ net: Net }>({
       async replay(name) {
         file = join(dir, `${name}.json`);
         if (!RECORD) {
-          if (!existsSync(file)) throw new Error(`no recording ${file}: run npm run e2e:record`);
+          if (!existsSync(file)) throw new Error(`no recording ${file}: run bun run e2e:record`);
           rec = JSON.parse(readFileSync(file, "utf8")) as Recording;
         }
         await page.clock.install({ time: rec.recordedAt });
@@ -115,6 +115,9 @@ export const test = base.extend<{ net: Net }>({
     };
     await use(net);
     if (VIDEO) await page.waitForTimeout(2500); // the film ends on the result, not on the last step
+    // Every scenario must finish without an uncaught browser exception. Individual specs may
+    // still inspect console errors in `net.errors`, but a page crash is always a failure.
+    if (pageErrors.length) throw new Error(`uncaught page error(s):\n${pageErrors.join("\n")}`);
     if (RECORD && file) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(file, JSON.stringify(rec) + "\n");

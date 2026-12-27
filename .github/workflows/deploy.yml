@@ -50,6 +50,16 @@ jobs:
           SEO_STATS_DIR: .stats-snapshot/v1
           VITE_FEEDBACK_URL: ${{ vars.VITE_FEEDBACK_URL }} # the Apps Script of docs/feedback; unset = text-only form
           VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }} # Cloudflare Turnstile bot check; unset = no widget
+      - name: Build and syntax-check Node bundles
+        run: |
+          bun run bot:build
+          node --check dist-bot/oasa-bus-bot.mjs
+          bun run health:build
+          node --check dist-health/transit-health.mjs
+      - name: Run Python data-tool tests
+        run: |
+          python3 -m unittest lab/segspeed/test_build.py
+          (cd ops/tachyon && python3 -m unittest test_geocode_hint.py)
       # End-to-end: the built site in Chromium at phone size, on recorded backend answers (tests/e2e). No deploy if it fails.
       - run: bunx playwright install --with-deps chromium
       # Software WebGL pixel checks need a renderer without competing maps.
