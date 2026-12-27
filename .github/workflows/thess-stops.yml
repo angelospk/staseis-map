@@ -33,6 +33,8 @@ jobs:
         env:
           VITE_STATIC_BASE: https://transit-thess.haroldpoi.dev/static/v1
           TRIPS_OUT: public/trips-thessaloniki.json
+      - name: Validate rebuilt indexes
+        run: bunx vitest run tests/stop-index-files.test.ts tests/towards.test.ts tests/bot-cities.test.ts
       - name: Commit and deploy a changed index
         env:
           GH_TOKEN: ${{ github.token }}

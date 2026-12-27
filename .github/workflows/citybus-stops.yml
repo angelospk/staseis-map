@@ -38,6 +38,8 @@ jobs:
             VITE_STATIC_BASE=https://staseis-rt.haroldpoi.dev/$code/static/v1 TRIPS_OUT=public/trips-$slug.json \
               bun scripts/trips.ts || echo "::warning::$slug: index not rebuilt"
           done
+      - name: Validate rebuilt indexes
+        run: bunx vitest run tests/stop-index-files.test.ts tests/towards.test.ts tests/bot-cities.test.ts
       - name: Commit and deploy changed indexes
         env:
           GH_TOKEN: ${{ github.token }}
