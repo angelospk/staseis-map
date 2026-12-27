@@ -204,7 +204,7 @@
 
 <style>
   /* A card as the stop cards of the sheets (docs/design-unify-2026-11.md): surface on the panel, 1px rule, radius 16. */
-  .smart { display: flex; align-items: flex-start; gap: 12px; width: 100%; margin: 0 0 10px; padding: 12px 14px;
+  .smart { display: flex; align-items: flex-start; gap: 12px; width: 100%; margin: 0 0 12px; padding: 12px 14px;
     border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: var(--fg);
     font: inherit; text-align: left; cursor: pointer; }
   .body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }

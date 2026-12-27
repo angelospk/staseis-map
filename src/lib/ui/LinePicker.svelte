@@ -89,7 +89,7 @@
   .chips { grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
   .folded .chips { margin-bottom: 0; }   /* nothing under them */
   /* The panel's buttons: beside the chips, or, with no chips, beside the search. */
-  .tail { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 2px; margin: -4px -6px 0 0; }
+  .tail { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 2px; margin: -2px -4px -2px 0; }
   .picker:not(.chipped) .find { grid-column: 1; grid-row: 1; }
   .chipped .find { grid-column: 1 / -1; grid-row: 2; }
   .find { display: inline-flex; align-items: center; justify-self: start; gap: 6px; min-height: 36px; padding: 0 12px;

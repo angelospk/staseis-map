@@ -44,6 +44,11 @@ EXTRA = ["υμηττός", "υμηττού", "καισαριανή", "καισα
          "φραγκοκκλησιάς", "γοργοποτάμου", "κρυστάλλη", "φίλωνος", "πειραιά",
          # Heraklion: the municipality is Γάζι, not the common noun γαζί.
          "γάζι"]
+# Words of the line names, shown by the search: they come from the feed, not from public/*.json, so they are always written.
+LINES = ["κυκλική", "μέσω", "νυχτερινή", "σχολική", "μελίσσια", "βουλιαγμένη", "μαρκόπουλο", "σπάτα", "εύξεινος", "πόντος",
+         "καραβάς", "κοκκινιά", "μαράσλειος", "λυκαβηττός", "ανάβυσσος", "φώκαια", "καστέλλα", "σούρμενα", "τζάνειο", "γέρακας",
+         "ράφτη", "κερατέα", "λαύριο", "σισμανόγλειο", "ροδόπολη", "στέφανος", "πολυδένδρι", "πολιτεία", "αιτωλός", "τοπικό",
+         "δροσούπολης", "ζωφριά", "παλατιανή", "ανάκασα", "φυλή", "πλάτωνας", "ζεφύρι"]
 GREEK = re.compile(r"[Ͱ-Ͽἀ-῿]+")
 
 def words_of(path: str) -> set[str]:
@@ -86,6 +91,8 @@ def main() -> None:
     for w in EXTRA:
         if fold(w) in wanted:
             best[fold(w)] = (1 << 40, w)
+    for w in LINES:
+        best[fold(w)] = (1 << 40, w)
     # Only the words whose most used spelling has an accent (a monosyllable has none to give).
     out = sorted({w for _, w in best.values() if has_accent(w)}, key=fold)
     json.dump(out, open("src/lib/accents.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))

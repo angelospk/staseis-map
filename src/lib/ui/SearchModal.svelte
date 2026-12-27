@@ -14,6 +14,7 @@
   import { savedPlaceEmoji, savedPlaceOf, savedSuggestions } from "../savedPlaces";
   import { geocode } from "../geocode";
   import type { Place } from "../geo";
+  import { titleCase } from "../nearby";
   import { towardsOfId } from "../towards";
   import Toward from "./Toward.svelte";
   import { chipOf, findLines, findMuniLines, findMuniStops, findStops, lineStopPoints, pushRecent, stepActiveIndex, toggleChip, type Chip, type MuniStopHit, type Recent, type StopEntry } from "../finder";
@@ -190,6 +191,8 @@
     if (isBusId(id)) { const c = app.lineColor(native(id)); return { text, bg: c.bg, fg: c.fg }; }
     return { text, bg: l?.color ?? "#6b7280", fg: l?.text_color ?? "#ffffff" };
   }
+  // Names as on the cards («Πειραιάς - Σύνταγμα», not the feed's capitals); written again when the accents land with the stops.
+  const tc = $derived.by(() => { void app.stopIx; return (x: string) => titleCase(x); });
   const lineLabel = (l: V2Line) => l.label ?? l.name;
   const stopModes = (s: StopEntry) => [...new Set(s[4].map(chipOf).filter((c): c is Chip => !!c))];
 
@@ -312,7 +315,7 @@
   <li class="row">
     <button type="button" class="pick" onclick={() => openLine(id, bd.text)}>
       <span class="pill" style:--c={bd.bg} style:--t={bd.fg}>{bd.text}</span>
-      <span class="name">{name ?? ""}</span>
+      <span class="name">{tc(name ?? "")}</span>
     </button>
     <button type="button" class="star" class:on aria-pressed={on} aria-label="{on ? 'Αφαίρεση από' : 'Προσθήκη στα'} αγαπημένα: {bd.text}"
       onclick={() => app.toggleFavLine({ id, label: bd.text })}><Icon name={on ? "star-filled" : "star"} size={20} /></button>
@@ -331,7 +334,7 @@
   <li class="row">
     <button type="button" class="pick" onclick={() => openStop(s[0], s[1])}>
       <span class="modes">{#each stopModes(s) as c (c)}<Icon name={c} />{/each}</span>
-      <span class="name">{s[1]}<Toward dir={towardsOfId(app.stopIx, s[0])} sep /><small>{s[5].slice(0, 6).map(id => byId.get(id)?.label ?? native(id)).join(" · ")}{s[5].length > 6 ? " …" : ""}</small></span>
+      <span class="name">{tc(s[1])}<Toward dir={towardsOfId(app.stopIx, s[0])} sep /><small>{s[5].slice(0, 6).map(id => byId.get(id)?.label ?? native(id)).join(" · ")}{s[5].length > 6 ? " …" : ""}</small></span>
     </button>
   </li>
 {/snippet}
@@ -366,10 +369,10 @@
             aria-activedescendant={activeId} />
           {#if query}
             <button type="button" class="clear" aria-label="Καθαρισμός αναζήτησης"
-              onclick={() => { query = ""; input?.focus(); }}>×</button>
+              onclick={() => { query = ""; input?.focus(); }}><Icon name="close" size={16} /></button>
           {/if}
         </div>
-        <button type="button" class="x" aria-label="Κλείσιμο" onclick={() => close()}>×</button>
+        <button type="button" class="x" aria-label="Κλείσιμο" onclick={() => close()}><Icon name="close" size={18} /></button>
       </div>
       {#if !saveHomeMode}
         <div class="seg" role="group" aria-label="Τι ψάχνω">
@@ -484,7 +487,7 @@
 
 <style>
   dialog { width: 560px; max-width: calc(100% - 24px); max-height: 80vh; margin: calc(10vh + env(safe-area-inset-top)) auto 0; padding: 0;
-    border: 0; border-radius: 14px; background: var(--bg); color: var(--fg); box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
+    border: 0; border-radius: var(--r-lg); background: var(--bg); color: var(--fg); box-shadow: var(--shadow); }
   dialog::backdrop { background: rgba(0, 0, 0, .35); }
   .modal { display: flex; flex-direction: column; max-height: 80vh; padding: 12px; transition: transform .18s ease-out; }
   .modal.dragging { transition: none; }
@@ -498,13 +501,13 @@
   input::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
   input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
   .clear { position: absolute; right: 2px; width: 38px; height: 38px; display: grid; place-items: center;
-    border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+    border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
   .clear:hover { background: var(--control-hover); color: var(--fg); }
-  .x { flex: none; width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 24px; cursor: pointer; }
+  .x { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
   .x:hover { background: var(--control); }
-  .seg { display: flex; gap: 2px; margin-top: 10px; padding: 2px; border-radius: 10px; background: var(--control); }
+  .seg { display: flex; gap: 2px; margin-top: 12px; padding: 2px; border-radius: 10px; background: var(--control); }
   .seg button { flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
-  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .citysug { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
   .cityhit { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 58px; padding: 8px 12px;
@@ -521,35 +524,40 @@
   .cityhit .chev { color: var(--accent); font-size: 24px; line-height: 1; }
   .chip { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px; border: 1px solid var(--border);
     border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
-  .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+  .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .results { flex: 1; min-height: 0; margin-top: 8px; overflow-y: auto; overscroll-behavior: contain; }
-  h3 { margin: 10px 0 2px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  h3 { margin: 12px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
   ul { margin: 0; padding: 0; list-style: none; }
   .row { display: flex; align-items: center; }
-  .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px; border: 0; border-radius: 8px;
-    background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+  .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 8px; border: 0; border-radius: 8px;
+    background: none; color: inherit; font: inherit; font-size: var(--fs-body); line-height: 1.35; text-align: left; cursor: pointer; }
   .pick:hover, .pick:global(.active) { background: var(--control); }
-  .pill { flex: none; min-width: 40px; padding: 2px 8px; border-radius: 10px; background: var(--c); color: var(--t); font-weight: 700; text-align: center; font-size: 13px; }
+  /* The shared line badge (docs/design-unify-2026-11.md), as on the cards. */
+  .pill { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 30px; padding: 0 8px; border-radius: var(--r-sm);
+    background: var(--c); color: var(--t); font-size: var(--fs-badge); font-weight: 800; font-variant-numeric: tabular-nums; }
   .pill.muni { --c: #6b5b8f; --t: #fff; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .name small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  .name small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
   .go-btn { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center;
     border: 0; border-radius: 8px; background: none; color: var(--accent); cursor: pointer; }
   .go-btn:hover { background: var(--control); }
-  .modes { flex: none; display: inline-flex; gap: 2px; min-width: 40px; color: var(--muted); }
+  .modes { flex: none; display: inline-flex; justify-content: center; gap: 4px; min-width: 44px;   /* centred under the badges */
+    color: var(--muted); }
   .emoji { display: inline-grid; place-items: center; width: 30px; height: 30px; font-size: 21px; }
   .star { flex: none; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
   .star.on { color: var(--star); }
   .star:hover { background: var(--control); }
-  .more, .link { min-height: 40px; padding: 0 6px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .more, .link { min-height: 40px; padding: 0 8px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
   .link { min-height: 0; padding: 0; }
-  .muted { margin: 8px 6px; color: var(--muted); font-size: 13px; }
+  .muted { margin: 8px; color: var(--muted); font-size: 13px; }
   .save-prompt { margin: 8px 2px 0; color: var(--muted); font-size: 13px; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (max-width: 719px) {
     dialog { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border-radius: 0; }
     .modal { height: 100%; max-height: none; box-sizing: border-box;
       padding: calc(8px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom)); }
+    .chip { padding: 0 12px; }
+    .chip :global(svg) { display: none; }   /* the five fit on one line; the icons are on the rows below */
     .handle { display: flex; justify-content: center; padding: 0 0 8px; touch-action: none; }
     .handle i { width: 36px; height: 4px; border-radius: 2px; background: var(--border); }
   }

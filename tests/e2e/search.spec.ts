@@ -22,7 +22,7 @@ test("a line number opens the line", async ({ page, net }) => {
   await page.goto("/athens/");
   await openSearch(page);
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("040");
-  await page.getByText("ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ").first().click();
+  await page.getByText("Πειραιάς - Σύνταγμα").first().click();
   await expect(page).toHaveURL(/\/athens\/line\/oasa-040/);
   await expect(page.getByText("Σκαλάκια")).toBeVisible(); // the card stays and lists the stops
   expect(net.missing).toEqual([]);

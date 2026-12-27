@@ -55,7 +55,7 @@
       {#if onstar}
         <button type="button" class="star" class:on={starred} aria-pressed={starred} title={starLabel} aria-label={starLabel} onclick={onstar}><Icon name={starred ? "star-filled" : "star"} size={20} /></button>
       {/if}
-      <button type="button" class="close" aria-label="Κλείσιμο" onclick={close}>×</button>
+      <button type="button" class="close" aria-label="Κλείσιμο" onclick={close}><Icon name="close" size={18} /></button>
     </header>
   </div>
 
@@ -86,7 +86,7 @@
     display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
   header :global(.fresh) { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
   header :global(.fresh.warn) { color: var(--bad-text); }
-  .close { flex: none; width: 36px; height: 36px; margin: -8px -10px -8px 0; border: 0; background: none; font-size: 22px;
+  .close { display: grid; place-items: center; flex: none; width: 36px; height: 36px; margin: -8px -10px -8px 0; border: 0; background: none;
     color: var(--muted); cursor: pointer; border-radius: 8px; }
   .close:hover { background: var(--control); }
   .star { flex: none; width: 36px; height: 36px; margin: -8px -4px -8px 0; border: 0; background: none; color: var(--muted); font-size: 20px;

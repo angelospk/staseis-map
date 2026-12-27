@@ -250,7 +250,7 @@
           aria-label={starred ? "Αφαίρεση από τις αγαπημένες" : "Προσθήκη στις αγαπημένες"}
           onclick={() => app.toggleFavStop({ id: favId, name, lat: stop?.[1] ?? board!.stop.lat, lon: stop?.[2] ?? board!.stop.lon })}><Icon name={starred ? "star-filled" : "star"} size={20} /></button>
       {/if}
-      <button type="button" class="close" aria-label="Κλείσιμο" onclick={() => app.closeCards()}>×</button>
+      <button type="button" class="close" aria-label="Κλείσιμο" onclick={() => app.closeCards()}><Icon name="close" size={18} /></button>
     </header>
     {#if ix && i != null && app.cityInfo.plan}
       <div class="acts">
@@ -281,12 +281,14 @@
           {#each shown as g (g.line + g.headsign)}
             {@const t = g.times[0]}
             {@const note = arrivalNote(t, app.cityInfo.gtfsHost === "citybus.gr")}
+            <!-- «αργεί 17′ · 11 στάσεις πριν»: how it runs comes first and alone has the colour, so a narrow card never cuts it. -->
+            {@const parts = note.text.split(" · ")}
             {@const d = destOf(g)}
             {@const tier = fromCache || failed ? "estimate" : note.tone !== "muted" ? "live" : "scheduled"}
             {@const estMin = tier === "estimate" && t.min != null && t.min >= 2 ? t.min : null}
             <li><button type="button" class="row" onclick={() => app.openLineAt(g.line, g.variant ? [g.variant] : variantsOf(g.line), t.vehicle)}>
               {@render chip(g.line)}
-              <span class="mid"><span class="to" title={g.headsign}>→ {d.to}{#if d.back}{" "}<span class="back">(επιστροφή)</span>{/if}</span><small class={note.tone}>{note.text}</small></span>
+              <span class="mid"><span class="to" title={g.headsign}>→ {d.to}{#if d.back}{" "}<span class="back">(επιστροφή)</span>{/if}</span><small><span class={note.tone}>{parts.at(-1)}</span>{#if parts.length > 1}{" · "}{parts[0]}{/if}</small></span>
               <span class="when"><Eta text={big(t)} {tier} low={estMin != null ? Math.max(1, estMin - 1) : undefined} high={estMin != null ? estMin + 2 : undefined} xl />{#if g.times.length > 1}<small>μετά {g.times.slice(1).map(timeText).join(", ")}</small>{/if}</span>
             </button>{#if alertLines.some(l => l.line === g.line)}<button type="button" class="bell" class:on={alertFor?.line === g.line}
               title="Ειδοποίηση για το {g.line}" aria-label="Ειδοποίηση άφιξης για το {g.line} στη στάση {name}" onclick={() => bell(g)}><Bell /></button>{/if}</li>
@@ -330,7 +332,7 @@
       {#if quiet.length}
         {@const label = coverageKnown ? "Χωρίς λεωφορείο κοντά τώρα" : "Γραμμές της στάσης"}
         <div class="quiet" role="group" aria-label={label}>
-          <span>{label}:</span>
+          <h4>{label}</h4>
           {#each quiet as l (l.line)}
             {@const c = app.lineColor(l.line)}
             {@const to = ix && i != null ? lineTowardAt(ix, l.line, i) : null}
@@ -394,22 +396,25 @@
   .seg button + button { border-left: 1px solid var(--border); }
   .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
   ul { list-style: none; margin: 0; padding: 0; }
-  .arr li { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); }
-  .arr .row { min-height: 48px; }
+  .arr li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
+  .arr .row { min-height: 56px; }
   .row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 0; border: 0; background: none;
     color: inherit; font: inherit; text-align: left; cursor: pointer; }
-  .row:hover .to { text-decoration: underline; text-underline-offset: 3px; }
+  @media (hover: hover) { .row:hover .to { text-decoration: underline; text-underline-offset: 3px; } }
   .mid { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .to { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: 600; }
-  .mid small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-note); font-weight: 600; }
+  .mid small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-note); font-weight: 500; color: var(--muted); }
+  .mid small span { font-weight: 600; }
   .ok { color: var(--ok-text); }
   .late { color: var(--late-text); }
   .muted { color: var(--muted); }
   .when { flex: none; display: flex; flex-direction: column; align-items: flex-end; }
   .when small { margin-top: 1px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-  .bell { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%;
-    background: var(--control); color: var(--fg); cursor: pointer; }
-  .bell:hover, .bell.on { background: var(--control-hover); color: var(--accent); }
+  .bell { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: var(--r-md);
+    background: none; color: var(--muted); cursor: pointer; }
+  .bell:hover { background: var(--control); color: var(--fg); }
+  .bell.on { background: var(--accent-soft); color: var(--accent); }
+  .arr .bell { margin-right: -10px; }   /* its column is the close button's, above */
   h3 { margin: 10px 0 2px; color: var(--muted); font-size: var(--fs-eyebrow); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
   .also .row { width: 100%; min-height: 40px; padding: 3px 0; }
   .also .to { flex: 1; color: var(--muted); font-weight: 400; }
@@ -421,34 +426,40 @@
   .usual .row { min-height: 48px; }
   .usual .to { color: var(--muted); font-weight: 500; }
   .usual small { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.3; white-space: normal; }
-  .quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 0; color: var(--muted); font-size: 12px; }
-  .quiet .q { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0; border: 0; background: none;
+  /* The lines with no bus near: compact badges in columns, so the arrivals above keep the attention. */
+  .quiet { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 4px 12px; margin: 16px 0 0; }
+  .quiet:not(:has(.qto)) { grid-template-columns: repeat(auto-fill, minmax(48px, max-content)); gap: 4px 8px; }
+  .quiet h4 { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .quiet .q :global(.chip) { min-width: 40px; height: 24px; padding: 0 6px; border-radius: var(--r-xs); font-size: 13px; }
+  .quiet .q { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 0; border: 0; background: none;
     color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
-  .quiet .qto { margin-right: 6px; }
+  .quiet .qto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .quiet .q:hover .qto { color: var(--fg); }
   .empty { margin: 12px 0; font-size: 13px; }
   .cache-note { margin: 4px 0 6px; font-size: 12px; color: var(--muted); }
   .on { margin-bottom: 8px; color: var(--accent); }
   .link { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
-  .src { margin: 10px 0 0; font-size: 11px; }
-  .foot { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; }
+  .src { margin: 12px 0 0; font-size: 12px; }
+  .foot { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; }
   .fix { margin: 0; font-size: 12px; }
   .code { margin: 0 0 0 auto; font-size: 12px; color: var(--muted); user-select: all; }
   .code b { font-weight: 600; font-variant-numeric: tabular-nums; }
   .fixbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid var(--border);
     border-radius: 17px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
   .fixbtn:hover { background: var(--control); color: var(--fg); }
-  .acts { display: flex; gap: 8px; min-height: 36px; margin: 0 0 6px; }
-  .acts button { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px;
-    padding: 0 10px; border: 0; border-radius: 10px; background: var(--control); color: var(--fg); font: inherit; font-size: 13px;
+  .acts { display: flex; gap: 8px; min-height: 40px; margin: 0 0 8px; }
+  .acts button { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px;
+    padding: 0 10px; border: 0; border-radius: var(--r-md); background: var(--control); color: var(--fg); font: inherit; font-size: 13px;
     font-weight: 600; cursor: pointer; white-space: nowrap; }
   .acts button:hover { background: var(--control-hover); }
   .src.stale { color: var(--late-text); }
-  header .bell { margin-top: -2px; }
+  /* Bell, star and close: one row of equal, quiet buttons on the title's line. */
+  header .bell { width: 36px; height: 36px; margin: -4px -4px 0 0; }
   .starbtn { flex: none; width: 36px; height: 36px; margin: -4px -4px 0 0; border: 0; background: none; color: var(--muted); font-size: 20px;
     cursor: pointer; border-radius: 8px; }
   .starbtn:hover { background: var(--control); }
   .starbtn.starred { color: var(--star); }
-  .close { flex: none; width: 36px; height: 36px; margin: -4px -10px 0 0; border: 0; background: none; font-size: 22px;
+  .close { display: grid; place-items: center; flex: none; width: 36px; height: 36px; margin: -4px -10px 0 0; border: 0; background: none;
     color: var(--muted); cursor: pointer; border-radius: 8px; }
   .close:hover { background: var(--control); }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

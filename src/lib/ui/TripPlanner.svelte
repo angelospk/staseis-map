@@ -945,7 +945,7 @@
           </span>
         {/if}
       </button>
-      <button type="button" class="icon" aria-label="Κλείσιμο διαδρομής" title="Κλείσιμο" onclick={close}>×</button>
+      <button type="button" class="icon" aria-label="Κλείσιμο διαδρομής" title="Κλείσιμο" onclick={close}><Icon name="close" size={18} /></button>
     </div>
   {:else if detailIt && detailSum}
     {@const s = detailSum}
@@ -956,7 +956,7 @@
       <button type="button" class="icon" aria-label="Σύμπτυξη" title="Σύμπτυξη" onclick={() => (folded = true)}>
         <svg viewBox="0 0 12 8" width="14" height="10" aria-hidden="true"><path d="M1 6.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
       </button>
-      <button type="button" class="icon" aria-label="Κλείσιμο διαδρομής" title="Κλείσιμο" onclick={close}>×</button>
+      <button type="button" class="icon" aria-label="Κλείσιμο διαδρομής" title="Κλείσιμο" onclick={close}><Icon name="close" size={18} /></button>
     </div>
     <div class="dsum">
       <span class="top"><b class="dur">{s.mins}′</b><span class="span tnum">{s.depart} → {s.arrive}</span>{#if leave}<span class="leave" class:now={!s.leaveIn}>{leave}</span>{/if}</span>
@@ -1097,7 +1097,7 @@
           <svg viewBox="0 0 12 8" width="14" height="10" aria-hidden="true"><path d="M1 6.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </button>
       {/if}
-      <button type="button" class="icon" aria-label="Κλείσιμο διαδρομής" title="Κλείσιμο" onclick={close}>×</button>
+      <button type="button" class="icon" aria-label="Κλείσιμο διαδρομής" title="Κλείσιμο" onclick={close}><Icon name="close" size={18} /></button>
     </div>
 
     <div class="ends" class:listing={!!openField}>
@@ -1308,7 +1308,7 @@
   .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .tnum { font-variant-numeric: tabular-nums; }
   .row { display: flex; align-items: center; gap: 4px; }
-  h3 { flex: 1; margin: 0; font-size: 15px; }
+  h3 { flex: 1; margin: 0; font-size: var(--fs-title); }
   .wipe { flex: none; min-height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--accent);
     font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
   .wipe:hover { background: var(--control); }
@@ -1327,9 +1327,8 @@
   .tripback:hover { background: var(--control); }
   .feas { font-weight: 600; }
   .feas.tight { color: var(--late-text); }
-  .bestbadge { padding: 2px 8px; border: 1px solid color-mix(in srgb, var(--ok-text) 45%, transparent); border-radius: var(--r-sm);
-    background: color-mix(in srgb, var(--ok-text) 12%, transparent); color: var(--ok-text); font-size: 12px; font-weight: 700; white-space: nowrap; }
-  .warnbadge { padding: 2px 7px; border-radius: 10px; background: var(--late-text); color: #fff; font-size: 11.5px; font-weight: 700; }
+  .bestbadge { color: var(--ok-text); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .warnbadge { padding: 2px 8px; border-radius: var(--r-xs); background: var(--late-text); color: #fff; font-size: 11.5px; font-weight: 700; }
   .tightbox { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 8px 10px; border: 1px solid var(--late-text);
     border-radius: 12px; background: var(--warn-bg); font-size: 12.5px; }
   .tightbox span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -1436,17 +1435,17 @@
   .radius select { min-height: 28px; padding: 0 2px; border: 0; background: none; color: var(--fg); font-size: 13px; font-weight: 600; }
   @media (pointer: coarse) { .at input, .radius select { font-size: 16px; } }
 
-  .sub { margin: 12px 0 0; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .sub { margin: 16px 0 0; font-size: 12px; color: var(--muted); font-weight: 600; }
 
   /* The timed trips: one compact row each — when to leave, what to ride, when you arrive. */
-  .cards { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
-  .card { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 2px; width: 100%; min-height: 66px;
-    padding: 6px 10px 6px 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--fg);
+  .cards { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+  .card { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 4px; width: 100%; min-height: 72px;
+    padding: 8px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: var(--fg);
     font-size: 13px; text-align: left; cursor: pointer; }
   .card:hover { border-color: var(--muted); }
   .card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  .go { grid-row: 1 / -1; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px;
-    border-radius: 10px; background: var(--control); font-variant-numeric: tabular-nums; }
+  .go { grid-row: 1 / span 2; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px;
+    border-radius: var(--r-sm); background: var(--control); font-variant-numeric: tabular-nums; }
   .go small { font-size: 11px; font-weight: 600; color: var(--muted); }
   .go b { font-size: 20px; font-weight: 800; line-height: 1.1; }
   .go b.clock { font-size: 15px; }
@@ -1465,8 +1464,8 @@
   .when-end { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
   .when-end .span { font-size: 12.5px; color: var(--muted); }
   .when-end .span b { font-size: 15px; color: var(--fg); }
-  .when-end small { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
-  .times { grid-column: 2 / -1; grid-row: 2; justify-self: stretch; text-align: right; font-size: 11.5px; line-height: 1.25; color: var(--muted); }
+  .when-end small { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); }
+  .times { grid-column: 2 / -1; grid-row: 2; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
   .dur { font-weight: 700; }
   /* Timetable-only buses read quieter: outlined lines, no filled block to pull the eye. */
   .card.quiet { background: transparent; }
@@ -1478,9 +1477,9 @@
     font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; text-decoration: line-through; }
   .modes button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); text-decoration: none; }
   @media (pointer: coarse) { .modes button { min-height: 40px; } }
-  .later { display: block; width: 100%; min-height: 38px; margin-top: 8px; border: 1px dashed var(--border); border-radius: 12px;
-    background: none; color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; }
-  .later:hover:not(:disabled) { background: var(--control); }
+  .later { display: block; width: 100%; min-height: 44px; margin-top: 8px; border: 0; border-radius: var(--r-md);
+    background: var(--control); color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .later:hover:not(:disabled) { background: var(--control-hover); }
   .later:disabled { color: var(--muted); cursor: default; }
   .skel { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
   .skel i { display: block; height: 12px; border-radius: 6px; background: var(--control); animation: pulse 1.2s ease-in-out infinite; }

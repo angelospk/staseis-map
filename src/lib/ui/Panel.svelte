@@ -157,7 +157,7 @@
     <!-- Not under the chips, nor on a shared link: on a phone that row would cover the map. -->
     <div class="favpill" role="note">
       <span>Με <Icon name="star" size={13} label="αστέρι" /> βλέπεις μόνο τις δικές σου</span>
-      <button type="button" aria-label="Κλείσιμο υπόδειξης" onclick={() => app.dismissFavHint()}>×</button>
+      <button type="button" aria-label="Κλείσιμο υπόδειξης" onclick={() => app.dismissFavHint()}><Icon name="close" size={14} /></button>
     </div>
   {/if}
 
@@ -439,7 +439,7 @@
   </div>
 {:else if (app.tripPlan || app.tripEnds) && !app.tripFollow && !app.finder}
   <button type="button" class="trip-clear" class:low={app.stack.length > 0 || !!app.selectedPlace} onclick={() => app.deleteTrip()}>
-    <span aria-hidden="true">×</span> Διαγραφή διαδρομής
+    <Icon name="close" size={16} /> Διαγραφή διαδρομής
   </button>
 {/if}
 
@@ -493,18 +493,19 @@
   .tool { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin: 0; border: 0; border-radius: 8px;
     background: none; color: var(--muted); cursor: pointer; }
   .tool:hover, .tool.on { background: var(--control); color: var(--fg); }
-  .favpill { display: flex; align-items: center; gap: 2px; width: fit-content; max-width: 100%; min-height: 32px; margin-top: 8px;
-    padding: 0 2px 0 10px; border: 1px solid var(--star); border-radius: 16px; font-size: 12px; box-sizing: border-box; }
+  .favpill { display: flex; align-items: center; gap: 2px; width: fit-content; max-width: 100%; min-height: 32px; margin-top: 4px;
+    padding: 0 0 0 12px; color: var(--muted); font-size: 13px; box-sizing: border-box; }
   .favpill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .favpill button { flex: none; min-width: 30px; min-height: 28px; padding: 0 8px; border: 0; border-radius: 14px; background: none;
-    color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+  .favpill span :global(svg) { color: var(--star); }
+  .favpill button { display: grid; place-items: center; flex: none; min-width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: var(--r-sm);
+    background: none; color: var(--muted); cursor: pointer; }
   .favpill button:hover { background: var(--control); }
   @media (pointer: coarse) { .favpill { min-height: 44px; } .favpill button { min-height: 40px; min-width: 44px; } }
   .shapes svg { flex: none; margin-right: 4px; vertical-align: -1px; }
   .favseg { display: flex; gap: 2px; margin-top: 4px; min-height: 34px; padding: 2px; border-radius: 10px; background: var(--control); }
   .favseg button { flex: 1; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: inherit;
     font: inherit; font-size: 13px; cursor: pointer; }
-  .favseg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .favseg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent); }
   @media (pointer: coarse) { .favseg button { min-height: 40px; } }
   /* A map filter is on: some vehicles are hidden. */
   .tool { position: relative; }
@@ -513,14 +514,14 @@
   .tool.auto-zoom[aria-pressed="true"]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px;
     border-radius: 50%; background: var(--accent); }
   /* The map buttons (right, under the zoom and locate buttons) and the popover that opens beside them. */
-  /* The same look and size as MapLibre's zoom and locate buttons above it (white in dark too). */
-  .rail { position: absolute; z-index: 5; top: calc(116px + env(safe-area-inset-top)); right: 10px; width: 29px; display: flex;
-    flex-direction: column; background: #fff; border-radius: 4px; box-shadow: 0 0 0 2px rgba(0, 0, 0, .1); }
-  .rail .tool { width: 29px; height: 29px; border-radius: 0; color: #333; }
-  .rail .tool + .tool { border-top: 1px solid #ddd; }
-  .rail .tool:first-child { border-radius: 4px 4px 0 0; }
-  .rail .tool:last-child { border-radius: 0 0 4px 4px; }
-  .rail .tool:hover, .rail .tool.on { background: rgba(0, 0, 0, .08); color: #333; }
+  /* The same look and size as MapLibre's zoom and locate buttons above it (app.css). */
+  .rail { position: absolute; z-index: 5; top: calc(138px + env(safe-area-inset-top)); right: 10px; width: 36px; display: flex;
+    flex-direction: column; background: var(--panel); border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--border), var(--shadow); }
+  .rail .tool { width: 36px; height: 36px; border-radius: 0; color: var(--fg); }
+  .rail .tool + .tool { border-top: 1px solid var(--border); }
+  .rail .tool:first-child { border-radius: var(--r-md) var(--r-md) 0 0; }
+  .rail .tool:last-child { border-radius: 0 0 var(--r-md) var(--r-md); }
+  .rail .tool:hover, .rail .tool.on { background: var(--control); color: var(--fg); }
   .rail .tool.on { color: var(--accent); }
   .rail .tool.filtering::after, .rail .tool.pinned::after, .rail .tool.auto-zoom[aria-pressed="true"]::after { top: 3px; right: 3px; }
   /* What a button does: beside it, on hover or keyboard focus (no tooltip on a touch screen; the popover itself opens). */
@@ -530,8 +531,8 @@
     opacity: 0; transition: opacity .12s; }
   @media (hover: hover) { .rail .tool:not(.on):hover::before { opacity: 1; transition-delay: .35s; } }
   .rail .tool:not(.on):focus-visible::before { opacity: 1; }
-  .popwrap { position: absolute; z-index: 5; top: calc(116px + env(safe-area-inset-top)); right: 52px; width: 344px; max-width: calc(100% - 64px);
-    max-height: calc(100dvh - 128px - env(safe-area-inset-top)); display: flex; flex-direction: column; }
+  .popwrap { position: absolute; z-index: 5; top: calc(138px + env(safe-area-inset-top)); right: 56px; width: 344px; max-width: calc(100% - 68px);
+    max-height: calc(100dvh - 150px - env(safe-area-inset-top)); display: flex; flex-direction: column; }
   .popwrap.raised { z-index: 8; }   /* the map menu over the info card */
   .popwrap.planner { z-index: 7; }   /* the trip planner over the bottom sheet (its cards would hide under it), under the menus */
   .pop { min-height: 0; padding: 12px 14px; font-size: 13px; background: var(--bg); border: 1px solid var(--border);
@@ -595,14 +596,13 @@
     display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border: 1px solid var(--border);
     border-radius: 999px; background: var(--panel); color: var(--fg); box-shadow: var(--shadow); font: inherit; font-size: 14px;
     font-weight: 600; white-space: nowrap; cursor: pointer; }
-  .trip-clear span { font-size: 18px; line-height: 1; }
   .trip-clear.low { bottom: calc(14px + env(safe-area-inset-bottom)); }   /* a card is open: no bar under it */
   @media (min-width: 720px) { .trip-clear { left: calc(50% + 190px); bottom: 100px; } }
   @media (pointer: coarse) { .trip-clear { min-height: 44px; } }
   @media (max-width: 719px) {
     .panel { left: 8px; right: 60px; width: auto; max-width: none; padding: 6px 8px; }
     .panel.compact { right: auto; max-width: calc(100% - 68px); }
-    .rail { top: calc(50px + env(safe-area-inset-top)); }   /* no zoom buttons above it */
+    .rail { top: calc(56px + env(safe-area-inset-top)); }   /* no zoom buttons above it */
     .popwrap { top: calc(12px + env(safe-area-inset-top)); left: 8px; right: 60px; width: auto; max-width: none;
       max-height: calc(100dvh - 24px - env(safe-area-inset-top)); }
     .stats b { font-size: 16px; }
@@ -619,7 +619,7 @@
     /* A phone (as the app): the tools in one glass capsule with the locate button on top (app.css), thin rules between. */
     .rail { top: calc(54px + env(safe-area-inset-top)); gap: 0; padding-bottom: 3px; border-radius: 0 0 22px 22px; background: var(--panel);
       -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
-      box-shadow: 0 6px 14px rgba(0, 0, 0, .3), inset 1px 0 var(--border), inset -1px 0 var(--border), inset 0 -1px var(--border);
+      box-shadow: 0 6px 14px rgba(16, 24, 40, .16), inset 1px 0 var(--border), inset -1px 0 var(--border), inset 0 -1px var(--border);
       clip-path: inset(0 -20px -20px -20px); }
     .rail .tool, .rail .tool:first-child, .rail .tool:last-child { border-radius: 0; color: var(--fg); background: none; }
     .rail .tool:first-child { border-top: 1px solid var(--border); }

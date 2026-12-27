@@ -42,7 +42,7 @@
   .connwrap:empty { display: none; }
   .bar { pointer-events: auto; display: flex; gap: 4px; width: 100%; padding: 5px; box-sizing: border-box; border-radius: 999px;
     background: var(--panel); -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
-    box-shadow: 0 6px 16px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--border); }
+    box-shadow: var(--shadow), inset 0 0 0 1px var(--border); }
   .tab { flex: 1; display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 56px; padding: 0;
     border: 0; border-radius: 999px; background: none; color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 600;
     cursor: pointer; -webkit-tap-highlight-color: transparent; }

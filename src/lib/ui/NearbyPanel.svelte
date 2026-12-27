@@ -218,11 +218,13 @@
           {@const shown = f.shown}
           {@const rest = f.rest}
           {@const name = titleCase(stop.name)}
+          {@const dir = towardsOfId(app.stopIx, busId(stop.id))}
           <section class="stop" aria-label="Στάση {name}">
             <div class="shead">
               <div class="who">
                 <button type="button" class="name" onclick={() => app.push({ kind: "stop", id: busId(stop.id), title: name })}>
-                  <span>{name}<Toward dir={towardsOfId(app.stopIx, busId(stop.id))} sep /></span><span class="go" aria-hidden="true">›</span>
+                  <span>{name}<span class="go"><Icon name="chevron" size={16} /></span></span>
+                  {#if dir}<span class="tow"><Toward {dir} /></span>{/if}
                 </button>
                 <div class="meta">{nearKindLabel("bus")} · {distText(stop.m)}</div>
               </div>
@@ -265,7 +267,7 @@
             <div class="shead">
               <div class="who">
                 <button type="button" class="name" onclick={() => app.push(rail.card)}>
-                  <span><Icon name={rail.kind} size={17} />{name}<span class="go" aria-hidden="true">›</span></span>
+                  <span class="rname"><Icon name={rail.kind} size={18} />{name}<span class="go"><Icon name="chevron" size={16} /></span></span>
                 </button>
                 <div class="meta">{nearKindLabel(rail.kind)} · {distText(rail.m)}</div>
                 {#if rail.lines.length}
@@ -338,8 +340,8 @@
 {/if}
 
 <style>
-  .title { color: var(--fg); font-size: var(--fs-title); font-weight: 800; letter-spacing: -0.01em; }
-  .muted { margin: 4px 0; color: var(--muted); font-size: 12px; }
+  .title { color: var(--fg); font-size: var(--fs-title); font-weight: 700; }
+  .muted { margin: 4px 0; color: var(--muted); font-size: var(--fs-meta); }
   .muted.pad { margin: 6px 0 8px; }
   .use { min-height: 40px; margin: 4px 0 6px; padding: 0 14px; border: 1px solid var(--accent); border-radius: var(--r-md); background: none; color: var(--accent);
     font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -356,27 +358,31 @@
   .city b { font-size: 15px; font-weight: 700; }
   .city small { color: var(--muted); font-size: 11.5px; }
   .city[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-  .find { width: 100%; margin: 8px 0 6px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px;
-    background: none; color: var(--fg); font: inherit; font-size: 16px; }
+  .find { width: 100%; min-height: 44px; margin: 4px 0 12px; padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--r-md);
+    background: var(--surface); color: var(--fg); font: inherit; font-size: 16px; }
   .picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 4px; }
   .picks .chip { padding: 8px 2px; letter-spacing: -0.01em; border: 1px solid var(--border); border-radius: 9px; background: none; color: var(--fg); font: inherit;
     font-size: 12.5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
   .picks .tag { display: block; margin-top: 1px; color: var(--muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; }
   .picks .chip[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-  .stop { margin: 0 0 10px; padding: 12px 14px 2px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
+  .stop { margin: 0 0 12px; padding: 12px 14px 2px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
   .stop.rail { padding-bottom: 12px; }
   .stop:last-child { margin-bottom: 2px; }
   .rlines { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .rlines .chip { padding: 2px 8px; }
   .shead { display: flex; align-items: flex-start; gap: 10px; padding-bottom: 6px; }
   .who { flex: 1; min-width: 0; }
-  .name { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 28px; padding: 0; border: 0; background: none;
-    color: var(--fg); font: inherit; font-size: var(--fs-title); font-weight: 700; letter-spacing: -0.01em; text-align: left; cursor: pointer; }
+  /* The stop's name on one line, the way its buses go on the next: two stops of one name tell apart at a glance. */
+  .name { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; max-width: 100%; min-height: 28px; padding: 0; border: 0; background: none;
+    color: var(--fg); font: inherit; font-size: var(--fs-title); font-weight: 700; line-height: 1.3; text-align: left; cursor: pointer; }
   .name:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .go { color: var(--muted); font-weight: 400; font-size: 18px; line-height: 1; }
+  .go { display: inline-block; margin-left: 2px; color: var(--muted); rotate: -90deg; }
+  .rname :global(svg:first-child) { margin-right: 6px; vertical-align: -3px; color: var(--muted); }
+  .rname .go :global(svg) { margin: 0; vertical-align: -0.15em; }
+  .tow { font-size: 15px; }
   .meta { color: var(--muted); font-size: var(--fs-meta); }
-  .walk { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-top: 2px; padding: 4px 10px 4px 8px; border: 1px solid var(--border);
-    border-radius: 999px; color: var(--accent); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .walk { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 28px;
+    color: var(--muted); font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 52px;
     padding: 6px 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; color: inherit;

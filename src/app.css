@@ -86,18 +86,25 @@ button, input { font: inherit; color: inherit; }
 .maplibregl-popup-content { background: var(--panel); color: var(--fg); font-size: 13px; padding: 6px 10px; border-radius: 8px; }
 .maplibregl-popup-tip { border-top-color: var(--panel) !important; border-bottom-color: var(--panel) !important; }
 .maplibregl-ctrl-top-right { top: env(safe-area-inset-top); }
+/* The map's own buttons (zoom, locate) in the product's surface, as the tools under them (Panel.svelte .rail). */
+.maplibregl-ctrl-top-right .maplibregl-ctrl-group:not(:empty) { border-radius: var(--r-md); background: var(--panel); box-shadow: 0 0 0 1px var(--border), var(--shadow); }
+.maplibregl-ctrl-top-right .maplibregl-ctrl-group button { width: 36px; height: 36px; }
+.maplibregl-ctrl-top-right .maplibregl-ctrl-group button + button { border-top-color: var(--border); }
+.maplibregl-ctrl-top-right .maplibregl-ctrl-group button:first-child { border-radius: var(--r-md) var(--r-md) 0 0; }
+.maplibregl-ctrl-top-right .maplibregl-ctrl-group button:last-child { border-radius: 0 0 var(--r-md) var(--r-md); }
+.maplibregl-ctrl-top-right .maplibregl-ctrl-group button:only-child { border-radius: var(--r-md); }
 /* The zoom buttons are for the mouse: a phone pinches. */
 @media (max-width: 719px) { .maplibregl-ctrl-group:has(.maplibregl-ctrl-zoom-in) { display: none; } }
 /* A finger needs 44 px (B10); the panel's rail of buttons (Panel.svelte) grows with them. */
 @media (pointer: coarse) {
-  .maplibregl-ctrl-group button { width: 44px; height: 44px; }
+  .maplibregl-ctrl-top-right .maplibregl-ctrl-group button { width: 44px; height: 44px; }
 }
 /* A phone: the locate button round and glass, as the map's tools under it (Panel.svelte). */
 @media (pointer: coarse) and (max-width: 719px) {
   /* The top of the map tools' capsule (Panel.svelte .rail continues it below, as on the app). */
   .maplibregl-ctrl-top-right .maplibregl-ctrl-group:has(.locate) { border-radius: 22px 22px 0 0; background: var(--panel);
     -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
-    box-shadow: 0 -2px 10px rgba(0, 0, 0, .18), inset 0 1px var(--border), inset 1px 0 var(--border), inset -1px 0 var(--border); }
+    box-shadow: 0 -2px 10px rgba(16, 24, 40, .1), inset 0 1px var(--border), inset 1px 0 var(--border), inset -1px 0 var(--border); }
   .maplibregl-ctrl-top-right .maplibregl-ctrl-group button.locate { border-radius: 22px 22px 0 0; color: var(--fg); }
   .maplibregl-ctrl-top-right .maplibregl-ctrl-group button.locate:hover { background: none; }
 }
@@ -147,14 +154,16 @@ button, input { font: inherit; color: inherit; }
 .maplibregl-ctrl-attrib-button { background-image: none; }
 .maplibregl-ctrl-attrib-button::before { content: "©"; display: block; color: #333; font: 700 15px/24px system-ui, sans-serif;
   text-align: center; }
-.maplibregl-ctrl-group button.locate { display: grid; place-items: center; color: #333; }
+.maplibregl-ctrl-group button.locate { display: grid; place-items: center; color: var(--fg); }
 .locate .core { fill: none; }
 .locate[data-state="searching"] { animation: locating 1s ease-in-out infinite alternate; }
-.locate[data-state="on"], .locate[data-state="unavailable"], .locate[data-state="follow"] { color: #1a73e8 !important; }
+.locate[data-state="on"], .locate[data-state="unavailable"], .locate[data-state="follow"] { color: var(--accent) !important; }
 .locate[data-state="follow"] .core { fill: currentColor; }
-.locate[data-state="denied"] { color: #999 !important; }
+.locate[data-state="denied"] { color: var(--muted) !important; opacity: .6; }
 @keyframes locating { to { opacity: .35; } }
-/* MapLibre's buttons stay white in dark, so the locate icon keeps its dark colour. */
+/* MapLibre draws its zoom signs as dark images: light ones on the dark surface. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); } }
+:root[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
 
 /* Shared ETA style (docs/design-unify-2026-11.md §2): a live time sits on the board plate (dark plate, amber digits, the
    LED board of a smart bus stop); a timetable time is muted with no plate; «τώρα» is a word on the same plate. */
