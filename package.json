@@ -9,7 +9,7 @@
     "dev:mock": "VITE_MOCK=1 vite",
     "build": "vite build && bun scripts/seo.ts dist && bun scripts/eta-paths.ts dist",
     "preview": "vite preview",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
     "e2e": "bun run build && playwright test",
     "e2e:record": "bun run build && E2E_RECORD=1 playwright test",

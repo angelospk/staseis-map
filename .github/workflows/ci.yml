@@ -44,6 +44,16 @@ jobs:
           SEO_STATS_DIR: .stats-snapshot/v1
           VITE_FEEDBACK_URL: ${{ vars.VITE_FEEDBACK_URL }}
           VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
+      - name: Build and syntax-check Node bundles
+        run: |
+          bun run bot:build
+          node --check dist-bot/oasa-bus-bot.mjs
+          bun run health:build
+          node --check dist-health/transit-health.mjs
+      - name: Run Python data-tool tests
+        run: |
+          python3 -m unittest lab/segspeed/test_build.py
+          (cd ops/tachyon && python3 -m unittest test_geocode_hint.py)
       - run: bunx playwright install --with-deps chromium
       - run: bunx playwright test --workers=1
       - if: failure()

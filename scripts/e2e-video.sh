@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Films the end-to-end scenarios (tests/e2e) for a person to watch: one MP4 per test in e2e-video/.
-# `bun run e2e:video` (all) or `npm run e2e:video -- -g "Πιθανό"` (the tests whose title matches).
+# `bun run e2e:video` (all) or `bun run e2e:video -- -g "Πιθανό"` (the tests whose title matches).
 # Expects a fresh build (bun run e2e:video builds first).
 set -uo pipefail
 cd "$(dirname "$0")/.."

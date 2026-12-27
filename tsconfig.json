@@ -9,8 +9,10 @@
     "noEmit": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
-  "include": ["src/**/*.ts", "src/**/*.svelte", "tests/**/*.ts", "vite.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.svelte", "tests/**/*.ts", "bot/**/*.ts", "scripts/**/*.ts", "ops/**/*.ts", "playwright.config.ts", "vite.config.ts"]
 }
