@@ -50,8 +50,12 @@ jobs:
           node --check dist-bot/oasa-bus-bot.mjs
           bun run health:build
           node --check dist-health/transit-health.mjs
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - name: Run Python data-tool tests
         run: |
+          python3 -m pip install numpy
           python3 -m unittest lab/segspeed/test_build.py
           (cd ops/tachyon && python3 -m unittest test_geocode_hint.py)
       - run: bunx playwright install --with-deps chromium
