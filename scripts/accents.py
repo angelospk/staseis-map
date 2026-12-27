@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The accents the stop and line names lack: OASA (and the other feeds) write them in capitals with no accents
-(«ΑΓΙΑΣ ΤΡΙΑΔΟΣ»); shown as names they read «Αγιας Τριαδος». For every word of the names in public/*.json this
+(«ΑΓΙΑΣ ΤΡΙΑΔΟΣ»); shown as names they read «Αγιας Τριαδος». For every word of the names in public/*.json and
+of the line names in the feed (the search shows those too) this
 finds its accented spelling in a Greek word list with frequencies (the most used spelling of the same letters wins)
 and writes those that need an accent to src/lib/accents.json, one accented word each, lower case
 (nearby.ts titleCase puts them back).
@@ -17,6 +18,7 @@ import json
 import re
 import sys
 import unicodedata
+import urllib.request
 
 def fold(w: str) -> str:
     """Lower case, no accents or diaeresis, final sigma as sigma: the key both spellings share."""
@@ -43,24 +45,29 @@ EXTRA = ["υμηττός", "υμηττού", "καισαριανή", "καισα
          "καλλιφρονά", "κέκροπος", "άθωνος", "γουδή", "παναγούλη", "θάσου", "ησιόδου", "βραυρώνας", "αρίωνος",
          "φραγκοκκλησιάς", "γοργοποτάμου", "κρυστάλλη", "φίλωνος", "πειραιά",
          # Heraklion: the municipality is Γάζι, not the common noun γαζί.
-         "γάζι"]
-# Words of the line names, shown by the search: they come from the feed, not from public/*.json, so they are always written.
-LINES = ["κυκλική", "μέσω", "νυχτερινή", "σχολική", "μελίσσια", "βουλιαγμένη", "μαρκόπουλο", "σπάτα", "εύξεινος", "πόντος",
-         "καραβάς", "κοκκινιά", "μαράσλειος", "λυκαβηττός", "ανάβυσσος", "φώκαια", "καστέλλα", "σούρμενα", "τζάνειο", "γέρακας",
-         "ράφτη", "κερατέα", "λαύριο", "σισμανόγλειο", "ροδόπολη", "στέφανος", "πολυδένδρι", "πολιτεία", "αιτωλός", "τοπικό",
-         "δροσούπολης", "ζωφριά", "παλατιανή", "ανάκασα", "φυλή", "πλάτωνας", "ζεφύρι"]
+         "γάζι",
+         # Line names the lists lack or mis-accent (the rest come from the feed words below).
+         "σπάτα", "καραβάς", "μαράσλειος", "καστέλλα", "τζάνειο", "σισμανόγλειο", "στέφανος",
+         "πολυδένδρι", "δροσούπολης", "ζωφριά", "ανάκασα", "ζεφύρι"]
 GREEK = re.compile(r"[Ͱ-Ͽἀ-῿]+")
+LINES_URL = "https://angelospk.github.io/staseis-rt/static/v1/lines.json"
 
-def words_of(path: str) -> set[str]:
-    text = open(path, encoding="utf-8").read()
+def words_in(text: str) -> set[str]:
     # Words in capitals of two letters or more: those titleCase turns into names.
     return {w for w in GREEK.findall(text) if len(w) > 1 and w == w.upper()}
+
+def words_of(path: str) -> set[str]:
+    return words_in(open(path, encoding="utf-8").read())
 
 def main() -> None:
     freq_path = sys.argv[1]
     wanted: dict[str, None] = {}
     for p in sorted(glob.glob("public/*.json")):
         for w in words_of(p):
+            wanted[fold(w)] = None
+    # Line names are not in public/*.json: they come from the feed, so new lines get their accents too.
+    with urllib.request.urlopen(LINES_URL, timeout=30) as feed:
+        for w in words_in(feed.read().decode("utf-8")):
             wanted[fold(w)] = None
     best: dict[str, tuple[int, str]] = {}
     for line in open(freq_path, encoding="utf-8"):
@@ -91,8 +98,6 @@ def main() -> None:
     for w in EXTRA:
         if fold(w) in wanted:
             best[fold(w)] = (1 << 40, w)
-    for w in LINES:
-        best[fold(w)] = (1 << 40, w)
     # Only the words whose most used spelling has an accent (a monosyllable has none to give).
     out = sorted({w for _, w in best.values() if has_accent(w)}, key=fold)
     json.dump(out, open("src/lib/accents.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
