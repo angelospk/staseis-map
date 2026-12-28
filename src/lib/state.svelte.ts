@@ -2,7 +2,7 @@
 
 import { directionGroups, isHidden } from "./directions";
 import { ageModeOf, type AgeMode, type Only } from "./format";
-import { fetchSchedule, fetchV2Alerts, fetchCity, fetchLine, fetchLines, fetchLineStatic, fetchRailMotion, fetchStatus, fetchTile, fetchTrains, getJSON } from "./api";
+import { fetchSchedule, fetchV2Alerts, fetchCity, fetchLine, fetchLines, fetchLineStatic, fetchStatus, fetchTile, fetchTrains, getJSON } from "./api";
 import type { Schedule } from "./timetable";
 import { API_BASE } from "./config";
 import { cityKey, isCityLive } from "./city";
@@ -11,7 +11,7 @@ import { loadSuburban, type SuburbanData } from "./suburban";
 import type { MunicipalData, MunicipalRoute } from "./municipal";
 import type { MuniLine, MuniTimetable } from "./muniTimes";
 import type { MuniCard, SimVehicle } from "./muniLine";
-import { railMotions, runIds, validTrains, type RailMotion, type StasyVehicle, type SuburbanTrain, type TrainSel } from "./trains";
+import { railMotions, runIds, stasyFromV2, suburbanFromV2, type RailMotion, type StasyVehicle, type SuburbanTrain, type TrainSel } from "./trains";
 import { forgetTrip } from "./tripMemo";
 import { tripFromUrl } from "./tripUrl";
 import { ALL_MODES, filterModes, loadModes, modesParam } from "./planModes";
@@ -327,7 +327,7 @@ export class AppState {
   setRailTracks(on: boolean) { this.railTracks = on; store("railTracks", on); }
   railLine = $state.raw<RailLine | null>(null);
   stasyTrains = $state.raw<StasyVehicle[]>([]);
-  // Each metro/tram trip's /v2 track and knots, by trip number: it runs on past its /v1 pair's stop.
+  // Each metro/tram trip's /v2 track and knots, by trip number: the client moves the train between polls.
   stasyMotion = $state.raw<Record<string, RailMotion>>({});
   suburbanTrains = $state.raw<SuburbanTrain[]>([]);
   // Each metro/tram trip's /v2 Vehicle id (its Run id, with the service day), for its card.
@@ -1357,12 +1357,13 @@ export class AppState {
       this.selectTrain(null); this.selectRailLine(null); this.selectStation(null); this.selectRailStation(null);
       this.stasyTrains = this.suburbanTrains = [];
       this.stasyMotion = {};
+      this.stasyRunIds = {};
     }
   }
 
-  // Polls both networks while trainsOn and the tab is visible: the metro's every 15 s with its /v2 knots
-  // (the client moves the trains between polls; without knots, by their /v1 pair), the Proastiakos's GPS
-  // every 10 s. A failed poll keeps the last trains.
+  // Polls both /v2 rail groups while trainsOn and the tab is visible: metro/tram every 15 s with their
+  // knots (the client moves the trains between polls), the Proastiakos's GPS every 10 s. A failed poll
+  // keeps the last trains.
   // Each start ends the loops of the one before (trainGen).
   private trainGen = 0;
   private lastTrainStartAt = 0;
@@ -1374,18 +1375,16 @@ export class AppState {
     const poll = async (kind: "metro" | "suburban", every: number) => {
       if (gen !== this.trainGen) return;
       if (!document.hidden) {
-        if (kind === "metro") void fetchRailMotion(AbortSignal.timeout(10_000)).then(m => {   // not waited for
-          if (gen !== this.trainGen) return;
-          this.stasyMotion = m?.status === 200 ? railMotions(m.body) : {};
-          this.stasyRunIds = m?.status === 200 ? runIds(m.body) : {};
-        });
         const r = await fetchTrains(kind, AbortSignal.timeout(10_000));
         if (gen !== this.trainGen) return;
-        const b = r.body as { vehicles?: unknown; trains?: unknown } | null;
-        const list = kind === "metro" ? b?.vehicles : b?.trains;
-        if (r.status === 200 && Array.isArray(list)) {
-          if (kind === "metro") this.stasyTrains = validTrains(kind, list) as StasyVehicle[];
-          else this.suburbanTrains = validTrains(kind, list) as SuburbanTrain[];
+        const b = r.body as { vehicles?: unknown } | null;
+        if (r.status === 200 && Array.isArray(b?.vehicles)) {
+          if (kind === "metro") {
+            const colors = Object.fromEntries((this.metro?.lines ?? []).map(l => [l.id, l.color]));
+            this.stasyTrains = stasyFromV2(b, colors);
+            this.stasyMotion = railMotions(b);
+            this.stasyRunIds = runIds(b);
+          } else this.suburbanTrains = suburbanFromV2(b);
         }
       }
       setTimeout(() => void poll(kind, every), every);

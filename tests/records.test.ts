@@ -5,7 +5,7 @@ import { isLineLive } from "../src/lib/poller";
 import { parsePlan } from "../src/lib/plan";
 import { latestDay, validDay } from "../src/lib/stats";
 import { loadTripIndex } from "../src/lib/trip";
-import { validTrains } from "../src/lib/trains";
+import { stasyFromV2, suburbanFromV2 } from "../src/lib/trains";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -22,12 +22,15 @@ describe("live vehicles", () => {
 });
 
 describe("trains", () => {
-  const stop = { lat: 37.9, lon: 23.7, at: 1 };
-  it("keeps only metro trains with both stops placed, and Proastiakos trains with a position", () => {
-    const metro = { trip: "t", line: "M1", route_color: "#0a0", headsign: "h", from: stop, to: stop };
-    expect(validTrains("metro", [metro, {}, null, { ...metro, to: { lat: 1 } }])).toEqual([metro]);
-    const sub = { train: "1", lat: 38, lon: 23.6, position_at: 1 };
-    expect(validTrains("suburban", [sub, {}, null, { ...sub, lon: null }])).toEqual([sub]);
+  const pos = { kind: "estimate", lat: 37.9, lon: 23.7, at: 1 };
+  it("keeps only /v2 metro or tram trains with a position, and Proastiakos GPS trains with a position", () => {
+    const metro = { id: "stasy:run:t:day", line: "stasy:M1", run: "stasy:run:t:day", mode: "metro", headsign: "h", position: pos, motion: null };
+    expect(stasyFromV2({ vehicles: [metro, {}, null, { ...metro, position: { ...pos, lat: null } }, { ...metro, mode: "bus" }] }).map(t => t.trip))
+      .toEqual(["t"]);
+    const sub = { id: "proastiakos:1", line: "proastiakos:PIRAIR", run: "proastiakos:run:1:day", mode: "suburban", headsign: "Αεροδρόμιο",
+      label: "1", position: { kind: "gps", lat: 38, lon: 23.6, at: 1 }, delay_s: 0 };
+    expect(suburbanFromV2({ vehicles: [sub, {}, null, { ...sub, position: { ...sub.position, lon: null } }, { ...sub, position: { ...sub.position, kind: "estimate" } }] })
+      .map(t => t.train)).toEqual(["1"]);
   });
 });
 
