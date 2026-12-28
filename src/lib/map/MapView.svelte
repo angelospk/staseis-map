@@ -110,14 +110,25 @@
   const CITY_MAX_INFLIGHT = 6;
   const cityQueue: string[] = [];
   let cityInflight = 0;
+  // A new GTFS version (app.staticEpoch) makes the consumed city route files stale: clear them and reload.
+  let cityStaticEpoch = -1;
+  $effect(() => {
+    const epoch = app.staticEpoch;
+    if (epoch === cityStaticEpoch) return;
+    cityStaticEpoch = epoch;
+    cityStatics.clear();
+    cityFailedAt.clear();
+    if (loaded) wakeFrame();
+  });
   function pumpCityStatics() {
     while (cityInflight < CITY_MAX_INFLIGHT && cityQueue.length) {
       const line = cityQueue.shift()!;
       if (app.statics[line] || cityStatics.has(line)) { cityPending.delete(line); continue; }
       cityInflight++;
+      const epoch = app.staticEpoch;
       fetchLineStatic(line)
-        .then(st => { cityFailedAt.delete(line); lruSet(cityStatics, line, st, cityStaticsMax); },
-          () => { cityFailedAt.set(line, Date.now()); })
+        .then(st => { if (epoch !== app.staticEpoch) return; cityFailedAt.delete(line); lruSet(cityStatics, line, st, cityStaticsMax); },
+          () => { if (epoch !== app.staticEpoch) return; cityFailedAt.set(line, Date.now()); })
         .finally(() => { cityPending.delete(line); cityInflight--; pumpCityStatics(); });
     }
   }
