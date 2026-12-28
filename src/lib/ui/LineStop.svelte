@@ -3,14 +3,13 @@
   // nearest one): its name, the walk there, this line's next buses there (asked every 20 s, as the stop card does),
   // a bell for this line at this stop and walking directions in the phone's map. Icons say what words used to.
   import { untrack } from "svelte";
-  import { fetchStop, peekStop } from "../api";
-  import { alertLinesAt, arrivalGroups, scheduleRows, timeText, usualRows, type StopBoard } from "../stops";
+  import { fetchStop, peekStop, type CachedStopResult } from "../api";
+  import { alertLinesAt, arrivalGroups, etaSpoken, etaView, rangeText, scheduleRows, timeText, usualRows, type StopBoard } from "../stops";
   import { busStopCard } from "../legacy";
   import { lineArrivals, lineStopFor, walkDirectionsUrl } from "../lineStop";
   import { distM } from "../geo";
   import { titleCase, walkMin } from "../nearby";
   import type { AppState } from "../state.svelte";
-  import type { FetchResult } from "../poller";
   import Bell from "./Bell.svelte";
   import Icon from "./Icon.svelte";
 
@@ -28,8 +27,9 @@
   const walkM = $derived(at?.m ?? (s && app.myPos ? distM(app.myPos, [s[1], s[2]]) : null));
 
   let board = $state.raw<StopBoard | null>(null);
+  let old = $state(false);   // the board is a cached one, or its last refresh failed: no range from it
   let now = $state(Date.now());
-  const boardOf = (r: FetchResult | undefined) => {
+  const boardOf = (r: CachedStopResult | undefined) => {
     const b = r?.body as StopBoard | null | undefined;
     return r?.status === 200 && b && Array.isArray(b?.arrivals) ? b : null;
   };
@@ -38,13 +38,14 @@
     board = null;
     if (!c) return;
     let alive = true, timer: ReturnType<typeof setTimeout> | undefined;
-    untrack(() => { now = app.serverMs(); board = boardOf(peekStop(c)); });
+    untrack(() => { now = app.serverMs(); const p = peekStop(c); board = boardOf(p); old = !!p?.cached; });
     const load = async () => {
       if (document.visibilityState !== "hidden") {
-        const b = boardOf(await fetchStop(c));
+        const r = await fetchStop(c), b = boardOf(r);
         if (!alive) return;
         now = app.serverMs();
         if (b) board = b;
+        old = !b || !!r.cached;
       }
       timer = setTimeout(load, 20_000);
     };
@@ -59,6 +60,8 @@
   const usual = $derived(!board || group ? undefined : app.cityInfo.gtfsHost === "citybus.gr"
     ? scheduleRows(mine, [], now)[0] : usualRows(board.usual, [], now).find(u => u.line === line));
   const first = $derived(group?.times[0]);
+  const eta = $derived(first && etaView(first, old));
+  const spoken = $derived(eta && etaSpoken(eta));
   const late = $derived(first && !first.est && first.late >= 2 ? first.late : 0);   // an estimate has no delay to tell
 
   const alertLines = $derived(app.cityInfo.alerts && ix && at
@@ -74,10 +77,11 @@
       <Icon name="stop" size={16} /><b>{name}</b>{#if walkM != null}<span class="walk" title="Με τα πόδια"><Icon name="walk" size={14} />{walkMin(walkM)}′</span>{/if}
     </button>
     <div class="row">
-      {#if first}
+      {#if first && eta}
         <span class="next" aria-live="polite">
-          <span class="dot" class:est={!!first.est} title={first.est ? "Εκτίμηση" : "Ζωντανά"} aria-hidden="true"></span>
-          <b>{timeText(first)}</b>
+          <span class="dot" class:est={!!first.est || old} title={first.est || old ? "Εκτίμηση" : "Ζωντανά"} aria-hidden="true"></span>
+          <b>{#if spoken}<span class="sr">{!old && !first.est ? "ζωντανά: " : ""}{spoken}</span>{/if}<span aria-hidden={spoken ? "true" : undefined}>{rangeText(eta)}</span></b>
+          {#if eta.waiting}<small class="wait">στην αφετηρία</small>{/if}
           {#if late}<span class="late" title="Καθυστέρηση">+{late}′</span>{/if}
           {#if group && group.times.length > 1}<small>{group.times.slice(1).map(timeText).join(" · ")}</small>{/if}
         </span>
@@ -112,6 +116,8 @@
   .next { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
   .next b { font-size: 24px; line-height: 1.05; font-weight: 700; font-variant-numeric: tabular-nums; }
   .next small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+  .next .wait { flex: none; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .next.muted { align-items: center; gap: 6px; color: var(--muted); }
   .dot { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--ontime); }
   .dot.est { background: var(--muted); }
