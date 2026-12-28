@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { passesFor, score, summary } from "./eta";
 import { dates, load } from "./load";
+import { loadRoutes } from "./routes";
 
 // A parked bus drifts in and out of the 40 m circle at a terminus, so its passes are noise.
 const TERMINI = new Set(["10183"]);   // ΠΕΙΡΑΙΑΣ
@@ -23,7 +24,8 @@ const data = load(dir, from, today);
 // Rows after `to` are read only so a run that crosses midnight keeps its end; they do not count.
 const preds = data.preds.filter(p => !TERMINI.has(p.stop) && day(p.q) >= from);
 const counted = (p: { q: number }) => day(p.q) <= to;
-const res = score(preds, passesFor(preds, data.fixesByVehicle, data.stops), data.end, counted);
+const passes = passesFor(preds, data.fixesByVehicle, data.stops, await loadRoutes(dir, preds));
+const res = score(preds, passes, data.end, counted);
 const pub = summary(res, { from, to, stops: new Set(preds.filter(counted).map(p => p.stop)).size });
 
 mkdirSync(dirname(out), { recursive: true });

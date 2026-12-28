@@ -2,9 +2,35 @@
 // A fix is one vehicle position (Unix seconds); a pred is one arrival the API showed.
 //   bunx vitest run tests/eta-lab.test.ts
 
-export interface Fix { t: number; lat: number; lon: number }
-// q: when we asked, at: the arrival it predicted (Unix seconds).
-export interface Pred { q: number; stop: string; vehicle: string; at: number }
+import { projectCandidates } from "../../src/lib/predict";
+
+export interface Fix { t: number; lat: number; lon: number; line?: string }
+// q: when we asked, at: the arrival it predicted (Unix seconds). The optional fields are missing
+// from rows sampled before the sampler kept them (2026-12-28), or when the server does not send them.
+export interface Pred {
+  q: number;
+  stop: string;
+  vehicle: string;
+  at: number;
+  line?: string;
+  position_at?: number;
+  stops_away?: number | null;
+  distance_m?: number | null;
+  trip_id?: string | null;
+  delay_s?: number;
+  at_low?: number;
+  at_high?: number;
+  waiting?: boolean;
+}
+
+// The row the sampler writes for one live arrival of /v1/stops/{id}; JSON drops the undefined ones.
+export function predRow(q: number, stop: string, a: Omit<Pred, "q" | "stop">): Pred {
+  const { line, vehicle, at, position_at, stops_away, distance_m, trip_id, delay_s, at_low, at_high, waiting } = a;
+  return { q, stop, line, vehicle, at, position_at, stops_away, distance_m, trip_id, delay_s, at_low, at_high, waiting };
+}
+
+// One variant of a line: its shape ([lat, lon]) and its stops in order, `s` metres from the start.
+export interface Route { shape: [number, number][]; stops: { id: string; s: number }[] }
 
 export interface Bucket {
   label: string;
@@ -34,7 +60,7 @@ function metres(aLat: number, aLon: number, bLat: number, bLon: number): number 
   return Math.hypot(dx, dy);
 }
 
-// When the vehicle passes the stop at or after `after`: a fix inside 40 m, else the crossing
+// Without a route (see passesFor): when the vehicle passes the stop at or after `after`: a fix inside 40 m, else the crossing
 // of the leg whose two ends add up to about its length (the stop lies on the segment).
 export function passTime(fixes: Fix[], stop: { lat: number; lon: number }, after = -Infinity): number | null {
   const fx = [...fixes].sort((a, b) => a.t - b.t);
@@ -66,6 +92,39 @@ export function passTime(fixes: Fix[], stop: { lat: number; lon: number }, after
   return null;
 }
 
+const STAND_M = 30;     // a smaller move is a standing bus with GPS noise
+const GAP_S = 300;      // two fixes farther apart say nothing about when it passed between them
+const NEAR_STOP_M = 1500;
+const ARRIVE_M = 15;    // the bus is at the stop this many metres before its point
+const MAX_MPS = 20;
+
+// When the vehicle passes the point `s` metres along the shape, interpolated between two fixes.
+// A road driven both ways puts a fix on two places of the shape. The right pair of places is the one
+// as far apart along the shape as the two fixes are on the ground, in the direction of travel, so the
+// opposite stop is not a pass. A bus that stands gives one place, from its first fix there to its last.
+export function routePasses(fixes: Fix[], shape: [number, number][], s: number, stop: { lat: number; lon: number }): number[] {
+  const target = s - ARRIVE_M, out: number[] = [];
+  let a: Fix | null = null, left = 0, near = false;   // left: the last fix at `a`'s place
+  for (const b of [...fixes].sort((x, y) => x.t - y.t)) {
+    const ground = a ? metres(a.lat, a.lon, b.lat, b.lon) : Infinity;
+    if (a && ground < STAND_M) { left = b.t; continue; }
+    const bNear = metres(b.lat, b.lon, stop.lat, stop.lon) <= NEAR_STOP_M;
+    if (a && (near || bNear) && b.t - left <= GAP_S) {
+      let best = Infinity, from = 0, to = 0;
+      const ends = projectCandidates(shape, [b.lon, b.lat]);
+      for (const x of projectCandidates(shape, [a.lon, a.lat])) for (const y of ends) {
+        const cost = Math.abs(y.s - x.s - ground) + x.offM + y.offM;
+        if (cost < best) { best = cost; from = x.s; to = y.s; }
+      }
+      if (from < target && target <= to && to - from <= MAX_MPS * (b.t - left) + 100) {
+        out.push(left + (b.t - left) * (target - from) / (to - from));
+      }
+    }
+    a = b; left = b.t; near = bNear;
+  }
+  return out;
+}
+
 function median(xs: number[]): number | null {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b), h = s.length >> 1;
@@ -91,16 +150,14 @@ function bucket(label: string, errs: number[]): Bucket {
   };
 }
 
-// One row per pred. A bus stays listed at the stop until it passes, so a trip is one run of
+// The pass each pred waited for; null: none seen (phantom); undefined: the data ends too soon.
+// A bus stays listed at the stop until it passes, so a trip is one run of
 // preds for the same stop|vehicle with no gap over 15 min, and its pass must come between
 // 60 s before the question and 5 min after the run's last listing. A pass later than that
 // is the next lap. Without one, a run that ends within 15 min of the data's end is
 // unresolved, not phantom: it may still go on.
 // `keep` picks the rows that count; the others still extend the runs (a run across midnight).
-export function score(preds: Pred[], passes: Record<string, number[]>, end: number, keep: (p: Pred) => boolean = () => true): Score {
-  const errs: number[][] = LABELS.map(() => []);
-  const all: number[] = [];
-  let matched = 0, phantom = 0, unresolved = 0;
+function* match(preds: Pred[], passes: Record<string, number[]>, end: number, keep: (p: Pred) => boolean): Generator<[Pred, number | null | undefined]> {
   const runEnd = new Map<Pred, number>(), byKey: Record<string, Pred[]> = {};
   for (const p of preds) (byKey[`${p.stop}|${p.vehicle}`] ??= []).push(p);
   for (const ps of Object.values(byKey)) {
@@ -112,13 +169,20 @@ export function score(preds: Pred[], passes: Record<string, number[]>, end: numb
   }
   for (const p of preds) {
     if (!keep(p)) continue;
-    const until = runEnd.get(p)! + 300;
-    const actual = (passes[`${p.stop}|${p.vehicle}`] ?? []).find(x => x >= p.q - 60 && x <= until);
-    if (actual === undefined) {
-      if (runEnd.get(p)! + 900 > end) unresolved++;   // the run may still go on
-      else phantom++;
-      continue;
-    }
+    const last = runEnd.get(p)!;
+    const actual = (passes[`${p.stop}|${p.vehicle}`] ?? []).find(x => x >= p.q - 60 && x <= last + 300);
+    yield [p, actual ?? (last + 900 > end ? undefined : null)];
+  }
+}
+
+// One row per pred, by the real time to the pass.
+export function score(preds: Pred[], passes: Record<string, number[]>, end: number, keep: (p: Pred) => boolean = () => true): Score {
+  const errs: number[][] = LABELS.map(() => []);
+  const all: number[] = [];
+  let matched = 0, phantom = 0, unresolved = 0;
+  for (const [p, actual] of match(preds, passes, end, keep)) {
+    if (actual === undefined) { unresolved++; continue; }
+    if (actual === null) { phantom++; continue; }
     matched++;
     const err = p.at - actual, horizon = Math.max(0, actual - p.q);
     errs[horizon < 300 ? 0 : horizon < 600 ? 1 : horizon < 1200 ? 2 : 3].push(err);
@@ -127,29 +191,110 @@ export function score(preds: Pred[], passes: Record<string, number[]>, end: numb
   return { matched, phantom, unresolved, all: bucket("όλα", all), buckets: LABELS.map((l, i) => bucket(l, errs[i])) };
 }
 
-// Every pass of every stop|vehicle pair the preds mention (a bus can loop and pass twice).
+// One group of shown minutes. Errors are actual − predicted: + = the bus came later than we said
+// (the opposite sign of Bucket.mean_s).
+export interface ShownGroup {
+  label: string;
+  n: number;                  // preds with a seen pass
+  coverage: number | null;    // n / (n + phantom)
+  p15_s: number | null;
+  median_s: number | null;
+  p85_s: number | null;
+  within_120: number | null;
+  in_range: number | null;    // share inside at_low..at_high, over the rows that had them
+}
+
+export interface ShownScore {
+  all: ShownGroup[];          // always one per SHOWN label, in that order
+  by_stop: Record<string, ShownGroup[]>;
+  by_line: Record<string, ShownGroup[]>;
+  by_stop_line: Record<string, ShownGroup[]>;   // "<stop> <line>"
+}
+
+const SHOWN: [label: string, max: number][] = [["τώρα", 0], ["1-2′", 2], ["3-5′", 5], ["6-10′", 10], ["11-15′", 15], ["16-20′", 20], ["21′+", Infinity]];
+
+// The minutes on the stop card when we asked; 0 = «τώρα».
+export function shownMinutes(p: Pred): number {
+  const s = p.at - p.q;
+  return s < 45 ? 0 : Math.max(1, Math.round(s / 60));
+}
+
+// Linear between the two nearest ranks.
+function quantile(sorted: number[], f: number): number | null {
+  if (!sorted.length) return null;
+  const x = f * (sorted.length - 1), i = Math.floor(x);
+  return sorted[i] + (x - i) * ((sorted[i + 1] ?? sorted[i]) - sorted[i]);
+}
+
+export function scoreShown(preds: Pred[], passes: Record<string, number[]>, end: number, keep: (p: Pred) => boolean = () => true): ShownScore {
+  interface Acc { errs: number[]; phantom: number; ranged: number; inside: number }
+  const empty = (): Acc[] => SHOWN.map(() => ({ errs: [], phantom: 0, ranged: 0, inside: 0 }));
+  const all = empty(), stops: Record<string, Acc[]> = {}, lines: Record<string, Acc[]> = {}, both: Record<string, Acc[]> = {};
+  for (const [p, actual] of match(preds, passes, end, keep)) {
+    if (actual === undefined) continue;
+    const m = shownMinutes(p), g = SHOWN.findIndex(([, max]) => m <= max);
+    const groups = [all, stops[p.stop] ??= empty()];
+    if (p.line) groups.push(lines[p.line] ??= empty(), both[`${p.stop} ${p.line}`] ??= empty());
+    for (const { [g]: acc } of groups) {
+      if (actual === null) { acc.phantom++; continue; }
+      acc.errs.push(actual - p.at);
+      if (p.at_low == null || p.at_high == null) continue;
+      acc.ranged++;
+      if (actual >= p.at_low && actual <= p.at_high) acc.inside++;
+    }
+  }
+  const close = (accs: Acc[]): ShownGroup[] => accs.map(({ errs, phantom, ranged, inside }, i) => {
+    const e = errs.sort((a, b) => a - b), n = e.length;
+    return {
+      label: SHOWN[i][0], n, coverage: n + phantom ? n / (n + phantom) : null,
+      p15_s: quantile(e, 0.15), median_s: quantile(e, 0.5), p85_s: quantile(e, 0.85),
+      within_120: n ? e.filter(x => Math.abs(x) <= 120).length / n : null,
+      in_range: ranged ? inside / ranged : null,
+    };
+  });
+  const each = (r: Record<string, Acc[]>) => Object.fromEntries(Object.entries(r).map(([k, a]) => [k, close(a)]));
+  return { all: close(all), by_stop: each(stops), by_line: each(lines), by_stop_line: each(both) };
+}
+
+// Every pass of every stop|vehicle pair the preds mention (a bus can loop and pass twice), along the
+// routes of the lines it was predicted on. The 40 m circle stays for a line without a route, and for the
+// first or last stop of one: there the bus waits, and its pass is when it leaves.
 export function passesFor(
   preds: Pred[],
   fixesByVehicle: Record<string, Fix[]>,
   stops: Record<string, { lat: number; lon: number }>,
+  routes: Record<string, Route[]> = {},
 ): Record<string, number[]> {
+  const linesOf: Record<string, Set<string | undefined>> = {};
+  for (const p of preds) (linesOf[`${p.stop}|${p.vehicle}`] ??= new Set()).add(p.line);
   const out: Record<string, number[]> = {};
-  for (const p of preds) {
-    const key = `${p.stop}|${p.vehicle}`;
-    if (key in out) continue;
-    const stop = stops[p.stop], fixes = fixesByVehicle[p.vehicle], times: number[] = [];
+  for (const [key, lines] of Object.entries(linesOf)) {
+    const [id, vehicle] = key.split("|"), stop = stops[id], fixes = fixesByVehicle[vehicle], times: number[] = [];
     if (stop && fixes?.length) {
-      let after = -Infinity;
-      for (;;) {
-        const t = passTime(fixes, stop, after);
-        if (t === null) break;
-        times.push(t);
-        after = t + 120;   // a later pass must be at least 2 min after the last one
+      for (const line of lines) {
+        const on = (line !== undefined && routes[line] || []).map(r => ({ r, i: r.stops.findIndex(s => s.id === id) })).filter(x => x.i >= 0);
+        if (!on.length || on.some(({ r, i }) => i === 0 || i === r.stops.length - 1)) {
+          times.push(...circlePasses(fixes, stop));
+          continue;
+        }
+        const own = fixes.filter(f => f.line === line);
+        for (const { r, i } of on) times.push(...routePasses(own, r.shape, r.stops[i].s, stop));
       }
     }
-    out[key] = times.sort((a, b) => a - b);
+    // Two variants of a line see the same pass: a later one must be at least 2 min after the last.
+    out[key] = times.sort((a, b) => a - b).filter((t, i, all) => !i || t - all[i - 1] >= 120);
   }
   return out;
+}
+
+function circlePasses(fixes: Fix[], stop: { lat: number; lon: number }): number[] {
+  const times: number[] = [];
+  for (let after = -Infinity; ;) {
+    const t = passTime(fixes, stop, after);
+    if (t === null) return times;
+    times.push(t);
+    after = t + 120;
+  }
 }
 
 // What the ⓘ sheet shows (web#27): the three buckets under 20′ only, because past 20′ the bus

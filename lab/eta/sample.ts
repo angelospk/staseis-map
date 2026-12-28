@@ -4,6 +4,7 @@
 
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { predRow } from "./eta";
 
 const API = (process.env.ETA_API ?? "https://transit.haroldpoi.dev").replace(/\/+$/, "");
 const STOPS = ["61000", "10183", "530006", "790009", "590023", "481194"];   // GTFS stop ids
@@ -46,7 +47,7 @@ async function pollEach(dir: string): Promise<void> {
       if (s) saveStop(dir, id, s.lat, s.lon, s.name);
       const kept = (j.arrivals ?? []).filter((a: any) => a.source === "live" && a.vehicle);
       if (kept.length) {
-        const rows = kept.map((a: any) => JSON.stringify({ q, stop: id, line: a.line, vehicle: a.vehicle, at: a.at, position_at: a.position_at }));
+        const rows = kept.map((a: any) => JSON.stringify(predRow(q, id, a)));
         appendFileSync(join(dir, `preds-${day()}.jsonl`), rows.join("\n") + "\n");
       }
       for (const a of kept) lastPred.set(a.vehicle, q);
