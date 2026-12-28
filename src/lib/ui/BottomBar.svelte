@@ -6,6 +6,7 @@
   import { STALE_S, type AppState } from "../state.svelte";
   import ConnIndicator from "./ConnIndicator.svelte";
   import Icon from "./Icon.svelte";
+  import MapLoadStatus from "./MapLoadStatus.svelte";
 
   let { app }: { app: AppState } = $props();
   const near = $derived(app.nearShown && !app.choosingCity);
@@ -20,6 +21,7 @@
 </script>
 
 <div class="foot">
+  <MapLoadStatus {app} />
   <div class="connwrap"><ConnIndicator state={conn} compact /></div>
   <nav class="bar" aria-label="Κύρια">
     <button type="button" class="tab" class:on={near} aria-pressed={near}

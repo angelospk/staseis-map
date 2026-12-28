@@ -2,7 +2,7 @@
 
 import { directionGroups, isHidden } from "./directions";
 import { ageModeOf, type AgeMode, type Only } from "./format";
-import { fetchSchedule, fetchV2Alerts, fetchCity, fetchLine, fetchLines, fetchLineStatic, fetchRailMotion, fetchStatus, fetchTile, fetchTrains, getJSON } from "./api";
+import { fetchSchedule, fetchV2Alerts, fetchCity, fetchLine, fetchLines, fetchLineStatic, fetchStatus, fetchTile, fetchTrains, getJSON, invalidateLineStatics } from "./api";
 import type { Schedule } from "./timetable";
 import { API_BASE } from "./config";
 import { cityKey, isCityLive } from "./city";
@@ -11,7 +11,7 @@ import { loadSuburban, type SuburbanData } from "./suburban";
 import type { MunicipalData, MunicipalRoute } from "./municipal";
 import type { MuniLine, MuniTimetable } from "./muniTimes";
 import type { MuniCard, SimVehicle } from "./muniLine";
-import { railMotions, runIds, validTrains, type RailMotion, type StasyVehicle, type SuburbanTrain, type TrainSel } from "./trains";
+import { railMotions, runIds, stasyFromV2, suburbanFromV2, type RailMotion, type StasyVehicle, type SuburbanTrain, type TrainSel } from "./trains";
 import { forgetTrip } from "./tripMemo";
 import { tripFromUrl } from "./tripUrl";
 import { ALL_MODES, filterModes, loadModes, modesParam } from "./planModes";
@@ -29,9 +29,10 @@ import { retryStops, stopPush, type TripShareSpec } from "./push";
 import { parsePlan, planSteps, planUrl, type Itinerary, type PlanResponse, type PlanStep } from "./plan";
 import { approxPoint } from "./plan";
 import { corridorDistanceM, offRouteUpdate } from "./reroute";
-import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, Status, Vehicle } from "./types";
+import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, LinesIndex, Status, Vehicle } from "./types";
 import { CardNav, railStepsAside, sameCard, type Card } from "./cards";
 import { busId, busNative, isBusId } from "./busNs";
+import { isWarmingBody } from "./held";
 import { busVehicleCard, cardTitle, legacyOf, routeCard, stasyKey, stationCard, trainCard } from "./legacy";
 import { stopIndex } from "./stops";
 import { busFavIds, loadFavs, toggleLine as toggleFavLineIn, toggleStop, type FavLine, type FavStop, type Favs } from "./favs";
@@ -140,6 +141,13 @@ export class AppState {
   pollState = $state.raw<Record<string, PollState>>({});
   status = $state.raw<Status | null>(null);
   statusFailed = $state(false);
+  // The GTFS version of the line index in use; a change in /v1/status revalidates the static files.
+  private linesVersion = "";
+  private staticPending = new Set<string>();
+  private reloadingStatics = new Map<string, number>();
+  private linesReloading = false;
+  // Bumped when a new GTFS version is applied, so MapView reloads its own consumed static route files.
+  staticEpoch = $state(0);
   browserOnline = $state(typeof navigator !== "undefined" ? navigator.onLine : true);
   reconnecting = $state(false);
   selection = $state.raw<Selection | null>(null);
@@ -327,7 +335,7 @@ export class AppState {
   setRailTracks(on: boolean) { this.railTracks = on; store("railTracks", on); }
   railLine = $state.raw<RailLine | null>(null);
   stasyTrains = $state.raw<StasyVehicle[]>([]);
-  // Each metro/tram trip's /v2 track and knots, by trip number: it runs on past its /v1 pair's stop.
+  // Each metro/tram trip's /v2 track and knots, by trip number: the client moves the train between polls.
   stasyMotion = $state.raw<Record<string, RailMotion>>({});
   suburbanTrains = $state.raw<SuburbanTrain[]>([]);
   // Each metro/tram trip's /v2 Vehicle id (its Run id, with the service day), for its card.
@@ -564,7 +572,7 @@ export class AppState {
     });
     this.nav.start(linkedCard);
     for (const id of this.selected) this.startLine(id);
-    void Promise.allSettled(this.selected.map(fetchLineStatic)).then(() => { if (!this.stack.length) this.fit(this.selected); });   // a linked card frames its own
+    void Promise.allSettled(this.selected.map(id => fetchLineStatic(id))).then(() => { if (!this.stack.length) this.fit(this.selected); });   // a linked card frames its own
     this.loadLines();
     void this.refreshStatus();
     if (this.cityOn) this.startCity();
@@ -965,7 +973,7 @@ export class AppState {
       this.writeUrl();
     }
     for (const id of fit) this.startLine(id);
-    if (fit.length) void Promise.allSettled(fit.map(fetchLineStatic)).then(() => this.fit(fit));
+    if (fit.length) void Promise.allSettled(fit.map(id => fetchLineStatic(id))).then(() => this.fit(fit));
     if (fit.length < add.length) this.say("Έως 5 γραμμές ταυτόχρονα. Αφαίρεσε μία για να προσθέσεις άλλη.");
   }
 
@@ -985,7 +993,7 @@ export class AppState {
     this.selected = [...kept, ...add];
     this.writeUrl();
     for (const id of add) this.startLine(id);
-    if (add.length) void Promise.allSettled(add.map(fetchLineStatic)).then(() => this.fit(add));
+    if (add.length) void Promise.allSettled(add.map(id => fetchLineStatic(id))).then(() => this.fit(add));
     if (known.length > want.length)
       this.say(`Έως ${MAX_LINES} γραμμές ταυτόχρονα: έδειξα ${want.length} από τις ${known.length} αγαπημένες.`);
   }
@@ -999,7 +1007,7 @@ export class AppState {
       this.selected = [...this.selected, ...fit];
       this.writeUrl();
       for (const id of fit) this.startLine(id);
-      void Promise.allSettled(fit.map(fetchLineStatic)).then(() => this.fit(fit));
+      void Promise.allSettled(fit.map(id => fetchLineStatic(id))).then(() => this.fit(fit));
     }
     if (fit.length < add.length)
       this.say(`Έως ${MAX_LINES} γραμμές ταυτόχρονα: έδειξα ${fit.length} από τις ${add.length} αγαπημένες.`);
@@ -1030,7 +1038,7 @@ export class AppState {
     for (const id of added) this.startLine(id);
     for (const l of keep) this.setFocus(l.id, l.variants);
     const gen = ++this.tripGen;
-    void Promise.allSettled(ids.map(fetchLineStatic)).then(() => { if (gen === this.tripGen) this.fit(ids); });
+    void Promise.allSettled(ids.map(id => fetchLineStatic(id))).then(() => { if (gen === this.tripGen) this.fit(ids); });
     if (left.length) this.say(`Έως ${MAX_LINES} γραμμές ταυτόχρονα. Εκτός: ${left.join(", ")}.`);
     return left;
   }
@@ -1357,12 +1365,13 @@ export class AppState {
       this.selectTrain(null); this.selectRailLine(null); this.selectStation(null); this.selectRailStation(null);
       this.stasyTrains = this.suburbanTrains = [];
       this.stasyMotion = {};
+      this.stasyRunIds = {};
     }
   }
 
-  // Polls both networks while trainsOn and the tab is visible: the metro's every 15 s with its /v2 knots
-  // (the client moves the trains between polls; without knots, by their /v1 pair), the Proastiakos's GPS
-  // every 10 s. A failed poll keeps the last trains.
+  // Polls both /v2 rail groups while trainsOn and the tab is visible: metro/tram every 15 s with their
+  // knots (the client moves the trains between polls), the Proastiakos's GPS every 10 s. A failed poll
+  // keeps the last trains.
   // Each start ends the loops of the one before (trainGen).
   private trainGen = 0;
   private lastTrainStartAt = 0;
@@ -1374,18 +1383,25 @@ export class AppState {
     const poll = async (kind: "metro" | "suburban", every: number) => {
       if (gen !== this.trainGen) return;
       if (!document.hidden) {
-        if (kind === "metro") void fetchRailMotion(AbortSignal.timeout(10_000)).then(m => {   // not waited for
-          if (gen !== this.trainGen) return;
-          this.stasyMotion = m?.status === 200 ? railMotions(m.body) : {};
-          this.stasyRunIds = m?.status === 200 ? runIds(m.body) : {};
-        });
         const r = await fetchTrains(kind, AbortSignal.timeout(10_000));
         if (gen !== this.trainGen) return;
-        const b = r.body as { vehicles?: unknown; trains?: unknown } | null;
-        const list = kind === "metro" ? b?.vehicles : b?.trains;
-        if (r.status === 200 && Array.isArray(list)) {
-          if (kind === "metro") this.stasyTrains = validTrains(kind, list) as StasyVehicle[];
-          else this.suburbanTrains = validTrains(kind, list) as SuburbanTrain[];
+        const b = r.body as { vehicles?: unknown } | null;
+        const list = b?.vehicles;
+        if (r.status === 200 && Array.isArray(list) && !isWarmingBody(b)) {
+          if (kind === "metro") {
+            const colors = Object.fromEntries((this.metro?.lines ?? []).map(l => [l.id, l.color]));
+            const trains = stasyFromV2(b, colors);
+            if (list.length === 0 || trains.length > 0) {
+              const motions = railMotions(b);
+              const ids = runIds(b);
+              this.stasyTrains = trains;
+              this.stasyMotion = motions;
+              this.stasyRunIds = ids;
+            }
+          } else {
+            const trains = suburbanFromV2(b);
+            if (list.length === 0 || trains.length > 0) this.suburbanTrains = trains;
+          }
         }
       }
       setTimeout(() => void poll(kind, every), every);
@@ -1614,6 +1630,15 @@ export class AppState {
     this.cityPoller.start();
   }
 
+  // The first-load notice's «Ξανά»: restart the city poller now instead of waiting out its backoff.
+  retryCityLoad() {
+    if (!this.cityOn || this.cityInfo.service === "timetable") return;
+    this.cityPoller?.stop();
+    this.cityPoller = null;
+    this.cityState = null;
+    this.startCity();
+  }
+
   notify(text: string) {
     this.say(text);
   }
@@ -1655,14 +1680,57 @@ export class AppState {
   }
 
   // A failed load is not memoized (api.ts once): a later call asks again; one in flight is shared.
-  private loadStatic(id: string) {
-    fetchLineStatic(id).then(s => {
+  private loadStatic(id: string, fresh = false) {
+    if (!fresh && this.staticPending.has(id)) fresh = true;   // pending means the network, not the old fallback, decides
+    const epoch = this.staticEpoch;
+    if (fresh) {
+      if (this.reloadingStatics.get(id) === epoch) return;
+      this.reloadingStatics.set(id, epoch);
+    }
+    fetchLineStatic(id, fresh).then(s => {
+      if (epoch !== this.staticEpoch) return;
       this.statics = { ...this.statics, [id]: s };
+      this.staticPending.delete(id);
+      this.reconcileStatic(id, s);
       // It failed before (offline): a route card of the line opened meanwhile drew no direction. Now it does.
       if (!this.staticFailed.delete(id)) return;
       const top = this.stack.at(-1), l = top && legacyOf(top);
       if (l?.kind === "route" && l.line === id) this.showRoute(top!, id, l.variant, l.dir);
-    }, () => this.staticFailed.add(id));
+    }, (e: { status?: number }) => {
+      if (epoch !== this.staticEpoch) return;
+      if (fresh && this.statics[id]) {
+        if (e?.status === 404 && !this.lines.some(l => l.id === id)) { this.dropStatic(id); this.staticPending.delete(id); }
+        else this.staticPending.add(id);   // keep the old file and retry on the next status check
+      } else this.staticFailed.add(id);
+    }).finally(() => { if (fresh && this.reloadingStatics.get(id) === epoch) this.reloadingStatics.delete(id); });
+  }
+
+  // A replacement static file can drop old variant ids: clear invalid direction filters and move an open
+  // route card/selection to a valid variant of the new file.
+  private reconcileStatic(id: string, s: LineStatic) {
+    const valid = new Set(Object.keys(s.variants));
+    const focus = this.focus[id];
+    if (focus) {
+      const kept = focus.filter(v => valid.has(v));
+      if (!kept.length) {
+        const { [id]: _, ...rest } = this.focus;
+        this.focus = rest;
+      } else if (kept.length !== focus.length) this.setFocus(id, kept);
+    }
+    const top = this.stack.at(-1), l = top && legacyOf(top);
+    const routeTop = l?.kind === "route" && l.line === id && top?.kind === "line" ? { top, l } : null;
+    const sel = this.selection;
+    const badSel = sel?.kind === "route" && sel.line === id && !valid.has(sel.variant);
+    const badPattern = !!routeTop?.l.variant && !valid.has(routeTop.l.variant);
+    if (!badSel && !badPattern) return;
+    const groups = directionGroups(s);
+    const dir = routeTop?.l.dir ?? 0;
+    const next = groups[dir]?.variants[0] ?? Object.keys(s.variants)[0];
+    if (next && (badSel || routeTop)) this.selection = { kind: "route", line: id, variant: next };
+    if (routeTop && badPattern) {
+      const chosen = groups.findIndex(g => g.variants.includes(next)) === 1 ? 1 : 0;
+      this.replaceTop({ ...routeTop.top, pattern: undefined, dir: chosen }, { frame: false });
+    }
   }
   private staticFailed = new Set<string>();
 
@@ -1739,16 +1807,46 @@ export class AppState {
   private loadLines() {
     this.linesFailed = false;   // set again if this load fails: no second load while this one runs
     fetchLines().then(
-      ix => {
-        this.lines = ix.lines;
-        this.linesFailed = false;
-        // Drop ids from an old or hand-edited link that are not lines.
-        const { dropped } = splitKnown(this.selected, new Set(this.lineInfo.keys()));
-        for (const id of dropped) this.toggleLine(id);
-        if (dropped.length) this.say(`Άγνωστη γραμμή: ${dropped.join(", ")}. Αφαιρέθηκε από την επιλογή.`);
-      },
+      ix => this.applyLines(ix),
       () => (this.linesFailed = true),
     );
+  }
+
+  private applyLines(ix: LinesIndex, revalidated = false) {
+    this.lines = ix.lines;
+    this.linesFailed = false;
+    // Drop ids from an old or hand-edited link that are not lines.
+    const { dropped } = splitKnown(this.selected, new Set(this.lineInfo.keys()));
+    for (const id of dropped) this.toggleLine(id);
+    if (dropped.length) this.say(`Άγνωστη γραμμή: ${dropped.join(", ")}. Αφαιρέθηκε από την επιλογή.`);
+    const changed = !!this.linesVersion && ix.gtfs_version !== this.linesVersion;
+    this.linesVersion = ix.gtfs_version;
+    if (changed) {
+      // Revalidate the line files already consumed: the cached LRU entries and the loaded route files.
+      invalidateLineStatics();
+      this.staticEpoch++;
+      const ids = new Set([...Object.keys(this.statics), ...this.selected, ...(this.tempLine ? [this.tempLine] : [])]);
+      for (const id of ids) this.loadStatic(id, true);
+    }
+    const version = this.status?.gtfs_version;
+    if (!revalidated && version && version !== this.linesVersion) this.revalidateLines();
+  }
+
+  // A new GTFS is live: reload the line index online. A failed reload keeps the current one and retries on
+  // the next status call (offline use is unchanged).
+  private revalidateLines() {
+    if (this.linesReloading) return;
+    this.linesReloading = true;
+    fetchLines(true).then(ix => {
+      this.linesReloading = false;
+      this.applyLines(ix, true);   // the next status check retries while ix is still the old GTFS version
+    }, () => { this.linesReloading = false; });
+  }
+
+  private retryPendingStatics() {
+    const ids = [...this.staticPending];
+    this.staticPending.clear();
+    for (const id of ids) if (this.statics[id] || this.selected.includes(id) || this.tempLine === id) this.loadStatic(id, true);
   }
 
   private async refreshStatus() {
@@ -1757,6 +1855,12 @@ export class AppState {
     if (!s && n !== this.reachedN) return;   // it failed, but data came meanwhile: the server is reached
     this.statusFailed = !s;
     this.reconnecting = false;
-    if (s) this.status = s;
+    if (s) {
+      this.status = s;
+      if (s.gtfs_version && this.linesVersion) {
+        if (s.gtfs_version !== this.linesVersion) this.revalidateLines();
+        else if (this.staticPending.size) this.retryPendingStatics();
+      }
+    }
   }
 }

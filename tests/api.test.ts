@@ -46,6 +46,48 @@ describe("api", () => {
     vi.stubGlobal("fetch", async () => new Response('{"id":"x","variants":{},"stops":{}}', { status: 200 }));
     await expect(fetchLineStatic("QA-GOOD-SHAPE")).resolves.toMatchObject({ id: "x" });
   });
+  it("revalidates the cached line index and line file on a forced refresh, keeping the old copy on failure", async () => {
+    let linesN = 0, staticN = 0, fail = false;
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (fail) throw new TypeError("offline");
+      if (u.endsWith("/lines.json")) {
+        linesN++;
+        return new Response(JSON.stringify({ gtfs_version: `v${linesN}`, lines: [{ id: "QA-REVAL", name: `N${linesN}`, name_en: "", color: "#000", text_color: "#fff", kind: "bus" }] }), { status: 200 });
+      }
+      if (u.endsWith("/lines/QA-REVAL.json")) {
+        staticN++;
+        return new Response(JSON.stringify({ id: "QA-REVAL", variants: { v: { headsign: `H${staticN}`, direction: 0, shape: [], stops: [] } }, stops: {} }), { status: 200 });
+      }
+      return new Response("no", { status: 404 });
+    });
+    expect((await fetchLines()).gtfs_version).toBe("v1");
+    expect((await fetchLineStatic("QA-REVAL")).variants.v.headsign).toBe("H1");
+    expect((await fetchLines(true)).gtfs_version).toBe("v2");
+    expect((await fetchLineStatic("QA-REVAL", true)).variants.v.headsign).toBe("H2");
+    expect([linesN, staticN]).toEqual([2, 2]);
+    fail = true;
+    await expect(fetchLines(true)).rejects.toThrow();
+    await expect(fetchLineStatic("QA-REVAL", true)).rejects.toThrow();
+    // Offline reads keep answering with the old copy, and a later check tries again.
+    expect((await fetchLines()).gtfs_version).toBe("v2");
+    expect((await fetchLineStatic("QA-REVAL")).variants.v.headsign).toBe("H2");
+    fail = false;
+    expect((await fetchLines()).gtfs_version).toBe("v3");
+    expect((await fetchLineStatic("QA-REVAL")).variants.v.headsign).toBe("H3");
+  });
+  it("forces static reads to revalidate the HTTP cache without changing the URL", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    vi.stubGlobal("fetch", async (u: string, init?: RequestInit) => {
+      calls.push({ url: u, init });
+      if (u.endsWith("/lines.json")) return new Response(JSON.stringify({ gtfs_version: "v1", lines: [{ id: "QA-NC", name: "x", name_en: "", color: "#000", text_color: "#fff", kind: "bus" }] }), { status: 200 });
+      return new Response(JSON.stringify({ id: "QA-NC", variants: {}, stops: {} }), { status: 200 });
+    });
+    await fetchLines(true);
+    await fetchLineStatic("QA-NC", true);
+    expect(calls).toHaveLength(2);
+    expect(calls.every(c => c.init?.cache === "no-cache")).toBe(true);
+    expect(calls.some(c => /[?&]_=|\?cache=/.test(c.url))).toBe(false);
+  });
   // A 200 whose main field has the wrong type counts as a 503, so the search modal and the cards do not crash.
   it("rejects /v2 answers whose main field has the wrong type", async () => {
     const bodies: Record<string, unknown> = {
