@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { arrivalGroups, timeText, toward, headTo, linesAt, busStopsFC, stopIndex, twins, alertLinesAt, arrivalNote, stopBack, mineFirst, boardLines, linesToWarm, usualRows, scheduleRows, signCode, type StopArrival, type Usual, type ArrivalGroup } from "../src/lib/stops";
+import { arrivalGroups, etaSpoken, etaView, rangeText, timeText, toward, headTo, linesAt, busStopsFC, stopIndex, twins, alertLinesAt, arrivalNote, stopBack, mineFirst, boardLines, linesToWarm, usualRows, scheduleRows, signCode, type StopArrival, type Usual, type ArrivalGroup } from "../src/lib/stops";
+import range from "./fixtures/stop-range-v1.json";
 import type { TripIndex } from "../src/lib/trip";
 
 // 0 and 1: one stop on both sides of a street (~44 m), 2: the same name 1 km away, 3: another name close by.
@@ -157,6 +158,64 @@ describe("arrivalGroups", () => {
   });
 });
 
+describe("the range of a first bus (web#150)", () => {
+  const now = 1_798_322_400_000;
+  // The backend's formula for a fresh fix: half = 35 s + 14% of the time to go.
+  const live = (inS: number, extra: Partial<StopArrival> = {}): StopArrival => {
+    const at = now / 1000 + inS, half = Math.round(35 + .14 * inS);
+    return { line: "171", headsign: "Β", variant: "1", vehicle: "v", eta_s: inS, at, delay_s: 0, position_at: at - inS,
+      source: "live", trip_id: "t", at_low: at - half, at_high: at + half, ...extra };
+  };
+  const view = (a: StopArrival, cached = false, later = 0) => etaView(arrivalGroups([a], now + later)[0].times[0], cached);
+  const text = (...x: Parameters<typeof view>) => rangeText(view(...x));
+
+  it("3 to 10 minutes: from the floor of the early end to the ceiling of the late one", () => {
+    expect([180, 300, 480, 600].map(s => text(live(s)))).toEqual(["2–4′", "3–7′", "6–10′", "8–12′"]);
+    expect(etaSpoken(view(live(300)))).toBe("σε 3 έως 7 λεπτά");
+  });
+  it("1 and 2 minutes: one number; under 45 s or at the stop: as before", () => {
+    expect([60, 120, 149].map(s => text(live(s)))).toEqual(["1′", "2′", "2′"]);
+    expect(etaSpoken(view(live(120)))).toBeNull();
+    expect(text(live(44))).toBe("τώρα");
+    expect(text(live(200, { stops_away: 1, distance_m: 20 }))).toBe("στη στάση");
+  });
+  it("11 minutes and more: about", () => {
+    expect([660, 720].map(s => text(live(s)))).toEqual(["~11′", "~12′"]);
+    expect(etaSpoken(view(live(720)))).toBe("περίπου 12 λεπτά");
+    expect(etaSpoken({ text: "~1′" })).toBe("περίπου 1 λεπτό");
+  });
+  it("counts down between two answers, over the edge of a minute, and never under 1", () => {
+    const a = live(300);   // low 223 s, high 377 s
+    expect([0, 17_000, 43_000, 44_000, 120_000].map(ms => text(a, false, ms))).toEqual(["3–7′", "3–6′", "3–6′", "2–6′", "1–5′"]);
+    expect(text(live(180, { at_low: now / 1000 }))).toBe("1–4′");
+    expect([0, 30_000, 31_000].map(ms => text(live(660), false, ms))).toEqual(["~11′", "~11′", "8–13′"]);
+  });
+  it("waiting at its first stop: about, at any minute, with or without the ends", () => {
+    for (const s of [120, 480, 720]) {
+      expect(view(live(s, { waiting: true }))).toEqual({ text: `~${s / 60}′`, waiting: true });
+      expect(view(live(s, { waiting: true, at_low: undefined, at_high: undefined })).text).toBe(`~${s / 60}′`);
+    }
+    expect(text(live(20, { waiting: true }))).toBe("τώρα");
+  });
+  it("no range without both ends, with ends the wrong way round, or on a row that is not live", () => {
+    const at = now / 1000 + 300;
+    for (const x of [{ at_low: undefined, at_high: undefined }, { at_low: undefined }, { at_high: undefined },
+      { at_low: at + 20, at_high: at - 100 }, { source: undefined }] as Partial<StopArrival>[]) expect(view(live(300, x))).toEqual({ text: "5′" });
+    expect(text(live(720, { at_low: undefined, at_high: undefined }))).toBe("12′");
+    expect(text(live(300, { trip_id: null }))).toBe("~5′");   // no trip: an estimate, as before
+  });
+  it("a cached board: about, never a range or a bus at its first stop", () => {
+    expect(view(live(300), true)).toEqual({ text: "~5′" });
+    expect(view(live(60), true)).toEqual({ text: "~1′" });
+    expect(view(live(720, { waiting: true }), true)).toEqual({ text: "~12′" });
+    expect(text(live(20), true)).toBe("τώρα");
+  });
+  it("reads the backend's fixture", () => {
+    const g = arrivalGroups(range.arrivals as StopArrival[], range.updated_at * 1000);
+    expect(g.map(x => [x.line, x.times.map(t => rangeText(etaView(t)))])).toEqual([["171", ["4′", "3–8′", "8′"]], ["124", ["~10′"]]]);
+  });
+});
+
 describe("timeText", () => {
   it("at the stop, now, minutes; an estimate without a trip carries ~, now too", () => {
     expect(timeText({ min: 0, vehicle: "1", late: 0, here: true })).toBe("στη στάση");
@@ -200,6 +259,10 @@ describe("arrivalNote", () => {
     expect(arrivalNote({ min: 4, vehicle: "v", late: 1 })).toEqual({ text: "στην ώρα του", tone: "ok" });
     expect(arrivalNote({ min: 9, vehicle: "v", late: 3, away: 4 })).toEqual({ text: "4 στάσεις πριν · αργεί 3′", tone: "late" });
     expect(arrivalNote({ min: 0, vehicle: "v", late: 0, here: true })).toEqual({ text: "στη στάση", tone: "ok" });
+  });
+  it("says a bus waits at its first stop, and its delay only when it has one", () => {
+    expect(arrivalNote({ min: 12, vehicle: "v", late: 0, away: 8, waiting: true })).toEqual({ text: "στην αφετηρία", tone: "ok" });
+    expect(arrivalNote({ min: 12, vehicle: "v", late: 5, away: 8, waiting: true })).toEqual({ text: "στην αφετηρία · αργεί 5′", tone: "late" });
   });
   it("says estimate, never a delay, for a bus with no trip", () => {
     expect(arrivalNote({ min: 6, vehicle: "v", late: 0, est: true, away: 2 })).toEqual({ text: "2 στάσεις πριν · εκτίμηση", tone: "muted" });

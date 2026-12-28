@@ -307,7 +307,7 @@
         {#await import("./HelpPop.svelte")}
           <p class="hint">Φόρτωση…</p>
         {:then m}
-          <m.default live={hasLiveQuality(app.cityId)} />
+          <m.default live={hasLiveQuality(app.cityId)} range={app.cityId === "athens"} />
         {:catch}
           <p class="hint">Δεν φόρτωσε η βοήθεια. Δοκίμασε ξανά.</p>
         {/await}

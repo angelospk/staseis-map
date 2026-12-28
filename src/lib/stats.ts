@@ -281,6 +281,8 @@ export type OftenMissedDeparture = { direction: number; time: string };
 
 export type ReliabilityPart = { missed: number; measured: number };
 export type LineReliability = { weekday: ReliabilityPart | null; weekend: ReliabilityPart | null };
+export type ReliabilityWindow = { from: string; to: string; used_days: number };
+export type ReliabilityReport = LineReliability & { window: ReliabilityWindow };
 
 const validClock = (value: unknown): value is string => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const minuteOf = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
@@ -295,17 +297,22 @@ function usableMissedDay(day: DayStats, line: string): boolean {
   return !!row && row.schedule_source === "oasa_daily" && row.run + row.partial > 0 && row.unmeasured === 0;
 }
 
+// A complete day whose trip counts can be trusted: over a quarter missed is a fault of the feed, not of the lines.
+function trustedTrips(day: DayStats): TripStats | null {
+  const trips = day.trips;
+  if (!trips || !complete(day)) return null;
+  const measured = trips.planned - trips.unmeasured;
+  return measured > 0 && trips.missed / measured <= .25 ? trips : null;
+}
+
 /** Measured trips that did not appear over complete days with the current OASA timetable. */
 export function lineReliability(days: DayStats[], line: string, minMeasured = 20): LineReliability {
   const result = { weekday: { missed: 0, measured: 0 }, weekend: { missed: 0, measured: 0 } };
   for (const day of days) {
-    if (!complete(day)) continue;
-    const trips = day.trips;
-    const row = trips?.by_line.find(x => x.line === line);
-    if (!trips || !row || row.schedule_source !== "oasa_daily" || row.unmeasured > 0 || row.run + row.partial <= 0) continue;
+    const row = trustedTrips(day)?.by_line.find(x => x.line === line);
+    if (!row || row.schedule_source !== "oasa_daily" || row.unmeasured > 0 || row.run + row.partial <= 0) continue;
     const measured = row.planned - row.unmeasured;
-    const totalMeasured = trips.planned - trips.unmeasured;
-    if (measured <= 0 || totalMeasured <= 0 || trips.missed / totalMeasured > .25) continue;
+    if (measured <= 0) continue;
     const part = isWeekend(day.date) ? result.weekend : result.weekday;
     part.missed += row.missed;
     part.measured += measured;
@@ -384,3 +391,68 @@ export function storedDays(now = Date.now()): Promise<Stored | null> {
   load.catch(() => { if (stored?.load === load) stored = null; });
   return load;
 }
+
+// ---- A line's unseen trips, from the central file of the stats branch (staseis-rt),
+// Athens only: the one city whose lines are planned from OASA's daily schedule.
+
+type ReliabilityFile = { window: ReliabilityWindow; lines: Map<string, LineReliability> };
+
+const isoDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const count = (v: unknown): v is number => int(v) && (v as number) >= 0;
+
+// null: an unknown version, another city or a broken file, so the caller counts by itself.
+function parseReliability(body: unknown): ReliabilityFile | null {
+  const x = body as { version?: unknown; city?: unknown; window?: Partial<ReliabilityWindow>; lines?: unknown } | null;
+  const w = x?.window;
+  if (x?.version !== 1 || x.city !== "athens" || !w || !isoDay(w.from) || !isoDay(w.to) || !count(w.used_days) || !Array.isArray(x.lines)) return null;
+  const okPart = (p: ReliabilityPart | null | undefined) => p == null || (count(p.missed) && count(p.measured) && p.measured > 0 && p.missed <= p.measured);
+  const part = (p: ReliabilityPart | null | undefined) => (p ? { missed: p.missed, measured: p.measured } : null);
+  const lines: ReliabilityFile["lines"] = new Map();
+  for (const l of x.lines as ({ line?: unknown } & Partial<LineReliability> | null)[]) {
+    if (typeof l?.line !== "string" || !okPart(l.weekday) || !okPart(l.weekend)) return null;
+    lines.set(l.line, { weekday: part(l.weekday), weekend: part(l.weekend) });
+  }
+  return { window: { from: w.from, to: w.to, used_days: w.used_days }, lines };
+}
+
+let central: { at: number; load: Promise<ReliabilityFile | null> } | null = null;
+function centralReliability(now: number): Promise<ReliabilityFile | null> {
+  if (central && now - central.at < 3600_000) return central.load;
+  const load = get("reliability.json").then(parseReliability, () => null);
+  central = { at: now, load };
+  void load.then(f => { if (!f && central?.load === load) central = null; });   // a failure is not kept
+  return load;
+}
+
+// The same figures counted here from the day files.
+export function reliabilityFromDays(s: Pick<Stored, "days" | "all">, line: string): ReliabilityReport | null {
+  const dates = s.all.map(d => d.date).sort();
+  if (!dates.length) return null;
+  const used = s.days.filter(d => trustedTrips(d)?.by_line.some(l => l.schedule_source === "oasa_daily"));
+  return { ...lineReliability(s.days, line), window: { from: dates[0], to: dates.at(-1)!, used_days: used.length } };
+}
+
+/** The line's unseen trips: the central file, else the day files. null when there is nothing to show. */
+export async function loadReliability(line: string, now = Date.now()): Promise<ReliabilityReport | null> {
+  if (PAGE_CITY !== "athens") return null;
+  const file = await centralReliability(now);
+  let r: ReliabilityReport | null;
+  if (file) {
+    const l = file.lines.get(line);
+    r = l ? { ...l, window: file.window } : null;
+  } else {
+    const s = await storedDays(now).catch(() => null);
+    r = s && reliabilityFromDays(s, line);
+  }
+  return r && (r.weekday || r.weekend) ? r : null;
+}
+
+const pct = (p: ReliabilityPart) => `${Math.round((p.missed / p.measured) * 100)}%`;
+const ddmm = (d: string) => d.slice(5).split("-").reverse().join("/");
+// «29/11–26/12 · 24 πλήρεις μέρες. Μπορεί να έλειπε μόνο το GPS.»
+export const reliabilityNote = (w: ReliabilityWindow) =>
+  `${ddmm(w.from)}–${ddmm(w.to)} · ${w.used_days} ${w.used_days === 1 ? "πλήρης μέρα" : "πλήρεις μέρες"}. Μπορεί να έλειπε μόνο το GPS.`;
+// The parts that have data: «καθημερινές» 7% (87/1240).
+export const reliabilityParts = (r: LineReliability) =>
+  ([["καθημερινές", r.weekday], ["Σαββατοκύριακα", r.weekend]] as const)
+    .flatMap(([name, p]) => (p ? [{ name, pct: pct(p), of: `(${p.missed}/${p.measured})` }] : []));
