@@ -2,10 +2,12 @@
   // What each symbol on the map shows and what a tap on it does. Static: the samples are drawn like the real
   // ones (the vehicle classes are in app.css) and are not interactive.
   import { PALETTE } from "../lineColors";
+  import Eta from "./Eta.svelte";
 
   // live: the city has live quality levels (Athens, Thessaloniki; lib/liveQuality.ts), so a followed line's
   // vehicles wear a ring and its slow segments a halo instead of the delay dot; the city's vehicles show no dot.
-  let { live = false }: { live?: boolean } = $props();
+  // range: the city's stop boards tell a range of minutes (Athens, web#150).
+  let { live = false, range = false }: { live?: boolean; range?: boolean } = $props();
 </script>
 
 <ul>
@@ -45,6 +47,11 @@
     <span>Στάση της γραμμής που διάλεξες. Πάτα την για το όνομά της.</span></li>
   <li><span class="s"><span class="sign"><i class="pin"></i></span></span>
     <span>Στάση λεωφορείου. Πάτα την για τις αφίξεις.</span></li>
+  {#if range}
+    <li><span class="s eta-s" aria-hidden="true"><Eta text="5′" tier="live" low={3} high={7} /></span>
+      <span>Το 3–7′ σημαίνει ότι το λεωφορείο έρχεται συνήθως μέσα σε αυτά τα λεπτά: περίπου 8 στις 10 φορές, από μετρήσεις
+        Δεκεμβρίου στην Αθήνα.</span></li>
+  {/if}
   <li><span class="s"><i class="station"></i></span>
     <span>Σταθμός μετρό, ΗΣΑΠ ή τραμ. Από κοντά δείχνει το σήμα του μετρό ή του τραμ. Πάτα τον για τις γραμμές του.</span></li>
   <li><span class="s"><span class="me"><b></b></span></span>
@@ -58,6 +65,7 @@
   li { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 10px; min-height: 40px; padding: 4px 0; }
   li + li { border-top: 1px solid var(--border); }
   .s { display: flex; align-items: center; justify-content: center; gap: 4px; pointer-events: none; }
+  .eta-s :global(.eta) { padding: 2px 5px; font-size: 16px; }
   .pic { position: relative; display: block; width: 24px; height: 24px; }
   .pic img { width: 100%; height: 100%; display: block; }
   .pic .dot { position: absolute; right: -3px; top: -3px; }

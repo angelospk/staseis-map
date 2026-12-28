@@ -18,6 +18,8 @@ export interface StopArrival {
   source?: "live" | "schedule";   // contract rev 8; "schedule": a trip with no bus yet
   // rev 8; null: unmatched (trip_id, scheduled) or unknown; missing: an older server
   trip_id?: string | null; scheduled?: number | null; stops_away?: number | null; distance_m?: number | null;
+  // rev 28, live rows in Athens: 8 in 10 buses came between at_low and at_high (Unix s); waiting: still at its first stop
+  at_low?: number; at_high?: number; waiting?: boolean;
 }
 // Contract rev 18: how often a line usually passes at this hour of this kind of day, learnt from the past
 // weeks; next_at only when the weeks agree and today's timetable has a run near it (the server decides).
@@ -238,13 +240,39 @@ export function lineTowardAt(ix: TripIndex, line: string, k: number): string | n
 const GONE_MS = 60_000;
 
 // here: at the stop (it is the bus's next one, at most HERE_M away); away: stops to go, from 2;
-// est: no trip, a time from speed only. Each is left out when not so or not known.
-export interface ArrivalTime { min: number; vehicle: string; late: number; here?: true; away?: number; est?: true }
+// est: no trip, a time from speed only; low, high: the range in whole minutes, rounded outwards; waiting: a live
+// bus still at its first stop. Each is left out when not so or not known.
+export interface ArrivalTime { min: number; vehicle: string; late: number; here?: true; away?: number; est?: true; low?: number; high?: number; waiting?: true }
 export interface ArrivalGroup { line: string; headsign: string; variant: string; times: ArrivalTime[] }
 export const HERE_M = 50;
 
 export const timeText = (t: ArrivalTime) =>
   t.here ? "στη στάση" : `${t.est ? "~" : ""}${t.min === 0 ? "τώρα" : `${t.min}′`}`;
+
+export interface EtaView { text: string; low?: number; high?: number; waiting?: true }
+const RANGE_MIN = 3, RANGE_MAX = 10;   // minutes shown as a range: nearer it says less than the number, further it is too wide
+
+// The time of a row's first bus (web#150): its measured range at 3-10′, «~12′» further out or while it waits at its
+// first stop, else timeText. cached: an old board (no network, a failed refresh) has no range, only «~N′».
+export function etaView(t: ArrivalTime, cached = false, range = true): EtaView {
+  if (t.here || t.min === 0) return { text: timeText(t) };
+  const about = { text: `~${t.min}′` };
+  if (cached) return about;
+  if (!range) return { text: timeText(t) };   // range fields are Athens only (rev 28)
+  if (t.waiting) return { ...about, waiting: true };
+  if (t.low == null || t.high == null || t.min < RANGE_MIN) return { text: timeText(t) };
+  if (t.min > RANGE_MAX) return about;
+  return t.low < t.high ? { text: timeText(t), low: t.low, high: t.high } : { text: timeText(t) };
+}
+
+export const rangeText = (v: EtaView) => (v.low != null && v.high != null ? `${v.low}–${v.high}′` : v.text);
+
+// The same for a screen reader, when the digits alone do not say it («3–7′», «~12′»); else null.
+export function etaSpoken(v: EtaView): string | null {
+  if (v.low != null && v.high != null) return `σε ${v.low} έως ${v.high} λεπτά`;
+  const m = /^~(\d+)′$/.exec(v.text);
+  return m ? `περίπου ${m[1]} ${m[1] === "1" ? "λεπτό" : "λεπτά"}` : null;
+}
 
 // Arrivals by line and headsign, soonest first, each with up to 3 times in minutes from `at` (so an
 // answer cached a while still counts down); late: the delay in whole minutes. A bus more than GONE_MS past its
@@ -263,6 +291,13 @@ export function arrivalGroups(arrivals: StopArrival[], nowMs: number): ArrivalGr
     if (a.stops_away === 1 && a.distance_m != null && a.distance_m <= HERE_M) t.here = true;
     if (a.stops_away != null && a.stops_away >= 2) t.away = a.stops_away;
     if (a.trip_id === null) { t.est = true; t.late = 0; }
+    if (a.source === "live" && !t.est) {
+      if (a.waiting === true) t.waiting = true;
+      if (a.at_low != null && a.at_high != null && a.at_low <= a.at && a.at <= a.at_high) {
+        t.low = Math.max(1, Math.floor((a.at_low * 1000 - nowMs) / 60_000));
+        t.high = Math.max(1, Math.ceil((a.at_high * 1000 - nowMs) / 60_000));
+      }
+    }
     g.times.push(t);
   }
   return [...groups.values()];
@@ -283,8 +318,10 @@ export function alertLinesAt(ix: TripIndex, k: number, lines?: string[], hint?: 
 // The line under an arrival's headsign: where the bus is (stops to go) and how it runs. est: no trip,
 // so no delay to tell; late of 2 minutes or more is late (an early bus is on time). tripless: the city's
 // buses never carry a trip (citybus.gr), so one with no trip is a live GPS bus, not an estimate (rt#124).
+// A bus waiting at its first stop says that instead of the stops to go: it is not «on time» before it leaves.
 export function arrivalNote(t: ArrivalTime, tripless = false): { text: string; tone: "ok" | "late" | "muted" } {
   if (t.here) return { text: "στη στάση", tone: "ok" };
+  if (t.waiting) return t.late >= 2 ? { text: `στην αφετηρία · αργεί ${t.late}′`, tone: "late" } : { text: "στην αφετηρία", tone: "ok" };
   const where = t.away ? [`${t.away} στάσεις πριν`] : [];
   if (t.est && tripless) return { text: [...where, "ζωντανά"].join(" · "), tone: "ok" };
   if (t.est) return { text: [...where, "εκτίμηση"].join(" · "), tone: "muted" };

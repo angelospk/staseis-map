@@ -1,25 +1,32 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { lineReliability, storedDays, type LineReliability as Reliability } from "../stats";
+  // The trips of the line that no bus was seen on, under the quality pill (web#149). Nothing while it loads or
+  // when there is no figure: a trip not seen may only have lost its GPS, so it is never called cancelled.
+  import { loadReliability, reliabilityNote, reliabilityParts, type ReliabilityReport } from "../stats";
 
   let { line }: { line: string } = $props();
-  let data = $state<Reliability | null>(null);
-  onMount(() => { void storedDays().then(s => (data = s ? lineReliability(s.days, line) : null)); });
-  const pct = (p: { missed: number; measured: number }) => Math.round((p.missed / p.measured) * 100);
+  let data = $state.raw<ReliabilityReport | null>(null);
+  $effect(() => {
+    let alive = true;
+    data = null;
+    void loadReliability(line).then(r => { if (alive) data = r; });
+    return () => { alive = false; };
+  });
 </script>
 
-{#if data && (data.weekday || data.weekend)}
-  <div class="reliability" aria-label="Αξιοπιστία γραμμής, τελευταίες 28 ημέρες">
-    <span class="label">Δεν φάνηκε</span>
-    {#if data.weekday}<span>καθημερινές <b>{pct(data.weekday)}%</b> ({data.weekday.missed}/{data.weekday.measured})</span>{/if}
-    {#if data.weekend}<span>Σαββατοκύριακα <b>{pct(data.weekend)}%</b> ({data.weekend.missed}/{data.weekend.measured})</span>{/if}
-    <small>Σε πλήρεις μέρες με το ημερήσιο πρόγραμμα ΟΑΣΑ. Μπορεί να έλειπε μόνο το GPS.</small>
+{#if data}
+  <div class="reliability" role="group" aria-label="Αξιοπιστία γραμμής">
+    <span class="label">Δεν φάνηκαν</span>
+    {#each reliabilityParts(data) as p, k (p.name)}
+      {#if k}{" · "}{/if}<span>{p.name} <b>{p.pct}</b> {p.of}</span>
+    {/each}
+    <small>{reliabilityNote(data.window)}</small>
   </div>
 {/if}
 
 <style>
-  .reliability { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 0 0 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .reliability { flex-basis: 100%; margin: 0 0 4px; color: var(--muted); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
   .label { color: var(--fg); font-weight: 600; }
   b { color: var(--fg); font-weight: 650; }
-  small { flex-basis: 100%; font-size: 11px; }
+  span { white-space: nowrap; }
+  small { display: block; font-size: 11px; }
 </style>

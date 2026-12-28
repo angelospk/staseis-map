@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { passTime, score, summary, type Fix, type Pred } from "../lab/eta/eta";
+import { passTime, passesFor, routePasses, predRow, score, scoreShown, shownMinutes, summary, type Fix, type Pred, type Route } from "../lab/eta/eta";
+import { routesOf } from "../lab/eta/routes";
 
 // Points along a north-south street through the stop at (38, 23.7): 1° lat ≈ 111 195 m.
 const stop = { lat: 38, lon: 23.7 };
@@ -152,5 +153,156 @@ describe("summary (the published weekly accuracy)", () => {
       ],
       phantom_share: 0.25,
     });
+  });
+});
+
+// Line 171 at Argyroupoli: north along one side of the road past the opposite stop (30 m from ours),
+// 400 m on, a turn, then south past the queried stop.
+describe("passesFor along the route", () => {
+  const LON = 87_743;   // metres per degree of longitude here
+  const pt = (x: number, y: number): [number, number] => [38 + y / 111_195, 23.7 + x / LON];
+  const shape = [pt(30, -2000), pt(30, 400), pt(0, 400), pt(0, -2000)];
+  const stops = { ours: { lat: 38, lon: 23.7 } };
+  const route: Route = { shape, stops: [{ id: "first", s: 0 }, { id: "opposite", s: 2000 }, { id: "ours", s: 2830 }, { id: "last", s: 4830 }] };
+  const at = (t: number, x: number, y: number, line = "171"): Fix => ({ t, lat: pt(x, y)[0], lon: pt(x, y)[1], line });
+  // 10 m/s: at the opposite stop at t = 200, at the turn at 240, at ours at 283
+  const trip = [at(140, 30, -600), at(170, 30, -300), at(200, 30, 0), at(230, 30, 300), at(260, 0, 230), at(290, 0, -70), at(320, 0, -370)];
+  const pred = (q: number, line = "171"): Pred => ({ q, at: 283, stop: "ours", vehicle: "v", line });
+  const passes = (fixes: Fix[], routes: Record<string, Route[]> = { "171": [route] }, preds = [pred(100)]) =>
+    passesFor(preds, { v: fixes }, stops, routes)["ours|v"];
+
+  it("counts the pass of the queried stop, not the earlier one of the opposite stop", () => {
+    expect(passes(trip, {})[0]).toBe(200);           // the 40 m circle alone: the wrong side
+    const p = passes(trip);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toBeGreaterThan(278);
+    expect(p[0]).toBeLessThan(284);
+  });
+  it("a bus that stands at the opposite stop has not passed ours, whatever its GPS jitter", () => {
+    const standing = [at(200, 28, 0), at(230, 22, 12), at(260, 25, -9), at(290, 18, 8), at(320, 24, -14)];
+    expect(passes([...trip.slice(0, 2), ...standing])).toEqual([]);
+  });
+  it("a short stop on the way in is the arrival, and standing there gives one pass", () => {
+    const p = passes([...trip.slice(0, 5), at(283, 0, 2), at(313, 2, -6), at(343, 1, 5), at(373, 0, -300)]);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toBeLessThan(284);
+  });
+  it("no pass across a gap of more than 5 min", () => {
+    expect(passes([at(0, 0, 300), at(400, 0, -300)])).toEqual([]);
+  });
+  it("two laps give two passes", () => {
+    expect(passes([...trip, ...trip.map(f => ({ ...f, t: f.t + 3600 }))])).toHaveLength(2);
+  });
+  it("two variants of a line give one pass, and the fixes of another line none", () => {
+    expect(passes(trip, { "171": [route, { ...route, stops: route.stops.map(s => ({ ...s, s: s.s + 10 })) }] })).toHaveLength(1);
+    expect(passes(trip.map(f => ({ ...f, line: "124" })))).toEqual([]);
+  });
+  it("a route-less fallback uses only that line's fixes, not another line's same vehicle", () => {
+    const mixed = [...trip, { ...at(900, 30, -600), line: "124" }];   // bus also seen on 124, far from the stop
+    expect(passes(mixed, {}, [pred(100, "124")])).toEqual([]);
+    expect(passes(mixed, {}, [pred(100, "171")])[0]).toBe(200);
+  });
+  it("the first or last stop of a route keeps the 40 m circle: a pass there is the departure", () => {
+    const end: Route = { shape, stops: [{ id: "ours", s: 0 }, { id: "last", s: 4830 }] };
+    expect(passes(trip, { "171": [end] })).toEqual(passes(trip, {}));
+  });
+  it("a line without a route, or old rows without a line, keep the circle", () => {
+    expect(passes(trip.map(f => ({ ...f, line: "999" })), {}, [pred(100, "999")])[0]).toBe(200);
+    expect(passes(trip, {}, [pred(100, "999")])).toEqual([]);   // never borrow fixes labelled another line
+    expect(passes(trip.map(({ line: _, ...f }) => f), { "171": [route] }, [{ q: 100, at: 283, stop: "ours", vehicle: "v" }])[0]).toBe(200);
+    expect(passes(trip.map(({ line: _, ...f }) => f), { "171": [route] })).toEqual(passes(trip, {}));
+    // Mixed old line-less fixes and explicit other-line fixes: only line-less rows may form the fallback pass.
+    const mixed = [...trip.map(({ line: _, ...f }) => f), { ...trip[2], line: "124", t: 500 }];
+    expect(passes(mixed, { "171": [route] })).toEqual(passes(trip, {}));
+  });
+  it("slow small moves still cross the target and are interpolated", () => {
+    const pt = (x: number): [number, number] => [38, 23.7 + x / LON];
+    const straight = [pt(0), pt(1000)];
+    const stop = { lat: 38, lon: 23.7 + 1000 / LON };
+    const fix = (t: number, x: number): Fix => ({ t, lat: 38, lon: 23.7 + x / LON });
+    const p = routePasses([fix(0, 950), fix(10, 970), fix(20, 990), fix(30, 1010)], straight, 1000, stop);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toBeGreaterThan(17);   // target 985 is 15 m past 970 of the 20 m step 970->990
+    expect(p[0]).toBeLessThan(19);
+  });
+  it("a standing fix moves the interpolation point and its time together", () => {
+    const pt = (x: number): [number, number] => [38, 23.7 + x / LON];
+    const straight = [pt(0), pt(1000)];
+    const stop = { lat: 38, lon: 23.7 + 500 / LON };
+    const fix = (t: number, x: number): Fix => ({ t, lat: 38, lon: 23.7 + x / LON });
+    const p = routePasses([fix(0, 450), fix(50, 460), fix(100, 520)], straight, 500, stop);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toBeGreaterThan(70);   // with the first standing fix's stale place it was 75
+    expect(p[0]).toBeLessThan(73);
+  });
+  it("routesOf reads the server's line file and puts each stop on its own side", () => {
+    const f = {
+      variants: { "3897": { shape, stops: ["first", "opposite", "ours", "gone", "last"] } },
+      stops: Object.fromEntries([["first", pt(30, -2000)], ["opposite", pt(34, 0)], ["ours", pt(-4, 0)], ["last", pt(0, -2000)]]
+        .map(([id, p]) => [id, { lat: (p as number[])[0], lon: (p as number[])[1] }])),
+    };
+    const [r] = routesOf(f);
+    expect(r.stops.map(s => s.id)).toEqual(["first", "opposite", "ours", "last"]);
+    expect(r.stops[1].s).toBeCloseTo(2000, -1.5);
+    expect(r.stops[2].s).toBeCloseTo(2830, -1.5);
+  });
+});
+
+describe("scoreShown (by the minutes the user sees)", () => {
+  const p = (q: number, at: number, more: Partial<Pred> = {}): Pred => ({ q, stop: "s1", vehicle: "v1", line: "171", at, ...more });
+
+  it("shows whole minutes, and «τώρα» (0) under 45 s", () => {
+    expect([-20, 0, 44, 45, 89, 90, 330].map(s => shownMinutes(p(1000, 1000 + s)))).toEqual([0, 0, 0, 1, 1, 2, 6]);
+  });
+  it("groups by the shown minutes, not by the real time to the pass", () => {
+    // shown 4′, came after 12′: a 10-20′ row in `score`, a 3-5′ row here
+    const r = scoreShown([p(1000, 1240), p(1660, 1700)], { "s1|v1": [1720] }, 9000);
+    expect(r.all.map(g => [g.label, g.n])).toEqual([["τώρα", 1], ["1-2′", 0], ["3-5′", 1], ["6-10′", 0], ["11-15′", 0], ["16-20′", 0], ["21′+", 0]]);
+    expect(r.all[2].median_s).toBe(480);   // actual − predicted: + = later than we said
+  });
+  it("gives signed p15, median and p85, and the share inside 2 min", () => {
+    // 21 buses shown 5′, errors -100, -90 … +100, then one 300 s late
+    const errs = [...Array.from({ length: 21 }, (_, i) => -100 + 10 * i), 300];
+    const preds = errs.flatMap((_, i) => [p(1000, 1300, { vehicle: `b${i}` }), p(1590, 1600, { vehicle: `b${i}` })]);   // still listed at 1590
+    const passes = Object.fromEntries(errs.map((e, i) => [`s1|b${i}`, [1300 + e]]));
+    const g = scoreShown(preds, passes, 9000).all[2];
+    expect(g.n).toBe(22);
+    expect(g.p15_s).toBeCloseTo(-68.5, 5);
+    expect(g.median_s).toBeCloseTo(5, 5);
+    expect(g.p85_s).toBeCloseTo(78.5, 5);
+    expect(g.within_120).toBeCloseTo(21 / 22, 5);
+  });
+  it("coverage is the share with a seen pass; a row that is still open does not count", () => {
+    const r = scoreShown([p(1000, 1240), p(1000, 1240, { vehicle: "ghost" }), p(8900, 9140, { vehicle: "late" })], { "s1|v1": [1250] }, 9000);
+    expect(r.all[2]).toMatchObject({ n: 1, coverage: 0.5 });
+    expect(r.all[0]).toMatchObject({ n: 0, coverage: null, median_s: null, within_120: null });
+  });
+  it("in_range is over the rows that had a range, null without one", () => {
+    const passes = { "s1|v1": [1300] };
+    expect(scoreShown([p(1000, 1240)], passes, 9000).all[2].in_range).toBeNull();
+    const r = scoreShown([p(1000, 1240, { at_low: 1200, at_high: 1300 }), p(1010, 1240, { at_low: 1200, at_high: 1290 }), p(1020, 1240)], passes, 9000);
+    expect(r.all[2]).toMatchObject({ n: 3, in_range: 0.5 });
+  });
+  it("splits by stop, by line and by line at a stop", () => {
+    const passes = { "s1|v1": [1240], "s1|v2": [1300], "s2|v1": [1240] };
+    const r = scoreShown([p(1000, 1240), p(1000, 1240, { vehicle: "v2", line: "124" }), p(1000, 1240, { stop: "s2" })], passes, 9000);
+    expect(Object.keys(r.by_stop).sort()).toEqual(["s1", "s2"]);
+    expect(r.by_stop.s1[2].n).toBe(2);
+    expect(r.by_line["171"][2].n).toBe(2);
+    expect(r.by_line["124"][2].median_s).toBe(60);
+    expect(r.by_stop_line["s1 171"][2].n).toBe(1);
+  });
+});
+
+describe("predRow (what the sampler keeps)", () => {
+  const a = { line: "171", vehicle: "v1", at: 1240, position_at: 980, stops_away: 4, distance_m: 1500, trip_id: "t1", delay_s: 60, headsign: "X", eta_s: 240 };
+  it("keeps the calibration fields and drops the rest", () => {
+    expect(predRow(1000, "s1", a)).toEqual({
+      q: 1000, stop: "s1", line: "171", vehicle: "v1", at: 1240, position_at: 980, stops_away: 4, distance_m: 1500, trip_id: "t1", delay_s: 60,
+    });
+  });
+  it("keeps the range and `waiting` when the server sends them", () => {
+    expect(predRow(1000, "s1", { ...a, at_low: 1200, at_high: 1290, waiting: true })).toMatchObject({ at_low: 1200, at_high: 1290, waiting: true });
+    expect(JSON.parse(JSON.stringify(predRow(1000, "s1", a)))).not.toHaveProperty("at_low");
   });
 });

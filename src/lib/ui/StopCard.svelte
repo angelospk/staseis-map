@@ -3,7 +3,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import { bottomSheet, type Place } from "../sheetDrag";
   import { boardPending, fetchLineStatic, fetchStop, peekStop, stopDelay, type CachedStopResult } from "../api";
-  import { alertLinesAt, arrivalGroups, arrivalNote, boardLines, headTo, lineTowardAt, linesAt, linesToWarm, mineFirst, timeText, toward, twins, boardFallback, signCode, type ArrivalGroup, type ArrivalTime, type StopBoard } from "../stops";
+  import { alertLinesAt, arrivalGroups, arrivalNote, boardLines, etaView, headTo, lineTowardAt, linesAt, linesToWarm, mineFirst, timeText, toward, twins, boardFallback, signCode, type ArrivalGroup, type ArrivalTime, type StopBoard } from "../stops";
   import Bell from "./Bell.svelte";
   import type { AppState } from "../state.svelte";
   import type { FetchResult } from "../poller";
@@ -280,16 +280,17 @@
         <ul class="arr" aria-label="Επόμενα λεωφορεία">
           {#each shown as g (g.line + g.headsign)}
             {@const t = g.times[0]}
-            {@const note = arrivalNote(t, app.cityInfo.gtfsHost === "citybus.gr")}
+            {@const old = fromCache || failed}
+            {@const note = arrivalNote(old ? { ...t, waiting: undefined } : t, app.cityInfo.gtfsHost === "citybus.gr")}
             <!-- «αργεί 17′ · 11 στάσεις πριν»: how it runs comes first and alone has the colour, so a narrow card never cuts it. -->
             {@const parts = note.text.split(" · ")}
             {@const d = destOf(g)}
-            {@const tier = fromCache || failed ? "estimate" : note.tone !== "muted" ? "live" : "scheduled"}
-            {@const estMin = tier === "estimate" && t.min != null && t.min >= 2 ? t.min : null}
-            <li><button type="button" class="row" onclick={() => app.openLineAt(g.line, g.variant ? [g.variant] : variantsOf(g.line), t.vehicle)}>
+            {@const tier = old ? "estimate" : note.tone !== "muted" ? "live" : "scheduled"}
+            {@const eta = etaView(t, old, app.cityId === "athens")}
+            <li><button type="button" class="row" class:wide={eta.low != null || eta.text.startsWith("~")} onclick={() => app.openLineAt(g.line, g.variant ? [g.variant] : variantsOf(g.line), t.vehicle)}>
               {@render chip(g.line)}
               <span class="mid"><span class="to" title={g.headsign}>→ {d.to}{#if d.back}{" "}<span class="back">(επιστροφή)</span>{/if}</span><small><span class={note.tone}>{parts.at(-1)}</span>{#if parts.length > 1}{" · "}{parts[0]}{/if}</small></span>
-              <span class="when"><Eta text={big(t)} {tier} low={estMin != null ? Math.max(1, estMin - 1) : undefined} high={estMin != null ? estMin + 2 : undefined} xl />{#if g.times.length > 1}<small>μετά {g.times.slice(1).map(timeText).join(", ")}</small>{/if}</span>
+              <span class="when"><Eta text={t.here ? big(t) : eta.text} {tier} low={eta.low} high={eta.high} xl />{#if g.times.length > 1}<small>μετά {g.times.slice(1).map(timeText).join(", ")}</small>{/if}</span>
             </button>{#if alertLines.some(l => l.line === g.line)}<button type="button" class="bell" class:on={alertFor?.line === g.line}
               title="Ειδοποίηση για το {g.line}" aria-label="Ειδοποίηση άφιξης για το {g.line} στη στάση {name}" onclick={() => bell(g)}><Bell /></button>{/if}</li>
           {/each}
@@ -397,7 +398,9 @@
   .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
   ul { list-style: none; margin: 0; padding: 0; }
   .arr li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
-  .arr .row { min-height: 56px; }
+  .arr .row { min-height: 56px; gap: 8px; }
+  .arr .row .when :global(.eta.xl.wide) { font-size: 25px; padding-inline: 6px; }
+  .arr .row.wide .mid small { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
   .row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 0; border: 0; background: none;
     color: inherit; font: inherit; text-align: left; cursor: pointer; }
   @media (hover: hover) { .row:hover .to { text-decoration: underline; text-underline-offset: 3px; } }

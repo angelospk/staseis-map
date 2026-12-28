@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schedule } from "../src/lib/timetable";
-import { byDayType, complete, gaps, hourBand, hourly, isWeekend, kmh, lineReliability, lineTrends, oftenMissedDepartures, ranking, tripShare, type TripLine, type DayStats, type LineStats } from "../src/lib/stats";
+import { byDayType, complete, gaps, hourBand, hourly, isWeekend, kmh, lineReliability, lineTrends, oftenMissedDepartures, ranking, reliabilityNote, reliabilityParts, tripShare, type TripLine, type DayStats, type LineStats } from "../src/lib/stats";
 
 const line = (id: string, speed: number, hours: number): LineStats =>
   ({ line: id, fixes: 1, vehicles: 1, time_s: hours * 3600, dist_m: (speed / 3.6) * hours * 3600 });
@@ -235,5 +235,20 @@ describe("lineReliability", () => {
       make("2026-12-21", 2), make("2026-12-22", 1), make("2026-12-19", 3), make("2026-12-18", 2),
       make("2026-12-20", 2, "gtfs"), { ...make("2026-12-17", 2), fixes: 0 },
     ], "040")).toEqual({ weekday: { missed: 5, measured: 60 }, weekend: { missed: 3, measured: 20 } });
+    const bad = make("2026-12-21", 2);
+    bad.trips!.by_line[0] = { ...bad.trips!.by_line[0], planned: 20, run: 1, partial: 5, missed: 25, unmeasured: 0 };
+    expect(lineReliability([bad], "040")).toEqual({ weekday: null, weekend: null });
+  });
+});
+
+describe("reliability copy", () => {
+  it("names each part that has data", () => {
+    expect(reliabilityParts({ weekday: { missed: 87, measured: 1240 }, weekend: { missed: 31, measured: 300 } })).toEqual([
+      { name: "καθημερινές", pct: "7%", of: "(87/1240)" }, { name: "Σαββατοκύριακα", pct: "10%", of: "(31/300)" }]);
+    expect(reliabilityParts({ weekday: null, weekend: { missed: 31, measured: 300 } }).map(p => p.name)).toEqual(["Σαββατοκύριακα"]);
+  });
+  it("tells the window and the days used", () => {
+    expect(reliabilityNote({ from: "2026-11-29", to: "2026-12-26", used_days: 24 })).toBe("29/11–26/12 · 24 πλήρεις μέρες. Μπορεί να έλειπε μόνο το GPS.");
+    expect(reliabilityNote({ from: "2026-12-05", to: "2027-01-01", used_days: 1 })).toBe("05/12–01/01 · 1 πλήρης μέρα. Μπορεί να έλειπε μόνο το GPS.");
   });
 });
