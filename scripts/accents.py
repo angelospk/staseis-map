@@ -51,8 +51,10 @@ EXTRA = ["υμηττός", "υμηττού", "καισαριανή", "καισα
          "πολυδένδρι", "δροσούπολης", "ζωφριά", "ανάκασα", "ζεφύρι"]
 GREEK = re.compile(r"[Ͱ-Ͽἀ-῿]+")
 LINES_URL = "https://angelospk.github.io/staseis-rt/static/v1/lines.json"
-# Heraklion stop and school-line words come from the API, not public/*.json or the feed, so they are always kept.
-ALWAYS = ["δουκός", "μποφόρ", "πρωί"]
+# Words of stop and line names from the API that public/*.json and the feed do not contain (Heraklion stops and
+# school lines, recorded Athens stops); keep the words the old table had.
+ALWAYS = ["αποβίβασης", "αριστοτέλειο", "δουκός", "εκπαιδευτήριο", "ευαγγελισμό", "μποφόρ", "πρωί", "σέρρες",
+          "τσουκαλάς", "φόρου"]
 
 def words_in(text: str) -> set[str]:
     # Words in capitals of two letters or more: those titleCase turns into names.
