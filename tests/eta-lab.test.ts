@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { passTime, passesFor, predRow, score, scoreShown, shownMinutes, summary, type Fix, type Pred, type Route } from "../lab/eta/eta";
+import { passTime, passesFor, routePasses, predRow, score, scoreShown, shownMinutes, summary, type Fix, type Pred, type Route } from "../lab/eta/eta";
 import { routesOf } from "../lab/eta/routes";
 
 // Points along a north-south street through the stop at (38, 23.7): 1° lat ≈ 111 195 m.
@@ -204,6 +204,17 @@ describe("passesFor along the route", () => {
   it("a line without a route, or old rows without a line, keep the circle", () => {
     expect(passes(trip, {}, [pred(100, "999")])[0]).toBe(200);
     expect(passes(trip.map(({ line: _, ...f }) => f), { "171": [route] }, [{ q: 100, at: 283, stop: "ours", vehicle: "v" }])[0]).toBe(200);
+    expect(passes(trip.map(({ line: _, ...f }) => f), { "171": [route] })).toEqual(passes(trip, {}));
+  });
+  it("a standing fix moves the interpolation point and its time together", () => {
+    const pt = (x: number): [number, number] => [38, 23.7 + x / LON];
+    const straight = [pt(0), pt(1000)];
+    const stop = { lat: 38, lon: 23.7 + 500 / LON };
+    const fix = (t: number, x: number): Fix => ({ t, lat: 38, lon: 23.7 + x / LON });
+    const p = routePasses([fix(0, 450), fix(50, 460), fix(100, 520)], straight, 500, stop);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toBeGreaterThan(70);   // with the first standing fix's stale place it was 75
+    expect(p[0]).toBeLessThan(73);
   });
   it("routesOf reads the server's line file and puts each stop on its own side", () => {
     const f = {

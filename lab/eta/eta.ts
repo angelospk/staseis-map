@@ -107,7 +107,7 @@ export function routePasses(fixes: Fix[], shape: [number, number][], s: number, 
   let a: Fix | null = null, left = 0, near = false;   // left: the last fix at `a`'s place
   for (const b of [...fixes].sort((x, y) => x.t - y.t)) {
     const ground = a ? metres(a.lat, a.lon, b.lat, b.lon) : Infinity;
-    if (a && ground < STAND_M) { left = b.t; continue; }
+    if (a && ground < STAND_M) { a = b; left = b.t; continue; }
     const bNear = metres(b.lat, b.lon, stop.lat, stop.lon) <= NEAR_STOP_M;
     if (a && (near || bNear) && b.t - left <= GAP_S) {
       let best = Infinity, from = 0, to = 0;
@@ -278,6 +278,10 @@ export function passesFor(
           continue;
         }
         const own = fixes.filter(f => f.line === line);
+        if (!own.length && fixes.some(f => f.line == null)) {   // older fix rows without line metadata: keep the 40 m circle
+          times.push(...circlePasses(fixes, stop));
+          continue;
+        }
         for (const { r, i } of on) times.push(...routePasses(own, r.shape, r.stops[i].s, stop));
       }
     }
