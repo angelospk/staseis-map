@@ -238,6 +238,10 @@ describe("titleCase", () => {
     expect(titleCase("ΑΕΡΟΔΡΟΜΙΟ-ΓΑΖΙ")).toBe("Αεροδρόμιο-Γάζι");
     expect(titleCase("ΓΑΖΙΑΣ")).toBe("Γαζίας");
   });
+  it("keeps Heraklion stop and school-line words in parity with the app", () => {
+    expect(titleCase("ΔΟΥΚΟΣ ΜΠΟΦΟΡ")).toBe("Δουκός Μποφόρ");
+    expect(titleCase("ΠΡΩΙ")).toBe("Πρωί");
+  });
   it("acronyms stay in capitals", () => {
     expect(titleCase("ΙΚΑ ΚΥΨΕΛΗΣ")).toBe("ΙΚΑ Κυψέλης");
     expect(titleCase("ΣΤ. ΗΣΑΠ")).toBe("Στ. ΗΣΑΠ");
