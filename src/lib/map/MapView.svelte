@@ -432,16 +432,30 @@
 
   // Typical bus speed per stop-to-stop segment (speed.ts): thin and translucent, under every other layer of ours.
   // Its data loads the first time the switch is on (effect below).
+  type SpeedMode = "kmh" | "peak" | "off";
+  let speedMode = $state<SpeedMode>("kmh");
   function addSpeed(m: MlMap) {
     m.addSource("speed", { type: "geojson", data: EMPTY });
     m.addLayer({ id: "speed", type: "line", source: "speed",
       layout: { "line-join": "round", "line-cap": "round", visibility: app.speedOn ? "visible" : "none" },
-      paint: { "line-color": ["interpolate", ["linear"], ["get", "kmh"], ...SPEED_STOPS.flat()] as ExpressionSpecification,
+      paint: { "line-color": ["interpolate", ["linear"], ["get", speedMode], ...SPEED_STOPS.flat()] as ExpressionSpecification,
         "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 13, 2, 16, 4], "line-opacity": speedOpacity() } });
   }
   let speedData = $state.raw<SpeedData | null>(null);
   // Fainter while a line is followed: the line and its vehicles come first.
   const speedOpacity = () => (app.detailLines.length ? 0.3 : 0.6);
+
+  function focusSpeed(feature: { geometry?: { coordinates?: unknown } | null }) {
+    const raw = feature.geometry?.coordinates;
+    if (!Array.isArray(raw)) return;
+    const points = raw.filter((p): p is [number, number] => Array.isArray(p) && p.length >= 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])))
+      .map(p => [Number(p[0]), Number(p[1])] as [number, number]);
+    if (points.length < 2 || !map) return;
+    const b = new LngLatBounds(points[0], points[0]);
+    for (const p of points) b.extend(p);
+    follow = false;
+    map.fitBounds(b, { padding: 80, maxZoom: 15, duration: 450 });
+  }
 
   // «Δημοτικά» (municipal.ts): the municipal bus routes, thin, dashed and muted, under every other layer of ours
   // but the speeds; their stops from zoom 14. Hidden while the switch is off; empty until the data loads.
@@ -1711,6 +1725,11 @@
   });
 
   $effect(() => {
+    const mode = speedMode;
+    if (loaded) map!.setPaintProperty("speed", "line-color", ["interpolate", ["linear"], ["get", mode], ...SPEED_STOPS.flat()] as ExpressionSpecification);
+  });
+
+  $effect(() => {
     const o = speedOpacity();
     if (loaded) map!.setPaintProperty("speed", "line-opacity", o);
   });
@@ -2194,7 +2213,8 @@
      "on" (other lines step aside, live city/rail vehicles stay) or a line-built trip keeps only its lines ("line"). -->
 <div class="map ages-{app.ageMode}" class:picking={!!app.mapPick} data-rail={app.railShown ? "on" : "off"}
   data-trip-focus={app.tripFocus ? "on" : app.tripLineFocus ? "line" : "off"} {@attach setup}></div>
-{#if app.speedOn}<SpeedLegend meta={speedData?.meta ?? null} onclose={() => app.setSpeedOn(false)} />{/if}
+{#if app.speedOn}<SpeedLegend meta={speedData?.meta ?? null} mode={speedMode} features={speedData?.features ?? []}
+  onmode={(mode) => (speedMode = mode)} onfocus={focusSpeed} onclose={() => app.setSpeedOn(false)} />{/if}
 {#if Info}<Info bind:open={infoOpen} bind:tab={infoTab} motion={app.motion} {ended} />{/if}
 {#if noWebGL || baseFailure}
   <div class="map-error" role="alert">
