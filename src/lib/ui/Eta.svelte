@@ -14,7 +14,7 @@
   const digits = $derived(prime ? shown.slice(0, -1) : shown);
 </script>
 
-<b class="eta" class:xl class:now class:sched={resolvedTier === "scheduled"} class:estimate={resolvedTier === "estimate"} class:plate={resolvedTier === "live"}>
+<b class="eta" class:xl class:now class:wide={digits.length > 2} class:sched={resolvedTier === "scheduled"} class:estimate={resolvedTier === "estimate"} class:plate={resolvedTier === "live"}>
   {#if resolvedTier === "live"}<span class="sr">ζωντανά: </span>{/if}
   {#if spoken}<span class="sr">{spoken}</span>{/if}
   {#key shown}<span class="digits" aria-hidden={spoken ? "true" : undefined} in:fly={{ y: prefersReducedMotion.current ? 0 : 8, duration: prefersReducedMotion.current ? 0 : 150 }}>{digits}{#if prime}<i class="min">′</i>{/if}</span>{/key}

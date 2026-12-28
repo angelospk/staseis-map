@@ -38,6 +38,8 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(row(page, "ΓΑΜΜΑ")).toHaveAccessibleName(/ζωντανά: περίπου 12 λεπτά/);
     await expect(row(page, "ΔΕΛΤΑ")).toContainText("στην αφετηρία");
     await expect(row(page, "ΔΕΛΤΑ")).not.toContainText("στάσεις πριν");
+    await expect(row(page, "ΑΛΦΑ").locator(".mid small")).toHaveText("στην ώρα του · 4 στάσεις πριν");
+    expect(await row(page, "ΑΛΦΑ").locator(".mid small").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     // Nothing is cut or pushed out at 390 px.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const card = page.getByRole("region", { name: /^Στάση / });

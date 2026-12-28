@@ -398,7 +398,8 @@
   .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
   ul { list-style: none; margin: 0; padding: 0; }
   .arr li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
-  .arr .row { min-height: 56px; }
+  .arr .row { min-height: 56px; gap: 8px; }
+  .arr .row .when :global(.eta.xl.wide) { font-size: 25px; padding-inline: 6px; }
   .row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 0; border: 0; background: none;
     color: inherit; font: inherit; text-align: left; cursor: pointer; }
   @media (hover: hover) { .row:hover .to { text-decoration: underline; text-underline-offset: 3px; } }
