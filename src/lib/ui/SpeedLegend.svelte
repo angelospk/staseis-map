@@ -11,6 +11,7 @@
   const note = $derived(meta && speedNote(meta));
   const modeName = $derived(mode === "kmh" ? "όλη μέρα" : mode === "peak" ? "αιχμή" : "εκτός αιχμής");
   const slowest = $derived(features
+    .filter(feature => feature.properties?.[mode] != null)
     .map(feature => ({ feature, speed: Number(feature.properties?.[mode]) }))
     .filter(x => Number.isFinite(x.speed))
     .sort((a, b) => a.speed - b.speed)
@@ -32,7 +33,7 @@
   </div>
   {#if slowest.length}
     <div class="slow"><b>Πιο αργά · {modeName}</b>
-      {#each slowest as row (String(row.feature.properties?.from) + String(row.feature.properties?.to))}
+      {#each slowest as row (row.feature)}
         <button type="button" onclick={() => onfocus(row.feature)}>
           <span>{row.feature.properties?.from} → {row.feature.properties?.to}</span><strong>{Math.round(row.speed)} km/h</strong>
         </button>

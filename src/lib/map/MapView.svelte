@@ -453,6 +453,7 @@
     if (points.length < 2 || !map) return;
     const b = new LngLatBounds(points[0], points[0]);
     for (const p of points) b.extend(p);
+    follow = false;
     map.fitBounds(b, { padding: 80, maxZoom: 15, duration: 450 });
   }
 
