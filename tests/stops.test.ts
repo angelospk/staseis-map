@@ -210,6 +210,12 @@ describe("the range of a first bus (web#150)", () => {
     expect(view(live(720, { waiting: true }), true)).toEqual({ text: "~12′" });
     expect(text(live(20), true)).toBe("τώρα");
   });
+  it("ignores range fields outside Athens, cached boards still show about", () => {
+    const t = arrivalGroups([live(300)], now)[0].times[0];
+    expect(etaView(t, false, false)).toEqual({ text: "5′" });
+    expect(etaView(t, true, false)).toEqual({ text: "~5′" });
+    expect(etaView(arrivalGroups([live(300, { waiting: true })], now)[0].times[0], false, false)).toEqual({ text: "5′" });
+  });
   it("reads the backend's fixture", () => {
     const g = arrivalGroups(range.arrivals as StopArrival[], range.updated_at * 1000);
     expect(g.map(x => [x.line, x.times.map(t => rangeText(etaView(t)))])).toEqual([["171", ["4′", "3–8′", "8′"]], ["124", ["~10′"]]]);

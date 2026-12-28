@@ -60,7 +60,7 @@
   const usual = $derived(!board || group ? undefined : app.cityInfo.gtfsHost === "citybus.gr"
     ? scheduleRows(mine, [], now)[0] : usualRows(board.usual, [], now).find(u => u.line === line));
   const first = $derived(group?.times[0]);
-  const eta = $derived(first && etaView(first, old));
+  const eta = $derived(first && etaView(first, old, app.cityId === "athens"));
   const spoken = $derived(eta && etaSpoken(eta));
   const late = $derived(first && !first.est && first.late >= 2 ? first.late : 0);   // an estimate has no delay to tell
 

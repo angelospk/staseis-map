@@ -312,7 +312,7 @@ export function lineReliability(days: DayStats[], line: string, minMeasured = 20
     const row = trustedTrips(day)?.by_line.find(x => x.line === line);
     if (!row || row.schedule_source !== "oasa_daily" || row.unmeasured > 0 || row.run + row.partial <= 0) continue;
     const measured = row.planned - row.unmeasured;
-    if (measured <= 0) continue;
+    if (measured <= 0 || row.missed > measured) continue;
     const part = isWeekend(day.date) ? result.weekend : result.weekday;
     part.missed += row.missed;
     part.measured += measured;
@@ -428,6 +428,7 @@ function centralReliability(now: number): Promise<ReliabilityFile | null> {
 export function reliabilityFromDays(s: Pick<Stored, "days" | "all">, line: string): ReliabilityReport | null {
   const dates = s.all.map(d => d.date).sort();
   if (!dates.length) return null;
+  // used_days is the window's valid days, the same as the central file's window.used_days.
   const used = s.days.filter(d => trustedTrips(d)?.by_line.some(l => l.schedule_source === "oasa_daily"));
   return { ...lineReliability(s.days, line), window: { from: dates[0], to: dates.at(-1)!, used_days: used.length } };
 }

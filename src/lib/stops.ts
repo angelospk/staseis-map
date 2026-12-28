@@ -254,10 +254,11 @@ const RANGE_MIN = 3, RANGE_MAX = 10;   // minutes shown as a range: nearer it sa
 
 // The time of a row's first bus (web#150): its measured range at 3-10′, «~12′» further out or while it waits at its
 // first stop, else timeText. cached: an old board (no network, a failed refresh) has no range, only «~N′».
-export function etaView(t: ArrivalTime, cached = false): EtaView {
+export function etaView(t: ArrivalTime, cached = false, range = true): EtaView {
   if (t.here || t.min === 0) return { text: timeText(t) };
   const about = { text: `~${t.min}′` };
   if (cached) return about;
+  if (!range) return { text: timeText(t) };   // range fields are Athens only (rev 28)
   if (t.waiting) return { ...about, waiting: true };
   if (t.low == null || t.high == null || t.min < RANGE_MIN) return { text: timeText(t) };
   if (t.min > RANGE_MAX) return about;

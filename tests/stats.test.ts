@@ -235,6 +235,9 @@ describe("lineReliability", () => {
       make("2026-12-21", 2), make("2026-12-22", 1), make("2026-12-19", 3), make("2026-12-18", 2),
       make("2026-12-20", 2, "gtfs"), { ...make("2026-12-17", 2), fixes: 0 },
     ], "040")).toEqual({ weekday: { missed: 5, measured: 60 }, weekend: { missed: 3, measured: 20 } });
+    const bad = make("2026-12-21", 2);
+    bad.trips!.by_line[0] = { ...bad.trips!.by_line[0], planned: 20, run: 1, partial: 5, missed: 25, unmeasured: 0 };
+    expect(lineReliability([bad], "040")).toEqual({ weekday: null, weekend: null });
   });
 });
 

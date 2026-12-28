@@ -286,7 +286,7 @@
             {@const parts = note.text.split(" · ")}
             {@const d = destOf(g)}
             {@const tier = old ? "estimate" : note.tone !== "muted" ? "live" : "scheduled"}
-            {@const eta = etaView(t, old)}
+            {@const eta = etaView(t, old, app.cityId === "athens")}
             <li><button type="button" class="row" onclick={() => app.openLineAt(g.line, g.variant ? [g.variant] : variantsOf(g.line), t.vehicle)}>
               {@render chip(g.line)}
               <span class="mid"><span class="to" title={g.headsign}>→ {d.to}{#if d.back}{" "}<span class="back">(επιστροφή)</span>{/if}</span><small><span class={note.tone}>{parts.at(-1)}</span>{#if parts.length > 1}{" · "}{parts[0]}{/if}</small></span>
