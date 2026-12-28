@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { passTime, passesFor, routePasses, predRow, score, scoreShown, shownMinutes, summary, type Fix, type Pred, type Route } from "../lab/eta/eta";
+import { load } from "../lab/eta/load";
 import { routesOf } from "../lab/eta/routes";
 
 // Points along a north-south street through the stop at (38, 23.7): 1° lat ≈ 111 195 m.
@@ -304,5 +308,27 @@ describe("predRow (what the sampler keeps)", () => {
   it("keeps the range and `waiting` when the server sends them", () => {
     expect(predRow(1000, "s1", { ...a, at_low: 1200, at_high: 1290, waiting: true })).toMatchObject({ at_low: 1200, at_high: 1290, waiting: true });
     expect(JSON.parse(JSON.stringify(predRow(1000, "s1", a)))).not.toHaveProperty("at_low");
+  });
+});
+
+describe("load (resilient JSONL reader)", () => {
+  it("skips corrupt JSONL lines and keeps valid predictions and fixes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "eta-load-"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      writeFileSync(join(dir, "preds-2026-11-09.jsonl"),
+        '{"q":1000,"stop":123,"vehicle":45,"line":"171","at":1240}\n{truncated\n');
+      writeFileSync(join(dir, "fixes-2026-11-09.jsonl"),
+        'not json\n{"vehicle":"45","t":1010,"lat":38,"lon":23.7,"line":"171"}\n');
+      const got = load(dir, "2026-11-09", "2026-11-09");
+      expect(got.preds).toHaveLength(1);
+      expect(got.preds[0]).toMatchObject({ stop: "123", vehicle: "45", at: 1240 });
+      expect(got.fixesByVehicle["45"]).toHaveLength(1);
+      expect(got.end).toBe(1010);
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
