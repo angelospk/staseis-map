@@ -1051,12 +1051,12 @@ describe("AppState static data revalidation", () => {
     vi.stubGlobal("fetch", () => new Promise(() => {}));
   });
 
-  it("tries a lagging status version once instead of re-fetching the index forever", async () => {
-    let linesCalls = 0;
-    const lines = { gtfs_version: "v2", lines: [{ id: "QA-LAG", name: "new", name_en: "", color: "#000000", text_color: "#ffffff", kind: "bus" }] };
+  it("retries a stale lines.json on the next status check without an immediate loop", async () => {
+    let linesVersion = "v1", linesCalls = 0;
+    const linesFor = (ver: string) => ({ gtfs_version: ver, lines: [{ id: "QA-LAG", name: ver === "v2" ? "new" : "old", name_en: "", color: "#000000", text_color: "#ffffff", kind: "bus" }] });
     vi.stubGlobal("fetch", async (u: string) => {
-      if (u.endsWith("/lines.json")) { linesCalls++; return new Response(JSON.stringify(lines), { status: 200 }); }
-      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: "v1", gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
+      if (u.endsWith("/lines.json")) { linesCalls++; return new Response(JSON.stringify(linesFor(linesVersion)), { status: 200 }); }
+      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: "v2", gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
       return new Response("no", { status: 404 });
     });
     await fetchLines(true);
@@ -1064,13 +1064,19 @@ describe("AppState static data revalidation", () => {
     const priv = app as unknown as { loadLines(): void; refreshStatus(): Promise<void> };
     priv.loadLines();
     for (let i = 0; i < 6; i++) await tick();
+    expect(app.lines[0].name).toBe("old");
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(linesCalls).toBe(2);   // one revalidation; the CDN still returned the old 200
+    expect(app.lines[0].name).toBe("old");
+    linesVersion = "v2";
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(linesCalls).toBe(3);   // the next status check retried and got the new version
     expect(app.lines[0].name).toBe("new");
     await priv.refreshStatus();
     for (let i = 0; i < 8; i++) await tick();
-    expect(linesCalls).toBe(2);   // one revalidation after the lagging status
-    await priv.refreshStatus();
-    for (let i = 0; i < 8; i++) await tick();
-    expect(linesCalls).toBe(2);   // the same lagging status is not retried forever
+    expect(linesCalls).toBe(3);   // in sync now: no extra fetch
     vi.stubGlobal("fetch", () => new Promise(() => {}));
   });
 

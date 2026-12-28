@@ -54,6 +54,8 @@ describe("malformed rail motions", () => {
     expect(railMotions({ vehicles: [
       { ...base, motion: { path: {}, knots: [[0, 1]] } },
       { ...base, motion: { path: [[38, 23], [38, 24]], knots: [[0, "x"]] } },
+      { ...base, motion: { path: [[38, 23], [38, 24]], knots: [[0, 2], [1, 1]] } },
+      { ...base, motion: { path: [[38, 23], [38, 24]], knots: [[0, 1], [0, 1]] } },
     ] })).toEqual({});
   });
   it("uses the trip from the run or the vehicle id for both motions and run ids", () => {

@@ -142,8 +142,6 @@ export class AppState {
   statusFailed = $state(false);
   // The GTFS version of the line index in use; a change in /v1/status revalidates the static files.
   private linesVersion = "";
-  // The status version last revalidated, so a lagging status does not re-fetch the index in a loop.
-  private staticStatusChecked = "";
   private staticPending = new Set<string>();
   private reloadingStatics = new Map<string, number>();
   private linesReloading = false;
@@ -1774,7 +1772,7 @@ export class AppState {
     );
   }
 
-  private applyLines(ix: LinesIndex) {
+  private applyLines(ix: LinesIndex, revalidated = false) {
     this.lines = ix.lines;
     this.linesFailed = false;
     // Drop ids from an old or hand-edited link that are not lines.
@@ -1791,18 +1789,17 @@ export class AppState {
       for (const id of ids) this.loadStatic(id, true);
     }
     const version = this.status?.gtfs_version;
-    if (version && version !== this.linesVersion && version !== this.staticStatusChecked) this.revalidateLines(version);
+    if (!revalidated && version && version !== this.linesVersion) this.revalidateLines();
   }
 
   // A new GTFS is live: reload the line index online. A failed reload keeps the current one and retries on
   // the next status call (offline use is unchanged).
-  private revalidateLines(version: string) {
+  private revalidateLines() {
     if (this.linesReloading) return;
     this.linesReloading = true;
     fetchLines(true).then(ix => {
       this.linesReloading = false;
-      this.staticStatusChecked = version;
-      this.applyLines(ix);
+      this.applyLines(ix, true);   // the next status check retries while ix is still the old GTFS version
     }, () => { this.linesReloading = false; });
   }
 
@@ -1821,9 +1818,7 @@ export class AppState {
     if (s) {
       this.status = s;
       if (s.gtfs_version && this.linesVersion) {
-        if (s.gtfs_version !== this.linesVersion) {
-          if (s.gtfs_version !== this.staticStatusChecked) this.revalidateLines(s.gtfs_version);
-        }
+        if (s.gtfs_version !== this.linesVersion) this.revalidateLines();
         else if (this.staticPending.size) this.retryPendingStatics();
       }
     }
