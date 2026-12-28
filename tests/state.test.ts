@@ -1140,6 +1140,82 @@ describe("AppState static data revalidation", () => {
     vi.stubGlobal("fetch", () => new Promise(() => {}));
   });
 
+  it("keeps a pending route retry when the line is reopened offline", async () => {
+    let ver = "v1", staticDown = false, staticCalls = 0;
+    const lines = (v: string) => ({ gtfs_version: v, lines: [{ id: "QA-PEND", name: `N-${v}`, name_en: "", color: "#000", text_color: "#fff", kind: "bus" }] });
+    const stat = (v: string) => ({ id: "QA-PEND", variants: { v1: { headsign: `H-${v}`, direction: 0, shape: [], stops: [] } }, stops: {} });
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.endsWith("/lines.json")) return new Response(JSON.stringify(lines(ver)), { status: 200 });
+      if (u.endsWith("/lines/QA-PEND.json")) {
+        staticCalls++;
+        return staticDown ? new Response("", { status: 503 }) : new Response(JSON.stringify(stat(ver)), { status: 200 });
+      }
+      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: ver, gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
+      return new Response("no", { status: 404 });
+    });
+    await fetchLines(true);
+    const app = new AppState();
+    const priv = app as unknown as { loadLines(): void; loadStatic(id: string): void; refreshStatus(): Promise<void>; staticPending: Set<string> };
+    priv.loadLines();
+    priv.loadStatic("QA-PEND");
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.statics["QA-PEND"].variants.v1.headsign).toBe("H-v1");
+    ver = "v2"; staticDown = true;
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(priv.staticPending.has("QA-PEND")).toBe(true);
+    expect(staticCalls).toBe(2);
+    // Reopening the line while the host still fails must use the network, not cancel the retry with the old copy.
+    priv.loadStatic("QA-PEND");
+    for (let i = 0; i < 8; i++) await tick();
+    expect(priv.staticPending.has("QA-PEND")).toBe(true);
+    expect(app.statics["QA-PEND"].variants.v1.headsign).toBe("H-v1");
+    expect(staticCalls).toBe(3);
+    staticDown = false;
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.statics["QA-PEND"].variants.v1.headsign).toBe("H-v2");
+    expect(priv.staticPending.has("QA-PEND")).toBe(false);
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+
+  it("moves stale focus and an open route card to the new file's variants", async () => {
+    let ver = "v1";
+    const lines = (v: string) => ({ gtfs_version: v, lines: [{ id: "QA-VAR", name: `N-${v}`, name_en: "", color: "#000", text_color: "#fff", kind: "bus" }] });
+    const stat = (v: string) => v === "v1"
+      ? { id: "QA-VAR", variants: { A: { headsign: "old", direction: 0, shape: [[38, 23], [38, 23.01]], stops: ["S1"] } }, stops: { S1: { name: "Α", lat: 38, lon: 23 } } }
+      : { id: "QA-VAR", variants: { B: { headsign: "new", direction: 0, shape: [[38, 23], [38, 23.02]], stops: ["S2"] }, C: { headsign: "other", direction: 1, shape: [[38, 23], [38, 23.03]], stops: ["S3"] } }, stops: { S2: { name: "Β", lat: 38, lon: 23 }, S3: { name: "Γ", lat: 38, lon: 23 } } };
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.endsWith("/lines.json")) return new Response(JSON.stringify(lines(ver)), { status: 200 });
+      if (u.endsWith("/lines/QA-VAR.json")) return new Response(JSON.stringify(stat(ver)), { status: 200 });
+      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: ver, gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
+      return new Response("no", { status: 404 });
+    });
+    await fetchLines(true);
+    const app = new AppState();
+    const priv = app as unknown as { loadLines(): void; loadStatic(id: string): void; refreshStatus(): Promise<void> };
+    priv.loadLines();
+    priv.loadStatic("QA-VAR");
+    for (let i = 0; i < 6; i++) await tick();
+    expect(Object.keys(app.statics["QA-VAR"].variants)).toEqual(["A"]);
+    app.focus = { "QA-VAR": ["A"] };
+    app.selection = { kind: "route", line: "QA-VAR", variant: "A" };
+    app.stack = [routeCard("QA-VAR", "A")];
+    (app as unknown as { nav: { replaceTop(c: unknown): void } }).nav = { replaceTop: c => { app.stack = [c as typeof app.stack[number]]; } };
+    ver = "v2";
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.focus["QA-VAR"]).toBeUndefined();
+    expect(app.selection).toEqual({ kind: "route", line: "QA-VAR", variant: "B" });
+    const topCard = app.stack.at(-1);
+    expect(topCard?.kind).toBe("line");
+    if (topCard?.kind === "line") {
+      expect(topCard.pattern).toBeUndefined();
+      expect(topCard.dir).toBe(0);
+    }
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+
   it("keeps the last trains on malformed rail rows and continues polling after a bad motion", async () => {
     vi.useFakeTimers();
     try {
@@ -1156,6 +1232,13 @@ describe("AppState static data revalidation", () => {
       const priv = app as unknown as { startTrains(): void };
       priv.startTrains();
       await vi.advanceTimersByTimeAsync(0);
+      expect(app.stasyTrains.length).toBe(5);
+      expect(Object.keys(app.stasyMotion).length).toBe(5);
+      expect(app.suburbanTrains.length).toBe(3);
+      // A warming_up /v2 body is not a genuine empty answer: it must not clear the last snapshot.
+      railBody = { sources: [{ id: "stasy", state: "warming_up", updated_at: null }], vehicles: [] };
+      subBody = { sources: [{ id: "proastiakos", state: "warming_up", updated_at: null }], vehicles: [] };
+      await vi.advanceTimersByTimeAsync(15_000);
       expect(app.stasyTrains.length).toBe(5);
       expect(Object.keys(app.stasyMotion).length).toBe(5);
       expect(app.suburbanTrains.length).toBe(3);

@@ -10,9 +10,9 @@ import { loadTiles, tileKey, tileOf, tileUrlPath, type CityTiles, type Tile } fr
 import type { CityLive, LineStatic, LinesIndex, Status } from "./types";
 
 // No cache-busting: all users should share the Cloudflare / browser cache.
-export async function getJSON(url: string, signal?: AbortSignal): Promise<FetchResult> {
+export async function getJSON(url: string, signal?: AbortSignal, cache?: RequestCache): Promise<FetchResult> {
   try {
-    const r = await fetch(url, { signal });
+    const r = await fetch(url, cache ? { signal, cache } : { signal });
     let body: unknown = null;
     try { body = await r.json(); } catch { /* Cloudflare error pages are HTML; keep the status */ }
     // Server time, if the API exposes it (Access-Control-Expose-Headers: Date).
@@ -97,9 +97,9 @@ export function invalidateLineStatics(): void {
 const isObj = (b: unknown): b is Record<string, unknown> => !!b && typeof b === "object" && !Array.isArray(b);
 
 // A 200 with JSON of another shape (a proxy's error page, a captive portal) is a failure, not data.
-async function staticJSON<T>(url: string, ok: (b: Record<string, unknown>) => boolean): Promise<T> {
+async function staticJSON<T>(url: string, ok: (b: Record<string, unknown>) => boolean, fresh = false): Promise<T> {
   // A timeout: a stalled request would stay memoized (once), and every later load would wait on it.
-  const r = await getJSON(url, AbortSignal.timeout(20_000));
+  const r = await getJSON(url, AbortSignal.timeout(20_000), fresh ? "no-cache" : undefined);
   // status: a 404 means the file does not exist (an unknown line); 0 means offline.
   if (r.status !== 200 || !isObj(r.body)) throw Object.assign(new Error(`HTTP ${r.status}: ${url}`), { status: r.status });
   if (!ok(r.body)) throw new Error(`Unexpected shape: ${url}`);
@@ -108,11 +108,11 @@ async function staticJSON<T>(url: string, ok: (b: Record<string, unknown>) => bo
 
 export const fetchLines = (fresh = false) =>
   once("lines", async (): Promise<LinesIndex> =>
-    import.meta.env.VITE_MOCK === "1" ? (await import("./mock")).mockLines() : staticJSON(`${STATIC_BASE}/lines.json`, b => Array.isArray(b.lines) && b.lines.length > 0), fresh);
+    import.meta.env.VITE_MOCK === "1" ? (await import("./mock")).mockLines() : staticJSON(`${STATIC_BASE}/lines.json`, b => Array.isArray(b.lines) && b.lines.length > 0, fresh), fresh);
 
 export const fetchLineStatic = (line: string, fresh = false) =>
   onceLine("line:" + line, async (): Promise<LineStatic> =>
-    import.meta.env.VITE_MOCK === "1" ? (await import("./mock")).mockLineStatic(line) : staticJSON(lineStaticUrl(line), b => isObj(b.variants) && isObj(b.stops)), 48, fresh);
+    import.meta.env.VITE_MOCK === "1" ? (await import("./mock")).mockLineStatic(line) : staticJSON(lineStaticUrl(line), b => isObj(b.variants) && isObj(b.stops), fresh), 48, fresh);
 
 // The cards' data goes through one cache: a card opened again shows the last answer at once (peek)
 // and asks again only past the server's cache time.

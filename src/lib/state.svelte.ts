@@ -32,6 +32,7 @@ import { corridorDistanceM, offRouteUpdate } from "./reroute";
 import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, LinesIndex, Status, Vehicle } from "./types";
 import { CardNav, railStepsAside, sameCard, type Card } from "./cards";
 import { busId, busNative, isBusId } from "./busNs";
+import { isWarmingBody } from "./held";
 import { busVehicleCard, cardTitle, legacyOf, routeCard, stasyKey, stationCard, trainCard } from "./legacy";
 import { stopIndex } from "./stops";
 import { busFavIds, loadFavs, toggleLine as toggleFavLineIn, toggleStop, type FavLine, type FavStop, type Favs } from "./favs";
@@ -1386,7 +1387,7 @@ export class AppState {
         if (gen !== this.trainGen) return;
         const b = r.body as { vehicles?: unknown } | null;
         const list = b?.vehicles;
-        if (r.status === 200 && Array.isArray(list)) {
+        if (r.status === 200 && Array.isArray(list) && !isWarmingBody(b)) {
           if (kind === "metro") {
             const colors = Object.fromEntries((this.metro?.lines ?? []).map(l => [l.id, l.color]));
             const trains = stasyFromV2(b, colors);
@@ -1680,6 +1681,7 @@ export class AppState {
 
   // A failed load is not memoized (api.ts once): a later call asks again; one in flight is shared.
   private loadStatic(id: string, fresh = false) {
+    if (!fresh && this.staticPending.has(id)) fresh = true;   // pending means the network, not the old fallback, decides
     const epoch = this.staticEpoch;
     if (fresh) {
       if (this.reloadingStatics.get(id) === epoch) return;
@@ -1689,6 +1691,7 @@ export class AppState {
       if (epoch !== this.staticEpoch) return;
       this.statics = { ...this.statics, [id]: s };
       this.staticPending.delete(id);
+      this.reconcileStatic(id, s);
       // It failed before (offline): a route card of the line opened meanwhile drew no direction. Now it does.
       if (!this.staticFailed.delete(id)) return;
       const top = this.stack.at(-1), l = top && legacyOf(top);
@@ -1700,6 +1703,34 @@ export class AppState {
         else this.staticPending.add(id);   // keep the old file and retry on the next status check
       } else this.staticFailed.add(id);
     }).finally(() => { if (fresh && this.reloadingStatics.get(id) === epoch) this.reloadingStatics.delete(id); });
+  }
+
+  // A replacement static file can drop old variant ids: clear invalid direction filters and move an open
+  // route card/selection to a valid variant of the new file.
+  private reconcileStatic(id: string, s: LineStatic) {
+    const valid = new Set(Object.keys(s.variants));
+    const focus = this.focus[id];
+    if (focus) {
+      const kept = focus.filter(v => valid.has(v));
+      if (!kept.length) {
+        const { [id]: _, ...rest } = this.focus;
+        this.focus = rest;
+      } else if (kept.length !== focus.length) this.setFocus(id, kept);
+    }
+    const top = this.stack.at(-1), l = top && legacyOf(top);
+    const routeTop = l?.kind === "route" && l.line === id && top?.kind === "line" ? { top, l } : null;
+    const sel = this.selection;
+    const badSel = sel?.kind === "route" && sel.line === id && !valid.has(sel.variant);
+    const badPattern = !!routeTop?.l.variant && !valid.has(routeTop.l.variant);
+    if (!badSel && !badPattern) return;
+    const groups = directionGroups(s);
+    const dir = routeTop?.l.dir ?? 0;
+    const next = groups[dir]?.variants[0] ?? Object.keys(s.variants)[0];
+    if (next && (badSel || routeTop)) this.selection = { kind: "route", line: id, variant: next };
+    if (routeTop && badPattern) {
+      const chosen = groups.findIndex(g => g.variants.includes(next)) === 1 ? 1 : 0;
+      this.replaceTop({ ...routeTop.top, pattern: undefined, dir: chosen }, { frame: false });
+    }
   }
   private staticFailed = new Set<string>();
 
