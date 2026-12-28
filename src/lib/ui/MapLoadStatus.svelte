@@ -7,31 +7,35 @@
 
   let { app }: { app: AppState } = $props();
 
-  const eligible = $derived(app.cityOn && app.cityInfo.ready && app.cityInfo.service !== "timetable");
+  const permanentOff = $derived(!app.cityInfo.ready || app.cityInfo.service === "timetable");
+  const eligible = $derived(app.cityOn && !permanentOff);
   const kind = $derived(mapLoadKind({ eligible, city: app.city, cityState: app.cityState }));
 
   let revealed = $state(false);
   let finished = $state(false);
   let revealTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // Start the 400 ms threshold once; a fast first answer never flashes the notice.
+  // Start the 400 ms threshold once; a fast first answer never flashes the notice. Turning the city layer
+  // off temporarily hides it without latching, so the first load after enabling it still gets the notice.
   $effect(() => {
     const started = eligible && !app.city;
+    const done = !!app.city || app.cityState === "unknown" || permanentOff;
     untrack(() => {
-      if (finished || revealTimer !== undefined || revealed) return;
-      if (!started) { finished = true; return; }
-      revealTimer = setTimeout(() => { revealed = true; revealTimer = undefined; }, MAP_LOAD_REVEAL_MS);
-    });
-  });
-
-  // Once the first answer settles, hide the notice for good; a failed load keeps the error and its retry up.
-  $effect(() => {
-    const k = kind;
-    untrack(() => {
-      if (finished || k === "loading" || k === "error") return;
-      clearTimeout(revealTimer);
-      revealTimer = undefined;
-      finished = true;
+      if (finished) return;
+      if (done) {
+        clearTimeout(revealTimer);
+        revealTimer = undefined;
+        finished = true;
+        return;
+      }
+      if (started) {
+        if (revealTimer === undefined && !revealed)
+          revealTimer = setTimeout(() => { revealed = true; revealTimer = undefined; }, MAP_LOAD_REVEAL_MS);
+      } else {
+        clearTimeout(revealTimer);
+        revealTimer = undefined;
+        revealed = false;
+      }
     });
   });
 

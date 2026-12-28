@@ -63,3 +63,21 @@ test("map loading notice has no decorative elements or animation", async ({ page
   release();
   await expect(load).toHaveCount(0);
 });
+
+test("map loading notice appears when the city layer is enabled from favourites-only start", async ({ page, net }) => {
+  await page.addInitScript(() => localStorage.setItem("fav.v2", JSON.stringify({
+    stops: [], lines: [{ id: "oasa:040", label: "040" }],
+  })));
+  await net.replay("athens-line");
+  const release = net.hold(cityTile);
+  await page.goto("/athens/");
+  const load = page.locator(".load");
+  await page.clock.runFor(500);
+  await expect(load).toHaveCount(0);   // favourites only: the city layer is off, not a completed load
+  await page.getByRole("button", { name: "Όλα", exact: true }).click();
+  await page.clock.runFor(450);
+  await expect(page.getByText("Φορτώνουμε τα οχήματα…")).toBeVisible();
+  await expect(load).toHaveText("Φορτώνουμε τα οχήματα…");
+  release();
+  await expect(load).toHaveCount(0);
+});
