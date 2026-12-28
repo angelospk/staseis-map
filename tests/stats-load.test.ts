@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DayStats } from "../src/lib/stats";
+import reliability from "./fixtures/reliability-v1.json";
 
 const T0 = Date.UTC(2026, 9, 6, 21, 0) / 1000; // 2026-10-07 00:00 Athens
 const dayFile = (date: string, first = T0): DayStats => ({
@@ -138,5 +139,91 @@ describe("latestDay offline cache", () => {
     mod = await load();
     expect(await mod.latestDay(0)).toBeNull();
     expect(ls.size).toBe(0);
+  });
+});
+
+describe("loadReliability", () => {
+  const window = { from: "2026-11-29", to: "2026-12-26", used_days: 24 };
+  // 30 trips a day; Mon 21 and Tue 22 count, Sat 19 counts, Wed 23 has over a quarter of the network missed.
+  const tripDay = (date: string, missed: number, networkMissed = missed): DayStats => {
+    const first = Date.parse(`${date}T00:00:00+02:00`) / 1000;
+    return { ...dayFile(date, first), last_fix: first + 86_399,
+      trips: { gtfs: "g", gtfs_expired: false, min_coverage: .5, planned: 100, run: 100 - networkMissed, partial: 0, missed: networkMissed, unmeasured: 0,
+        by_line: [{ line: "040", planned: 30, run: 30 - missed, partial: 0, missed, unmeasured: 0, missed_trips: null, schedule_source: "oasa_daily" }] } };
+  };
+  const putDays = () => {
+    const days = [tripDay("2026-12-19", 3), tripDay("2026-12-21", 2), tripDay("2026-12-22", 1), tripDay("2026-12-23", 9, 40)];
+    files["index.json"] = { version: 1, latest: "2026-12-23", days: days.map(d => d.date) };
+    for (const d of days) files[`days/${d.date}.json`] = d;
+  };
+  const counted = { weekday: { missed: 3, measured: 60 }, weekend: { missed: 3, measured: 30 },
+    window: { from: "2026-12-19", to: "2026-12-23", used_days: 3 } };
+
+  it("reads the central file once, and no day files", async () => {
+    putDays();
+    files["reliability.json"] = reliability;
+    const { loadReliability } = await load();
+    expect(await loadReliability("040")).toEqual({ weekday: { missed: 87, measured: 1240 }, weekend: { missed: 31, measured: 300 }, window });
+    expect(await loadReliability("608")).toEqual({ weekday: { missed: 45, measured: 900 }, weekend: null, window });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides a line with both parts null, or not in the file", async () => {
+    putDays();
+    files["reliability.json"] = reliability;
+    const { loadReliability } = await load();
+    expect(await loadReliability("909")).toBeNull();
+    expect(await loadReliability("999")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["missing", undefined], ["not JSON", RAW], ["another version", { ...reliability, version: 2 }],
+    ["another city", { ...reliability, city: "thessaloniki" }], ["no window", { ...reliability, window: null }],
+    ["a broken part", { ...reliability, lines: [{ line: "040", weekday: { missed: 5, measured: 0 }, weekend: null }] }],
+  ])("counts from the day files when the central file is %s", async (_, body) => {
+    putDays();
+    if (body !== undefined) files["reliability.json"] = body;
+    const { loadReliability } = await load();
+    expect(await loadReliability("040")).toEqual(counted);
+  });
+
+  it("counts from the day files when the network fails, then asks for the file again", async () => {
+    putDays();
+    files["reliability.json"] = reliability;
+    fail.add("reliability.json");
+    const { loadReliability, lineReliability, storedDays } = await load();
+    const r = await loadReliability("040");
+    expect(r).toEqual(counted);
+    expect(r).toMatchObject(lineReliability((await storedDays())!.days, "040"));
+    fail.clear();
+    expect((await loadReliability("040"))!.window).toEqual(window);
+  });
+
+  it("gives the central file's figures when both count the same days", async () => {
+    putDays();
+    const { loadReliability } = await load();
+    const own = await loadReliability("040");
+    files["reliability.json"] = { version: 1, city: "athens", window: counted.window, lines: [{ line: "040", weekday: counted.weekday, weekend: counted.weekend }] };
+    expect(await (await load()).loadReliability("040")).toEqual(own);
+  });
+
+  it("is null when both sources fail, or too few trips were measured", async () => {
+    const { loadReliability } = await load();
+    fail.add("reliability.json").add("index.json");
+    expect(await loadReliability("040")).toBeNull();
+    fail.delete("index.json");
+    files["index.json"] = { version: 1, latest: "2026-12-21", days: ["2026-12-21"] };
+    const d = tripDay("2026-12-21", 1);
+    d.trips!.by_line[0].planned = 19;
+    files["days/2026-12-21.json"] = d;
+    expect(await loadReliability("040")).toBeNull();
+  });
+
+  it("asks for nothing in another city", async () => {
+    vi.stubGlobal("location", { pathname: "/thessaloniki/", search: "" });
+    const { loadReliability } = await load();
+    expect(await loadReliability("01")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

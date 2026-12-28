@@ -87,6 +87,10 @@ export const test = base.extend<{ net: Net }>({
       if (/\/angelospk\/staseis-rt\/stats\/v1\/(?:[a-z]+\/)?index\.json$/.test(url)) {
         return r.fulfill({ status: 200, contentType: "application/json", body: '{"version":1,"days":[]}' });
       }
+      // Nor do they include the lines' reliability (web#149): a valid file with no line, so nothing shows.
+      if (/\/angelospk\/staseis-rt\/stats\/v1\/reliability\.json$/.test(url)) {
+        return fulfill(r, jsonAnswer({ version: 1, city: "athens", window: { from: "2026-12-01", to: "2026-12-01", used_days: 0 }, lines: [] }));
+      }
       missing.push(url);
       return r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_recorded"}' });
     });
