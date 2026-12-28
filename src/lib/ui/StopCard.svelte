@@ -287,7 +287,7 @@
             {@const d = destOf(g)}
             {@const tier = old ? "estimate" : note.tone !== "muted" ? "live" : "scheduled"}
             {@const eta = etaView(t, old, app.cityId === "athens")}
-            <li><button type="button" class="row" onclick={() => app.openLineAt(g.line, g.variant ? [g.variant] : variantsOf(g.line), t.vehicle)}>
+            <li><button type="button" class="row" class:wide={eta.low != null || eta.text.startsWith("~")} onclick={() => app.openLineAt(g.line, g.variant ? [g.variant] : variantsOf(g.line), t.vehicle)}>
               {@render chip(g.line)}
               <span class="mid"><span class="to" title={g.headsign}>→ {d.to}{#if d.back}{" "}<span class="back">(επιστροφή)</span>{/if}</span><small><span class={note.tone}>{parts.at(-1)}</span>{#if parts.length > 1}{" · "}{parts[0]}{/if}</small></span>
               <span class="when"><Eta text={t.here ? big(t) : eta.text} {tier} low={eta.low} high={eta.high} xl />{#if g.times.length > 1}<small>μετά {g.times.slice(1).map(timeText).join(", ")}</small>{/if}</span>
@@ -400,6 +400,7 @@
   .arr li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
   .arr .row { min-height: 56px; gap: 8px; }
   .arr .row .when :global(.eta.xl.wide) { font-size: 25px; padding-inline: 6px; }
+  .arr .row.wide .mid small { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
   .row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 0; border: 0; background: none;
     color: inherit; font: inherit; text-align: left; cursor: pointer; }
   @media (hover: hover) { .row:hover .to { text-decoration: underline; text-underline-offset: 3px; } }
