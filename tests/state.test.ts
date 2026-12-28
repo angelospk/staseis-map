@@ -1050,6 +1050,29 @@ describe("AppState static data revalidation", () => {
     expect([linesCalls, staticCalls]).toEqual([3, 3]);
     vi.stubGlobal("fetch", () => new Promise(() => {}));
   });
+
+  it("tries a lagging status version once instead of re-fetching the index forever", async () => {
+    let linesCalls = 0;
+    const lines = { gtfs_version: "v2", lines: [{ id: "QA-LAG", name: "new", name_en: "", color: "#000000", text_color: "#ffffff", kind: "bus" }] };
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.endsWith("/lines.json")) { linesCalls++; return new Response(JSON.stringify(lines), { status: 200 }); }
+      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: "v1", gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
+      return new Response("no", { status: 404 });
+    });
+    await fetchLines(true);
+    const app = new AppState();
+    const priv = app as unknown as { loadLines(): void; refreshStatus(): Promise<void> };
+    priv.loadLines();
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.lines[0].name).toBe("new");
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(linesCalls).toBe(2);   // one revalidation after the lagging status
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(linesCalls).toBe(2);   // the same lagging status is not retried forever
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
 });
 
 describe("AppState unknown card while the history moves", () => {
