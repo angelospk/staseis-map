@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PALETTE } from "../src/lib/lineColors";
 import { AppState, type TripFollow } from "../src/lib/state.svelte";
+import { fetchLines } from "../src/lib/api";
 import { busStopCard, routeCard, stationCard } from "../src/lib/legacy";
 import type { MetroData } from "../src/lib/metro";
 
@@ -989,6 +990,64 @@ describe("AppState connection notice", () => {
     fail(new Response("", { status: 502 }));
     await pending;
     expect(app.statusFailed).toBe(false);
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+});
+
+describe("AppState static data revalidation", () => {
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  it("revalidates the line index and already-loaded line files when the status GTFS version changes", async () => {
+    let ver = "v1", linesCalls = 0, staticCalls = 0, offline = false, staticDown = false;
+    const linesBody = (v: string) => ({ gtfs_version: v, lines: [{ id: "QA-RV", name: `N-${v}`, name_en: "", color: "#000000", text_color: "#ffffff", kind: "bus" }] });
+    const staticBody = (v: string) => ({ id: "QA-RV", variants: { v1: { headsign: `H-${v}`, direction: 0, shape: [], stops: [] } }, stops: {} });
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.endsWith("/lines.json")) {
+        linesCalls++;
+        if (offline) throw new TypeError("offline");
+        return new Response(JSON.stringify(linesBody(ver)), { status: 200 });
+      }
+      if (u.endsWith("/lines/QA-RV.json")) {
+        staticCalls++;
+        if (offline || staticDown) return new Response("", { status: 503 });
+        return new Response(JSON.stringify(staticBody(ver)), { status: 200 });
+      }
+      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: ver, gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
+      return new Response("no", { status: 404 });
+    });
+    await fetchLines(true);   // replace any pending memo left by an earlier test
+    const app = new AppState();
+    const priv = app as unknown as { loadLines(): void; loadStatic(id: string): void; refreshStatus(): Promise<void> };
+    priv.loadLines();
+    priv.loadStatic("QA-RV");
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.lines[0].name).toBe("N-v1");
+    expect(app.statics["QA-RV"].variants.v1.headsign).toBe("H-v1");
+    expect([linesCalls, staticCalls]).toEqual([1, 1]);
+    // Same GTFS version: nothing is re-fetched.
+    await priv.refreshStatus();
+    for (let i = 0; i < 6; i++) await tick();
+    expect([linesCalls, staticCalls]).toEqual([1, 1]);
+    // A new version while offline: the old line index and consumed route file stay.
+    ver = "v2"; offline = true;
+    await priv.refreshStatus();
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.lines[0].name).toBe("N-v1");
+    expect(app.statics["QA-RV"].variants.v1.headsign).toBe("H-v1");
+    expect(linesCalls).toBe(2);
+    // Back online, but the static host is down: the index updates, the old route file stays and retries.
+    offline = false; staticDown = true;
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.lines[0].name).toBe("N-v2");
+    expect(app.statics["QA-RV"].variants.v1.headsign).toBe("H-v1");
+    expect([linesCalls, staticCalls]).toEqual([3, 2]);
+    expect(app.staticEpoch).toBe(1);
+    // The next status check has the same version and retries the pending consumed file.
+    staticDown = false;
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.statics["QA-RV"].variants.v1.headsign).toBe("H-v2");
+    expect([linesCalls, staticCalls]).toEqual([3, 3]);
     vi.stubGlobal("fetch", () => new Promise(() => {}));
   });
 });

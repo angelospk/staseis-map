@@ -2,7 +2,7 @@
 
 import { directionGroups, isHidden } from "./directions";
 import { ageModeOf, type AgeMode, type Only } from "./format";
-import { fetchSchedule, fetchV2Alerts, fetchCity, fetchLine, fetchLines, fetchLineStatic, fetchRailMotion, fetchStatus, fetchTile, fetchTrains, getJSON } from "./api";
+import { fetchSchedule, fetchV2Alerts, fetchCity, fetchLine, fetchLines, fetchLineStatic, fetchRailMotion, fetchStatus, fetchTile, fetchTrains, getJSON, invalidateLineStatics } from "./api";
 import type { Schedule } from "./timetable";
 import { API_BASE } from "./config";
 import { cityKey, isCityLive } from "./city";
@@ -29,7 +29,7 @@ import { retryStops, stopPush, type TripShareSpec } from "./push";
 import { parsePlan, planSteps, planUrl, type Itinerary, type PlanResponse, type PlanStep } from "./plan";
 import { approxPoint } from "./plan";
 import { corridorDistanceM, offRouteUpdate } from "./reroute";
-import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, Status, Vehicle } from "./types";
+import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, LinesIndex, Status, Vehicle } from "./types";
 import { CardNav, railStepsAside, sameCard, type Card } from "./cards";
 import { busId, busNative, isBusId } from "./busNs";
 import { busVehicleCard, cardTitle, legacyOf, routeCard, stasyKey, stationCard, trainCard } from "./legacy";
@@ -140,6 +140,13 @@ export class AppState {
   pollState = $state.raw<Record<string, PollState>>({});
   status = $state.raw<Status | null>(null);
   statusFailed = $state(false);
+  // The GTFS version of the line index in use; a change in /v1/status revalidates the static files.
+  private linesVersion = "";
+  private staticPending = new Set<string>();
+  private reloadingStatics = new Set<string>();
+  private linesReloading = false;
+  // Bumped when a new GTFS version is applied, so MapView reloads its own consumed static route files.
+  staticEpoch = $state(0);
   browserOnline = $state(typeof navigator !== "undefined" ? navigator.onLine : true);
   reconnecting = $state(false);
   selection = $state.raw<Selection | null>(null);
@@ -564,7 +571,7 @@ export class AppState {
     });
     this.nav.start(linkedCard);
     for (const id of this.selected) this.startLine(id);
-    void Promise.allSettled(this.selected.map(fetchLineStatic)).then(() => { if (!this.stack.length) this.fit(this.selected); });   // a linked card frames its own
+    void Promise.allSettled(this.selected.map(id => fetchLineStatic(id))).then(() => { if (!this.stack.length) this.fit(this.selected); });   // a linked card frames its own
     this.loadLines();
     void this.refreshStatus();
     if (this.cityOn) this.startCity();
@@ -965,7 +972,7 @@ export class AppState {
       this.writeUrl();
     }
     for (const id of fit) this.startLine(id);
-    if (fit.length) void Promise.allSettled(fit.map(fetchLineStatic)).then(() => this.fit(fit));
+    if (fit.length) void Promise.allSettled(fit.map(id => fetchLineStatic(id))).then(() => this.fit(fit));
     if (fit.length < add.length) this.say("Έως 5 γραμμές ταυτόχρονα. Αφαίρεσε μία για να προσθέσεις άλλη.");
   }
 
@@ -985,7 +992,7 @@ export class AppState {
     this.selected = [...kept, ...add];
     this.writeUrl();
     for (const id of add) this.startLine(id);
-    if (add.length) void Promise.allSettled(add.map(fetchLineStatic)).then(() => this.fit(add));
+    if (add.length) void Promise.allSettled(add.map(id => fetchLineStatic(id))).then(() => this.fit(add));
     if (known.length > want.length)
       this.say(`Έως ${MAX_LINES} γραμμές ταυτόχρονα: έδειξα ${want.length} από τις ${known.length} αγαπημένες.`);
   }
@@ -999,7 +1006,7 @@ export class AppState {
       this.selected = [...this.selected, ...fit];
       this.writeUrl();
       for (const id of fit) this.startLine(id);
-      void Promise.allSettled(fit.map(fetchLineStatic)).then(() => this.fit(fit));
+      void Promise.allSettled(fit.map(id => fetchLineStatic(id))).then(() => this.fit(fit));
     }
     if (fit.length < add.length)
       this.say(`Έως ${MAX_LINES} γραμμές ταυτόχρονα: έδειξα ${fit.length} από τις ${add.length} αγαπημένες.`);
@@ -1030,7 +1037,7 @@ export class AppState {
     for (const id of added) this.startLine(id);
     for (const l of keep) this.setFocus(l.id, l.variants);
     const gen = ++this.tripGen;
-    void Promise.allSettled(ids.map(fetchLineStatic)).then(() => { if (gen === this.tripGen) this.fit(ids); });
+    void Promise.allSettled(ids.map(id => fetchLineStatic(id))).then(() => { if (gen === this.tripGen) this.fit(ids); });
     if (left.length) this.say(`Έως ${MAX_LINES} γραμμές ταυτόχρονα. Εκτός: ${left.join(", ")}.`);
     return left;
   }
@@ -1655,14 +1662,22 @@ export class AppState {
   }
 
   // A failed load is not memoized (api.ts once): a later call asks again; one in flight is shared.
-  private loadStatic(id: string) {
-    fetchLineStatic(id).then(s => {
+  private loadStatic(id: string, fresh = false) {
+    if (fresh && this.reloadingStatics.has(id)) return;
+    if (fresh) this.reloadingStatics.add(id);
+    fetchLineStatic(id, fresh).then(s => {
       this.statics = { ...this.statics, [id]: s };
+      this.staticPending.delete(id);
       // It failed before (offline): a route card of the line opened meanwhile drew no direction. Now it does.
       if (!this.staticFailed.delete(id)) return;
       const top = this.stack.at(-1), l = top && legacyOf(top);
       if (l?.kind === "route" && l.line === id) this.showRoute(top!, id, l.variant, l.dir);
-    }, () => this.staticFailed.add(id));
+    }, (e: { status?: number }) => {
+      if (fresh && this.statics[id]) {
+        if (e?.status === 404) { this.dropStatic(id); this.staticPending.delete(id); }
+        else this.staticPending.add(id);   // keep the old file and retry on the next status check
+      } else this.staticFailed.add(id);
+    }).finally(() => { if (fresh) this.reloadingStatics.delete(id); });
   }
   private staticFailed = new Set<string>();
 
@@ -1739,16 +1754,46 @@ export class AppState {
   private loadLines() {
     this.linesFailed = false;   // set again if this load fails: no second load while this one runs
     fetchLines().then(
-      ix => {
-        this.lines = ix.lines;
-        this.linesFailed = false;
-        // Drop ids from an old or hand-edited link that are not lines.
-        const { dropped } = splitKnown(this.selected, new Set(this.lineInfo.keys()));
-        for (const id of dropped) this.toggleLine(id);
-        if (dropped.length) this.say(`Άγνωστη γραμμή: ${dropped.join(", ")}. Αφαιρέθηκε από την επιλογή.`);
-      },
+      ix => this.applyLines(ix),
       () => (this.linesFailed = true),
     );
+  }
+
+  private applyLines(ix: LinesIndex) {
+    this.lines = ix.lines;
+    this.linesFailed = false;
+    // Drop ids from an old or hand-edited link that are not lines.
+    const { dropped } = splitKnown(this.selected, new Set(this.lineInfo.keys()));
+    for (const id of dropped) this.toggleLine(id);
+    if (dropped.length) this.say(`Άγνωστη γραμμή: ${dropped.join(", ")}. Αφαιρέθηκε από την επιλογή.`);
+    const changed = !!this.linesVersion && ix.gtfs_version !== this.linesVersion;
+    this.linesVersion = ix.gtfs_version;
+    if (changed) {
+      // Revalidate the line files already consumed: the cached LRU entries and the loaded route files.
+      invalidateLineStatics();
+      this.staticEpoch++;
+      const ids = new Set([...Object.keys(this.statics), ...this.selected, ...(this.tempLine ? [this.tempLine] : [])]);
+      for (const id of ids) this.loadStatic(id, true);
+    }
+    const version = this.status?.gtfs_version;
+    if (version && version !== this.linesVersion) this.revalidateLines();
+  }
+
+  // A new GTFS is live: reload the line index online. A failed reload keeps the current one and retries on
+  // the next status call (offline use is unchanged).
+  private revalidateLines() {
+    if (this.linesReloading) return;
+    this.linesReloading = true;
+    fetchLines(true).then(ix => {
+      this.linesReloading = false;
+      this.applyLines(ix);
+    }, () => { this.linesReloading = false; });
+  }
+
+  private retryPendingStatics() {
+    const ids = [...this.staticPending];
+    this.staticPending.clear();
+    for (const id of ids) if (this.statics[id] || this.selected.includes(id) || this.tempLine === id) this.loadStatic(id, true);
   }
 
   private async refreshStatus() {
@@ -1757,6 +1802,12 @@ export class AppState {
     if (!s && n !== this.reachedN) return;   // it failed, but data came meanwhile: the server is reached
     this.statusFailed = !s;
     this.reconnecting = false;
-    if (s) this.status = s;
+    if (s) {
+      this.status = s;
+      if (s.gtfs_version && this.linesVersion) {
+        if (s.gtfs_version !== this.linesVersion) this.revalidateLines();
+        else if (this.staticPending.size) this.retryPendingStatics();
+      }
+    }
   }
 }
