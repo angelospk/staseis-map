@@ -205,6 +205,9 @@ describe("passesFor along the route", () => {
     expect(passes(trip, {}, [pred(100, "999")])[0]).toBe(200);
     expect(passes(trip.map(({ line: _, ...f }) => f), { "171": [route] }, [{ q: 100, at: 283, stop: "ours", vehicle: "v" }])[0]).toBe(200);
     expect(passes(trip.map(({ line: _, ...f }) => f), { "171": [route] })).toEqual(passes(trip, {}));
+    // Mixed old line-less fixes and explicit other-line fixes: only line-less rows may form the fallback pass.
+    const mixed = [...trip.map(({ line: _, ...f }) => f), { ...trip[2], line: "124", t: 500 }];
+    expect(passes(mixed, { "171": [route] })).toEqual(passes(trip, {}));
   });
   it("a standing fix moves the interpolation point and its time together", () => {
     const pt = (x: number): [number, number] => [38, 23.7 + x / LON];

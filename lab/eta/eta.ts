@@ -278,8 +278,9 @@ export function passesFor(
           continue;
         }
         const own = fixes.filter(f => f.line === line);
-        if (!own.length && fixes.some(f => f.line == null)) {   // older fix rows without line metadata: keep the 40 m circle
-          times.push(...circlePasses(fixes, stop));
+        const unlabelled = fixes.filter(f => f.line == null);
+        if (!own.length && unlabelled.length) {   // older fix rows without line metadata: circle those only, never explicit other lines
+          times.push(...circlePasses(unlabelled, stop));
           continue;
         }
         for (const { r, i } of on) times.push(...routePasses(own, r.shape, r.stops[i].s, stop));
