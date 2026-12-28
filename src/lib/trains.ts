@@ -28,6 +28,8 @@ export const suburbanVehiclesUrl = `${API_BASE}/v2/vehicles/suburban`;
 // The operator colours of the STASY lines (public/metro.json), until its file is loaded.
 const RAIL_COLORS: Record<string, string> = { M1: "#00a651", M2: "#e30613", M3: "#0072bc", T6: "#f39200", T7: "#f39200" };
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const isPoint = (p: unknown): p is [number, number] => Array.isArray(p) && p.length >= 2 && num(p[0]) && num(p[1]);
+const isKnot = (k: unknown): k is [number, number] => Array.isArray(k) && k.length >= 2 && num(k[0]) && num(k[1]);
 type V2Pos = { kind?: unknown; lat?: unknown; lon?: unknown; bearing?: unknown; at?: unknown };
 type V2Motion = { speed?: unknown };
 type V2Row = {
@@ -55,6 +57,7 @@ export function stasyFromV2(body: unknown, colors: Record<string, string> = {}):
     const p = v.position;
     if (!id || !line || !trip || !p || typeof p !== "object" || !num(p.lat) || !num(p.lon) || !num(p.at)) continue;
     // The /v2 knots place the train; the old from/to pair is kept as a same-place fallback.
+    // next_stop stays the raw v2 Stop id until a station-name resolver is needed here.
     const place = { name: typeof v.next_stop === "string" ? v.next_stop : "", lat: p.lat, lon: p.lon, at: p.at };
     out.push({
       trip, line, route_color: colors[line] ?? RAIL_COLORS[line] ?? "#666666",
@@ -84,6 +87,7 @@ export function suburbanFromV2(body: unknown): SuburbanTrain[] {
       course: num(p.bearing) ? p.bearing : null, speed_kmh: speed,
       delay_min: num(v.delay_s) ? v.delay_s / 60 : null,
       from: "", to: typeof v.headsign === "string" ? v.headsign : "",
+      // next_stop stays the raw v2 Stop id until a station-name resolver is needed here.
       next_station: typeof v.next_stop === "string" ? v.next_stop : "", position_at: p.at,
     });
   }
@@ -122,9 +126,12 @@ export function knotMetres(knots: [number, number][], t: number): number {
 export function runIds(body: unknown): Record<string, string> {
   const list = (body as { vehicles?: unknown } | null)?.vehicles;
   const out: Record<string, string> = {};
-  if (Array.isArray(list)) for (const v of list) {
-    const trip = typeof v?.run === "string" ? v.run.split(":")[2] : undefined;
-    if (trip && typeof v.id === "string") out[trip] = v.id;
+  if (Array.isArray(list)) for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const v = raw as V2Row;
+    const id = typeof v.id === "string" ? v.id : "";
+    const trip = tripOf(v.run, id);
+    if (trip && id) out[trip] = id;
   }
   return out;
 }
@@ -133,10 +140,17 @@ export function railMotions(body: unknown): Record<string, RailMotion> {
   const list = (body as { vehicles?: unknown } | null)?.vehicles;
   const out: Record<string, RailMotion> = {};
   if (!Array.isArray(list)) return out;
-  for (const v of list) {
-    const trip = typeof v?.run === "string" ? v.run.split(":")[2] : undefined, m = v?.motion;
-    if (!trip || !m || !Array.isArray(m.knots) || !m.knots.length) continue;
-    const track: Track = [...(m.path ?? []), ...(m.path_beyond ?? [])];
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const v = raw as V2Row & { motion?: unknown };
+    const id = typeof v.id === "string" ? v.id : "";
+    const trip = tripOf(v.run, id);
+    const m = v.motion as { path?: unknown; path_beyond?: unknown; knots?: unknown } | null | undefined;
+    if (!trip || !m || typeof m !== "object" || !Array.isArray(m.knots) || !m.knots.length) continue;
+    const path = m.path == null ? [] : Array.isArray(m.path) ? m.path : null;
+    const beyond = m.path_beyond == null ? [] : Array.isArray(m.path_beyond) ? m.path_beyond : null;
+    if (!path || !beyond || !m.knots.every(isKnot) || ![...path, ...beyond].every(isPoint)) continue;
+    const track = [...path, ...beyond] as Track;
     if (track.length >= 2) out[trip] = { track, knots: m.knots };
   }
   return out;

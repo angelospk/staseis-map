@@ -48,6 +48,21 @@ describe("stasyFromV2", () => {
   });
 });
 
+describe("malformed rail motions", () => {
+  const base = { id: "stasy:run:1:2026-12-28", run: "stasy:run:1:2026-12-28", line: "stasy:M1", mode: "metro" };
+  it("drops a malformed path or knot instead of throwing", () => {
+    expect(railMotions({ vehicles: [
+      { ...base, motion: { path: {}, knots: [[0, 1]] } },
+      { ...base, motion: { path: [[38, 23], [38, 24]], knots: [[0, "x"]] } },
+    ] })).toEqual({});
+  });
+  it("uses the trip from the run or the vehicle id for both motions and run ids", () => {
+    expect(runIds({ vehicles: [{ id: "stasy:run:9:2026-12-28", run: null }] })).toEqual({ "9": "stasy:run:9:2026-12-28" });
+    expect(Object.keys(railMotions({ vehicles: [{ ...base, run: null, id: "stasy:run:7:2026-12-28",
+      motion: { path: [[38, 23], [38, 23.01]], knots: [[0, 1], [1, 2]] } }] }))).toEqual(["7"]);
+  });
+});
+
 describe("suburbanFromV2", () => {
   const corridors: Record<string, Corridor> = {
     PIRAIR: { name: "Πειραιάς – Αεροδρόμιο", color: "#7E57C2", stations: [], path: [] },

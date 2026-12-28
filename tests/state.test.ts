@@ -1073,6 +1073,116 @@ describe("AppState static data revalidation", () => {
     expect(linesCalls).toBe(2);   // the same lagging status is not retried forever
     vi.stubGlobal("fetch", () => new Promise(() => {}));
   });
+
+  it("keeps a consumed route file on a 404 while the line is still listed, and retries", async () => {
+    let ver = "v1", staticStatus = 200, heads = "old", linesCalls = 0, staticCalls = 0;
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.endsWith("/lines.json")) {
+        linesCalls++;
+        return new Response(JSON.stringify({ gtfs_version: ver, lines: [{ id: "QA-404", name: `N-${ver}`, name_en: "", color: "#000", text_color: "#fff", kind: "bus" }] }), { status: 200 });
+      }
+      if (u.endsWith("/lines/QA-404.json")) {
+        staticCalls++;
+        if (staticStatus !== 200) return new Response("", { status: staticStatus });
+        return new Response(JSON.stringify({ id: "QA-404", variants: { v: { headsign: heads, direction: 0, shape: [], stops: [] } }, stops: {} }), { status: 200 });
+      }
+      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: ver, gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
+      return new Response("no", { status: 404 });
+    });
+    await fetchLines(true);
+    const app = new AppState();
+    const priv = app as unknown as { loadLines(): void; loadStatic(id: string): void; refreshStatus(): Promise<void> };
+    priv.loadLines();
+    priv.loadStatic("QA-404");
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.statics["QA-404"].variants.v.headsign).toBe("old");
+    ver = "v2"; staticStatus = 404; heads = "new";
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.lines[0].name).toBe("N-v2");
+    expect(app.statics["QA-404"].variants.v.headsign).toBe("old");   // kept while listed
+    expect([linesCalls, staticCalls]).toEqual([2, 2]);
+    staticStatus = 200;
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.statics["QA-404"].variants.v.headsign).toBe("new");
+    expect([linesCalls, staticCalls]).toEqual([2, 3]);
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+
+  it("discards a late route response started before the GTFS epoch changed", async () => {
+    let calls = 0, resolveOld!: (r: Response) => void;
+    const body = (headsign: string) => JSON.stringify({ id: "QA-LATE", variants: { v: { headsign, direction: 0, shape: [], stops: [] } }, stops: {} });
+    vi.stubGlobal("fetch", (u: string) => {
+      if (u.endsWith("/lines/QA-LATE.json")) {
+        calls++;
+        if (calls === 1) return new Promise<Response>(r => { resolveOld = r; });
+        return Promise.resolve(new Response(body("new"), { status: 200 }));
+      }
+      return Promise.resolve(new Response("no", { status: 404 }));
+    });
+    const app = new AppState();
+    const priv = app as unknown as { loadStatic(id: string, fresh?: boolean): void };
+    priv.loadStatic("QA-LATE");
+    app.staticEpoch = 1;
+    priv.loadStatic("QA-LATE", true);
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.statics["QA-LATE"].variants.v.headsign).toBe("new");
+    resolveOld(new Response(body("old"), { status: 200 }));
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.statics["QA-LATE"].variants.v.headsign).toBe("new");
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+
+  it("keeps the last trains on malformed rail rows and continues polling after a bad motion", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("document", { hidden: false, visibilityState: "visible", addEventListener: () => {}, querySelector: () => null });
+      const rail = JSON.parse(readFileSync(new URL("./fixtures/v2/rail-vehicles.json", import.meta.url), "utf8"));
+      const sub = JSON.parse(readFileSync(new URL("./fixtures/v2/suburban-vehicles.json", import.meta.url), "utf8"));
+      let railBody: unknown = rail, subBody: unknown = sub;
+      vi.stubGlobal("fetch", async (u: string) => {
+        if (u.endsWith("/v2/vehicles/rail")) return new Response(JSON.stringify(railBody), { status: 200 });
+        if (u.endsWith("/v2/vehicles/suburban")) return new Response(JSON.stringify(subBody), { status: 200 });
+        return new Response("{}", { status: 200 });
+      });
+      const app = new AppState();
+      const priv = app as unknown as { startTrains(): void };
+      priv.startTrains();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(app.stasyTrains.length).toBe(5);
+      expect(Object.keys(app.stasyMotion).length).toBe(5);
+      expect(app.suburbanTrains.length).toBe(3);
+      // Malformed non-empty rows keep the previous snapshot.
+      railBody = { vehicles: [{}] };
+      subBody = { vehicles: [{}] };
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(app.stasyTrains.length).toBe(5);
+      expect(Object.keys(app.stasyMotion).length).toBe(5);
+      expect(app.suburbanTrains.length).toBe(3);
+      // A bad motion path drops that motion but does not stop the metro poll.
+      const bad = JSON.parse(JSON.stringify(rail));
+      bad.vehicles = bad.vehicles.slice(0, 2);
+      bad.vehicles[0].motion.path = {};
+      railBody = bad;
+      subBody = { vehicles: sub.vehicles.slice(0, 1) };
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(app.stasyTrains.length).toBe(2);
+      expect(Object.keys(app.stasyMotion).length).toBe(1);
+      expect(app.suburbanTrains.length).toBe(1);
+      // A genuinely empty array clears the layer.
+      railBody = { vehicles: [] };
+      subBody = { vehicles: [] };
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(app.stasyTrains).toEqual([]);
+      expect(app.stasyMotion).toEqual({});
+      expect(app.suburbanTrains).toEqual([]);
+      app.setTrainsOn(false);
+      vi.stubGlobal("fetch", () => new Promise(() => {}));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("AppState unknown card while the history moves", () => {

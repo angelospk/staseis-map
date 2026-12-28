@@ -104,30 +104,38 @@
   const CITY_STATICS_MIN = 60;
   let cityStaticsMax = CITY_STATICS_MIN;
   const cityStatics = new Map<string, LineStatic>();            // loaded static files (LRU capped)
+  const cityStale = new Set<string>();                          // cached files needing a fresh fetch after a GTFS change
   const cityFailedAt = new Map<string, number>();               // last failure time per line
   const cityPending = new Set<string>();                        // queued or in-flight lines (never evicted)
   const CITY_RETRY_MS = 60_000;
   const CITY_MAX_INFLIGHT = 6;
   const cityQueue: string[] = [];
   let cityInflight = 0;
-  // A new GTFS version (app.staticEpoch) makes the consumed city route files stale: clear them and reload.
+  // A new GTFS version (app.staticEpoch) marks consumed city route files stale: reload each, keeping the
+  // previous geometry until its replacement arrives (offline keeps drawing it).
   let cityStaticEpoch = -1;
   $effect(() => {
     const epoch = app.staticEpoch;
     if (epoch === cityStaticEpoch) return;
     cityStaticEpoch = epoch;
-    cityStatics.clear();
+    for (const line of cityStatics.keys()) cityStale.add(line);
     cityFailedAt.clear();
     if (loaded) wakeFrame();
   });
   function pumpCityStatics() {
     while (cityInflight < CITY_MAX_INFLIGHT && cityQueue.length) {
       const line = cityQueue.shift()!;
-      if (app.statics[line] || cityStatics.has(line)) { cityPending.delete(line); continue; }
+      if (app.statics[line] || (cityStatics.has(line) && !cityStale.has(line))) { cityPending.delete(line); continue; }
       cityInflight++;
       const epoch = app.staticEpoch;
-      fetchLineStatic(line)
-        .then(st => { if (epoch !== app.staticEpoch) return; cityFailedAt.delete(line); lruSet(cityStatics, line, st, cityStaticsMax); },
+      fetchLineStatic(line, true)
+        .then(st => {
+          if (epoch !== app.staticEpoch) return;
+          cityStale.delete(line);
+          cityFailedAt.delete(line);
+          lruSet(cityStatics, line, st, cityStaticsMax);
+          if (loaded) wakeFrame();
+        },
           () => { if (epoch !== app.staticEpoch) return; cityFailedAt.set(line, Date.now()); })
         .finally(() => { cityPending.delete(line); cityInflight--; pumpCityStatics(); });
     }
@@ -135,8 +143,9 @@
   function cityRoute(line: string, variant: string | null): RouteGeom | null {
     if (!variant) return null;
     const got = lruGet(cityStatics, line);
+    const stale = !got || cityStale.has(line);
     const failedAt = cityFailedAt.get(line);
-    if (!app.statics[line] && !got && !cityPending.has(line) && (failedAt === undefined || Date.now() - failedAt > CITY_RETRY_MS)) {
+    if (!app.statics[line] && stale && !cityPending.has(line) && (failedAt === undefined || Date.now() - failedAt > CITY_RETRY_MS)) {
       cityPending.add(line);
       cityQueue.push(line);
       pumpCityStatics();

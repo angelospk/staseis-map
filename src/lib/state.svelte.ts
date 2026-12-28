@@ -145,7 +145,7 @@ export class AppState {
   // The status version last revalidated, so a lagging status does not re-fetch the index in a loop.
   private staticStatusChecked = "";
   private staticPending = new Set<string>();
-  private reloadingStatics = new Set<string>();
+  private reloadingStatics = new Map<string, number>();
   private linesReloading = false;
   // Bumped when a new GTFS version is applied, so MapView reloads its own consumed static route files.
   staticEpoch = $state(0);
@@ -1387,13 +1387,22 @@ export class AppState {
         const r = await fetchTrains(kind, AbortSignal.timeout(10_000));
         if (gen !== this.trainGen) return;
         const b = r.body as { vehicles?: unknown } | null;
-        if (r.status === 200 && Array.isArray(b?.vehicles)) {
+        const list = b?.vehicles;
+        if (r.status === 200 && Array.isArray(list)) {
           if (kind === "metro") {
             const colors = Object.fromEntries((this.metro?.lines ?? []).map(l => [l.id, l.color]));
-            this.stasyTrains = stasyFromV2(b, colors);
-            this.stasyMotion = railMotions(b);
-            this.stasyRunIds = runIds(b);
-          } else this.suburbanTrains = suburbanFromV2(b);
+            const trains = stasyFromV2(b, colors);
+            if (list.length === 0 || trains.length > 0) {
+              const motions = railMotions(b);
+              const ids = runIds(b);
+              this.stasyTrains = trains;
+              this.stasyMotion = motions;
+              this.stasyRunIds = ids;
+            }
+          } else {
+            const trains = suburbanFromV2(b);
+            if (list.length === 0 || trains.length > 0) this.suburbanTrains = trains;
+          }
         }
       }
       setTimeout(() => void poll(kind, every), every);
@@ -1664,9 +1673,13 @@ export class AppState {
 
   // A failed load is not memoized (api.ts once): a later call asks again; one in flight is shared.
   private loadStatic(id: string, fresh = false) {
-    if (fresh && this.reloadingStatics.has(id)) return;
-    if (fresh) this.reloadingStatics.add(id);
+    const epoch = this.staticEpoch;
+    if (fresh) {
+      if (this.reloadingStatics.get(id) === epoch) return;
+      this.reloadingStatics.set(id, epoch);
+    }
     fetchLineStatic(id, fresh).then(s => {
+      if (epoch !== this.staticEpoch) return;
       this.statics = { ...this.statics, [id]: s };
       this.staticPending.delete(id);
       // It failed before (offline): a route card of the line opened meanwhile drew no direction. Now it does.
@@ -1674,11 +1687,12 @@ export class AppState {
       const top = this.stack.at(-1), l = top && legacyOf(top);
       if (l?.kind === "route" && l.line === id) this.showRoute(top!, id, l.variant, l.dir);
     }, (e: { status?: number }) => {
+      if (epoch !== this.staticEpoch) return;
       if (fresh && this.statics[id]) {
-        if (e?.status === 404) { this.dropStatic(id); this.staticPending.delete(id); }
+        if (e?.status === 404 && !this.lines.some(l => l.id === id)) { this.dropStatic(id); this.staticPending.delete(id); }
         else this.staticPending.add(id);   // keep the old file and retry on the next status check
       } else this.staticFailed.add(id);
-    }).finally(() => { if (fresh) this.reloadingStatics.delete(id); });
+    }).finally(() => { if (fresh && this.reloadingStatics.get(id) === epoch) this.reloadingStatics.delete(id); });
   }
   private staticFailed = new Set<string>();
 

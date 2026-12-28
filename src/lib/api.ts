@@ -57,45 +57,36 @@ export async function fetchStatus(): Promise<Status | null> {
 // LRU-bounded so browsing many lines does not retain every static file for the whole session.
 interface StaticEntry<T> { p: Promise<T>; stale: boolean }
 const memo = new Map<string, StaticEntry<unknown>>();
-function once<T>(key: string, load: () => Promise<T>, fresh = false): Promise<T> {
-  const prev = memo.get(key) as StaticEntry<T> | undefined;
-  if (prev && !fresh && !prev.stale) return prev.p;
-  const entry: StaticEntry<T> = { p: load(), stale: false };
-  memo.set(key, entry);
-  entry.p.catch(() => {
-    if (memo.get(key) !== entry) return;
-    if (prev) memo.set(key, { p: prev.p, stale: true });
-    else memo.delete(key);
-  });
-  // A stale entry asked again offline keeps answering with its old copy and stays stale for a retry.
-  return prev && !fresh ? entry.p.catch(() => prev.p) : entry.p;
-}
-
 const lineMemo = new Map<string, StaticEntry<unknown>>();
-function onceLine<T>(key: string, load: () => Promise<T>, cap: number, fresh = false): Promise<T> {
-  const prev = lineMemo.get(key) as StaticEntry<T> | undefined;
+function cached<T>(cache: Map<string, StaticEntry<unknown>>, key: string, load: () => Promise<T>, fresh: boolean, cap = Infinity, touch = false): Promise<T> {
+  const prev = cache.get(key) as StaticEntry<T> | undefined;
   if (prev && !fresh && !prev.stale) {
-    lineMemo.delete(key);   // newest last: the first key is the oldest
-    lineMemo.set(key, prev);
+    if (touch) {   // newest last: the first key is the oldest
+      cache.delete(key);
+      cache.set(key, prev);
+    }
     return prev.p;
   }
   const entry: StaticEntry<T> = { p: load(), stale: false };
-  if (prev) lineMemo.delete(key);
-  lineMemo.set(key, entry);
+  if (prev) cache.delete(key);
+  cache.set(key, entry);
   entry.p.catch(() => {
-    if (lineMemo.get(key) !== entry) return;
+    if (cache.get(key) !== entry) return;
     if (prev) {
-      lineMemo.delete(key);
-      lineMemo.set(key, { p: prev.p, stale: true });
-    } else lineMemo.delete(key);
+      cache.delete(key);
+      cache.set(key, { p: prev.p, stale: true });
+    } else cache.delete(key);
   });
-  while (lineMemo.size > cap) {
-    const oldest = lineMemo.keys().next().value;
+  while (cache.size > cap) {
+    const oldest = cache.keys().next().value;
     if (oldest === undefined || oldest === key) break;
-    lineMemo.delete(oldest);
+    cache.delete(oldest);
   }
+  // A stale entry asked again offline keeps answering with its old copy and stays stale for a retry.
   return prev && !fresh ? entry.p.catch(() => prev.p) : entry.p;
 }
+const once = <T>(key: string, load: () => Promise<T>, fresh = false) => cached(memo, key, load, fresh);
+const onceLine = <T>(key: string, load: () => Promise<T>, cap: number, fresh = false) => cached(lineMemo, key, load, fresh, cap, true);
 
 // Called when a new GTFS goes live: the loaded line files are revalidated on their next read, keeping the
 // old copy offline.
