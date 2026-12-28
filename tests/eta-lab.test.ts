@@ -197,17 +197,33 @@ describe("passesFor along the route", () => {
     expect(passes(trip, { "171": [route, { ...route, stops: route.stops.map(s => ({ ...s, s: s.s + 10 })) }] })).toHaveLength(1);
     expect(passes(trip.map(f => ({ ...f, line: "124" })))).toEqual([]);
   });
+  it("a route-less fallback uses only that line's fixes, not another line's same vehicle", () => {
+    const mixed = [...trip, { ...at(900, 30, -600), line: "124" }];   // bus also seen on 124, far from the stop
+    expect(passes(mixed, {}, [pred(100, "124")])).toEqual([]);
+    expect(passes(mixed, {}, [pred(100, "171")])[0]).toBe(200);
+  });
   it("the first or last stop of a route keeps the 40 m circle: a pass there is the departure", () => {
     const end: Route = { shape, stops: [{ id: "ours", s: 0 }, { id: "last", s: 4830 }] };
     expect(passes(trip, { "171": [end] })).toEqual(passes(trip, {}));
   });
   it("a line without a route, or old rows without a line, keep the circle", () => {
-    expect(passes(trip, {}, [pred(100, "999")])[0]).toBe(200);
+    expect(passes(trip.map(f => ({ ...f, line: "999" })), {}, [pred(100, "999")])[0]).toBe(200);
+    expect(passes(trip, {}, [pred(100, "999")])).toEqual([]);   // never borrow fixes labelled another line
     expect(passes(trip.map(({ line: _, ...f }) => f), { "171": [route] }, [{ q: 100, at: 283, stop: "ours", vehicle: "v" }])[0]).toBe(200);
     expect(passes(trip.map(({ line: _, ...f }) => f), { "171": [route] })).toEqual(passes(trip, {}));
     // Mixed old line-less fixes and explicit other-line fixes: only line-less rows may form the fallback pass.
     const mixed = [...trip.map(({ line: _, ...f }) => f), { ...trip[2], line: "124", t: 500 }];
     expect(passes(mixed, { "171": [route] })).toEqual(passes(trip, {}));
+  });
+  it("slow small moves still cross the target and are interpolated", () => {
+    const pt = (x: number): [number, number] => [38, 23.7 + x / LON];
+    const straight = [pt(0), pt(1000)];
+    const stop = { lat: 38, lon: 23.7 + 1000 / LON };
+    const fix = (t: number, x: number): Fix => ({ t, lat: 38, lon: 23.7 + x / LON });
+    const p = routePasses([fix(0, 950), fix(10, 970), fix(20, 990), fix(30, 1010)], straight, 1000, stop);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toBeGreaterThan(17);   // target 985 is 15 m past 970 of the 20 m step 970->990
+    expect(p[0]).toBeLessThan(19);
   });
   it("a standing fix moves the interpolation point and its time together", () => {
     const pt = (x: number): [number, number] => [38, 23.7 + x / LON];

@@ -101,27 +101,52 @@ const MAX_MPS = 20;
 // When the vehicle passes the point `s` metres along the shape, interpolated between two fixes.
 // A road driven both ways puts a fix on two places of the shape. The right pair of places is the one
 // as far apart along the shape as the two fixes are on the ground, in the direction of travel, so the
-// opposite stop is not a pass. A bus that stands gives one place, from its first fix there to its last.
+// opposite stop is not a pass. Fixes closer than 30 m form a cluster: a cluster that gets away from
+// its first place is slow real movement (its small steps are checked and can cross the target), while
+// a cluster that stays within 30 m is a standing bus with GPS noise and gives no pass.
 export function routePasses(fixes: Fix[], shape: [number, number][], s: number, stop: { lat: number; lon: number }): number[] {
   const target = s - ARRIVE_M, out: number[] = [];
-  let a: Fix | null = null, left = 0, near = false;   // left: the last fix at `a`'s place
-  for (const b of [...fixes].sort((x, y) => x.t - y.t)) {
-    const ground = a ? metres(a.lat, a.lon, b.lat, b.lon) : Infinity;
-    if (a && ground < STAND_M) { a = b; left = b.t; continue; }
-    const bNear = metres(b.lat, b.lon, stop.lat, stop.lon) <= NEAR_STOP_M;
-    if (a && (near || bNear) && b.t - left <= GAP_S) {
-      let best = Infinity, from = 0, to = 0;
-      const ends = projectCandidates(shape, [b.lon, b.lat]);
-      for (const x of projectCandidates(shape, [a.lon, a.lat])) for (const y of ends) {
-        const cost = Math.abs(y.s - x.s - ground) + x.offM + y.offM;
-        if (cost < best) { best = cost; from = x.s; to = y.s; }
-      }
-      if (from < target && target <= to && to - from <= MAX_MPS * (b.t - left) + 100) {
-        out.push(left + (b.t - left) * (target - from) / (to - from));
+  const check = (a: Fix, b: Fix) => {
+    const dt = b.t - a.t;
+    if (!(dt > 0) || dt > GAP_S) return;
+    if (metres(a.lat, a.lon, stop.lat, stop.lon) > NEAR_STOP_M &&
+        metres(b.lat, b.lon, stop.lat, stop.lon) > NEAR_STOP_M) return;
+    const ground = metres(a.lat, a.lon, b.lat, b.lon);
+    if (!(ground > 0)) return;
+    let best = Infinity, from = 0, to = 0;
+    const ends = projectCandidates(shape, [b.lon, b.lat]);
+    for (const x of projectCandidates(shape, [a.lon, a.lat])) for (const y of ends) {
+      const cost = Math.abs(y.s - x.s - ground) + x.offM + y.offM;
+      if (cost < best) { best = cost; from = x.s; to = y.s; }
+    }
+    if (from < target && target <= to && to - from <= MAX_MPS * dt + 100) {
+      out.push(a.t + dt * (target - from) / (to - from));
+    }
+  };
+  const sorted = [...fixes].sort((x, y) => x.t - y.t);
+  let cluster: Fix[] = [];
+  const flush = () => {
+    if (cluster.length >= 2) {
+      const first = cluster[0], last = cluster[cluster.length - 1];
+      if (metres(first.lat, first.lon, last.lat, last.lon) >= STAND_M) {
+        for (let i = 1; i < cluster.length; i++) check(cluster[i - 1], cluster[i]);
       }
     }
-    a = b; left = b.t; near = bNear;
+    cluster = [];
+  };
+  for (const b of sorted) {
+    if (!cluster.length) { cluster = [b]; continue; }
+    const a = cluster[cluster.length - 1];
+    const dt = b.t - a.t;
+    if (metres(a.lat, a.lon, b.lat, b.lon) < STAND_M && dt > 0 && dt <= GAP_S) {
+      cluster.push(b);
+    } else {
+      flush();
+      check(a, b);
+      cluster = [b];
+    }
   }
+  flush();
   return out;
 }
 
@@ -272,15 +297,18 @@ export function passesFor(
     const [id, vehicle] = key.split("|"), stop = stops[id], fixes = fixesByVehicle[vehicle], times: number[] = [];
     if (stop && fixes?.length) {
       for (const line of lines) {
-        const on = (line !== undefined && routes[line] || []).map(r => ({ r, i: r.stops.findIndex(s => s.id === id) })).filter(x => x.i >= 0);
-        if (!on.length || on.some(({ r, i }) => i === 0 || i === r.stops.length - 1)) {
-          times.push(...circlePasses(fixes, stop));
+        const own = line === undefined ? fixes.filter(f => f.line == null) : fixes.filter(f => f.line === line);
+        const unlabelled = fixes.filter(f => f.line == null);
+        if (!own.length) {
+          // Old fix rows have no line metadata: circle only those, never explicit other-line rows.
+          if (unlabelled.length && (line === undefined || !fixes.some(f => f.line === line))) {
+            times.push(...circlePasses(unlabelled, stop));
+          }
           continue;
         }
-        const own = fixes.filter(f => f.line === line);
-        const unlabelled = fixes.filter(f => f.line == null);
-        if (!own.length && unlabelled.length) {   // older fix rows without line metadata: circle those only, never explicit other lines
-          times.push(...circlePasses(unlabelled, stop));
+        const on = (line !== undefined && routes[line] || []).map(r => ({ r, i: r.stops.findIndex(s => s.id === id) })).filter(x => x.i >= 0);
+        if (!on.length || on.some(({ r, i }) => i === 0 || i === r.stops.length - 1)) {
+          times.push(...circlePasses(own, stop));
           continue;
         }
         for (const { r, i } of on) times.push(...routePasses(own, r.shape, r.stops[i].s, stop));
