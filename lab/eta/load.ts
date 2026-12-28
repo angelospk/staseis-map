@@ -17,9 +17,9 @@ export function load(dir: string, from: string, to: string) {
     for (const l of readFileSync(join(dir, f), "utf8").split("\n")) {
       if (!l.trim()) continue;
       const r = JSON.parse(l);
-      if (f.startsWith("preds-")) preds.push({ q: r.q, stop: String(r.stop), vehicle: String(r.vehicle), at: r.at });
+      if (f.startsWith("preds-")) preds.push({ ...r, stop: String(r.stop), vehicle: String(r.vehicle) });
       else {
-        (fixesByVehicle[r.vehicle] ??= []).push({ t: r.t, lat: r.lat, lon: r.lon });
+        (fixesByVehicle[r.vehicle] ??= []).push({ t: r.t, lat: r.lat, lon: r.lon, line: r.line });
         end = Math.max(end, r.t);
       }
     }
