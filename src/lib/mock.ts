@@ -117,22 +117,34 @@ export async function mockSchedule(line: string): Promise<FetchResult> {
   return { status: 200, body: { line, date, expired: false, source: "oasa-daily", directions } };
 }
 
-// Two metro trains between Σύνταγμα and Ακρόπολη, and two Proastiakos trains (one with an old fix).
+// Two metro trains between Σύνταγμα and Ακρόπολη, and two Proastiakos trains (one with an old fix), in
+// the backend /v2 vehicle shape.
 export async function mockTrains(kind: "metro" | "suburban"): Promise<FetchResult> {
   const now = Math.floor(Date.now() / 1000), t0 = now - (now % 120);
   if (kind === "metro") {
-    const place = (name: string, lat: number, lon: number, at: number) => ({ name, lat, lon, at });
+    const veh = (trip: string, line: string, headsign: string, from: [number, number], to: [number, number]) => ({
+      id: `stasy:run:${trip}:mock`, line: `stasy:${line}`, run: `stasy:run:${trip}:mock`, mode: "metro",
+      headsign, label: null,
+      position: { kind: "estimate", lat: from[0], lon: from[1], bearing: null, at: t0 }, delay_s: null,
+      next_stop: null, at_terminus: false, direction: 0,
+      motion: { path: [from, to], path_beyond: [], path_stops: null, speed: null, path_speeds: null, knots: [[0, t0], [1000, t0 + 120]] },
+      quality: null, source: "stasy",
+    });
     const vehicles = [
-      { trip: "m1", line: "M2", route_color: "#e30613", headsign: "ΕΛΛΗΝΙΚΟ",
-        from: place("ΣΥΝΤΑΓΜΑ", 37.9755, 23.7355, t0), to: place("ΑΚΡΟΠΟΛΗ", 37.9686, 23.7295, t0 + 120) },
-      { trip: "m2", line: "M3", route_color: "#0072bc", headsign: "ΑΕΡΟΔΡΟΜΙΟ",
-        from: place("ΣΥΝΤΑΓΜΑ", 37.9755, 23.7355, t0), to: place("ΕΥΑΓΓΕΛΙΣΜΟΣ", 37.9765, 23.7469, t0 + 120) },
+      veh("m1", "M2", "ΕΛΛΗΝΙΚΟ", [37.9755, 23.7355], [37.9686, 23.7295]),
+      veh("m2", "M3", "ΑΕΡΟΔΡΟΜΙΟ", [37.9755, 23.7355], [37.9765, 23.7469]),
     ];
-    return { status: 200, body: { updated_at: now, indicative: false, vehicles } };
+    return { status: 200, body: { updated_at: now, next_update_at: now + 15, vehicles, sources: [{ id: "stasy", state: "indicative", updated_at: t0 }] } };
   }
-  const tr = (train: string, lat: number, lon: number, age: number, delay: number) => ({ train, corridor: "PIRAIR", service: "Suburban",
-    lat, lon, course: 80, speed_kmh: 72, delay_min: delay, from: "Πειραιάς", to: "Αεροδρόμιο", next_station: "Πλακεντίας", position_at: now - age });
-  return { status: 200, body: { updated_at: now, trains: [tr("1226", 38.0235, 23.8335, 8, 3), tr("1230", 37.97, 23.66, 150, 0)] } };
+  const tr = (train: string, lat: number, lon: number, age: number, delay: number) => ({
+    id: `proastiakos:${train}`, line: "proastiakos:PIRAIR", run: `proastiakos:run:${train}:mock`, mode: "suburban",
+    headsign: "Αεροδρόμιο", label: train,
+    position: { kind: "gps", lat, lon, bearing: 80, at: now - age }, delay_s: delay * 60,
+    next_stop: "proastiakos:πλακεντιας", at_terminus: false, direction: 1,
+    motion: { path: [[lat, lon]], path_beyond: null, path_stops: null, speed: 20, path_speeds: null, knots: null },
+    quality: null, source: "proastiakos",
+  });
+  return { status: 200, body: { updated_at: now, next_update_at: now + 5, vehicles: [tr("1226", 38.0235, 23.8335, 8, 3), tr("1230", 37.97, 23.66, 150, 0)], sources: [{ id: "proastiakos", state: "ok", updated_at: now }] } };
 }
 
 export async function mockStop(id: string): Promise<FetchResult> {

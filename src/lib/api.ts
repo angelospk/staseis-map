@@ -5,7 +5,7 @@ import { isWarmingBody } from "./held";
 import type { FetchResult } from "./poller";
 import { SwrCache } from "./swr";
 import { scheduleUrl } from "./timetable";
-import { railMotionUrl, stasyVehiclesUrl, suburbanVehiclesUrl } from "./trains";
+import { railVehiclesUrl, suburbanVehiclesUrl } from "./trains";
 import { loadTiles, tileKey, tileOf, tileUrlPath, type CityTiles, type Tile } from "./tiles";
 import type { CityLive, LineStatic, LinesIndex, Status } from "./types";
 
@@ -138,12 +138,7 @@ export async function fetchSchedule(line: string, signal?: AbortSignal): Promise
 // Trains on the map (trains.ts): the vehicles of both networks, and the run of a tapped train.
 export async function fetchTrains(kind: "metro" | "suburban", signal?: AbortSignal): Promise<FetchResult> {
   if (import.meta.env.VITE_MOCK === "1") return (await import("./mock")).mockTrains(kind);
-  return getJSON(kind === "metro" ? stasyVehiclesUrl : suburbanVehiclesUrl, signal);
-}
-
-// The metro/tram runs of /v2 with their knots (trains.ts railMotions); none in the mock.
-export async function fetchRailMotion(signal?: AbortSignal): Promise<FetchResult | null> {
-  return import.meta.env.VITE_MOCK === "1" ? null : getJSON(railMotionUrl, signal);
+  return getJSON(kind === "metro" ? railVehiclesUrl : suburbanVehiclesUrl, signal);
 }
 
 // A bus stop's lines and live arrivals (backend, cached 15 s), shared like the rail boards.
