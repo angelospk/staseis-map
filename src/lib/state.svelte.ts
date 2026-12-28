@@ -1629,6 +1629,15 @@ export class AppState {
     this.cityPoller.start();
   }
 
+  // The first-load notice's «Ξανά»: restart the city poller now instead of waiting out its backoff.
+  retryCityLoad() {
+    if (!this.cityOn || this.cityInfo.service === "timetable") return;
+    this.cityPoller?.stop();
+    this.cityPoller = null;
+    this.cityState = null;
+    this.startCity();
+  }
+
   notify(text: string) {
     this.say(text);
   }

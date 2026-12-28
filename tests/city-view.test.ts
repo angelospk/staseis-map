@@ -96,6 +96,18 @@ describe("AppState city tiles", () => {
     expect(app.city).toBe(before);
   });
 
+  it("retryCityLoad restarts the poller immediately instead of waiting out the backoff", async () => {
+    answer = async () => json(503, {});
+    const app = app$();
+    app.setCityView(SYNTAGMA, 15);
+    await new Promise(r => setTimeout(r, 20));
+    expect(app.cityState).toBe("backoff");
+    answer = async () => json(200, body(T, ["1"]));
+    app.retryCityLoad();
+    await new Promise(r => setTimeout(r, 20));
+    expect(app.city?.vehicles.map(v => v.id)).toEqual(["1"]);
+  });
+
   it("a zoom across 13 replaces the set: the z 9 tiles are fetched and the z 13 vehicles go", async () => {
     const app = app$();
     app.setCityView(SYNTAGMA, 15);
