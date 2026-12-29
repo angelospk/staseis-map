@@ -644,6 +644,50 @@ test("a tracked bus goes first, with its own time, over a faster one known only 
   await expect(page.getByRole("list", { name: "Βήματα" }).locator(".st.ride")).toContainText("ζωντανά");
 });
 
+test("only timetable bus chips are quiet for a trip leaving now", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  const point = (stop: string, lat: number, lon: number) => ({ stop, lat, lon });
+  const a = point("oasa:900001", 37.9755, 23.7348);
+  const b = point("oasa:900002", 37.98, 23.737);
+  const c = point("stasy:0", 37.99, 23.74);
+  const d = point("stasy:1", 38.07, 23.808);
+  const ride = (line: string, mode: string, from: typeof a, to: typeof a, depart_at: number, arrive_at: number) => ({
+    kind: "ride", line, mode, from, to, depart_at, arrive_at, source: "timetable",
+    shape: [[from.lat, from.lon], [to.lat, to.lon]],
+  });
+  const line = (label: string, mode: string) => ({ label, mode, color: "#153ce0", text_color: "#fff" });
+  const now = () => page.evaluate(() => Math.floor(Date.now() / 1000));
+  await page.route(PLAN, async route => {
+    const after = Number(new URL(route.request().url()).searchParams.get("after"));
+    const start = Math.max(after, await now()) + 360;
+    await route.fulfill({ json: {
+      itineraries: [{ depart_at: start, arrive_at: start + 1680, duration_s: 1680, transfers: 2, walk_m: 0,
+        legs: [ride("oasa:901", "bus", a, b, start, start + 360), ride("oasa:902", "trolley", b, c, start + 600, start + 960),
+          ride("stasy:M1", "metro", c, d, start + 1200, start + 1680)] }],
+      lines: { "oasa:901": line("901", "bus"), "oasa:902": line("902", "trolley"), "stasy:M1": line("M1", "metro") },
+      stops: {},
+    } });
+  });
+  await page.route(/\/v2\/stops\/oasa%3A900001/, async route => {
+    await route.fulfill({ json: {
+      stop: { id: a.stop, name: "Αφετηρία" },
+      arrivals: [{ line: "oasa:901", source: "live", at: (await now()) + 360 }],
+    } });
+  });
+  net.answer(/\/v2\/stops\/oasa%3A900002/, { stop: { id: b.stop, name: "Αλλαγή" }, arrivals: [] });
+  await plan(page);
+  const card = page.locator(".cards .card").first();
+  await expect(card.locator(".live-departure")).toBeVisible();
+  await expect(card.locator(".chain .mode")).toHaveText(["901", "902", "M1"]);
+  await expect(card.locator(".chain .mode.quiet")).toHaveText(["902"]);
+  await expect(card).not.toHaveClass(/\bquiet\b/);
+
+  await page.getByRole("radio", { name: "Αναχώρηση στις" }).click();
+  await expect(card.locator(".chain .mode")).toHaveText(["901", "902", "M1"]);
+  await expect(card.locator(".chain .mode.quiet")).toHaveCount(0);
+  await expect(card).not.toHaveClass(/\bquiet\b/);
+});
+
 test("slow stop boards: the cards wait for them, and show already in their live order", async ({ page, net }) => {
   const { board } = await stageBuses(net);
   net.answer(/\/v2\/stops\/oasa%3A900001/, board("oasa:900001", []));
