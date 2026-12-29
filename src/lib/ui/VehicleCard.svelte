@@ -11,6 +11,7 @@
   import { PAGE_CITY } from "../config";
   import { ageLabel, delayText, fmtDelay } from "../format";
   import { busStopCard, routeCard } from "../legacy";
+  import { badgeTextColor } from "../lineColors";
   import { stopIndex, toward } from "../stops";
   import { titleCase } from "../nearby";
   import { railHeads, type RailSpec } from "../railAlerts";
@@ -228,7 +229,8 @@
 {:else if card && isRail}
   <CardSheet {app} {key} closeOnEscape={!railAt}>
     {#snippet header()}
-      {@render label(railLabel, rail.detail?.line.color ?? "#3b5bdb", rail.detail?.line.text_color ?? "#ffffff", () => app.push({ kind: "line", id: card.line, title: railLabel }, { frame: false }))}
+      {@const bg = rail.detail?.line.color ?? "#3b5bdb"}
+      {@render label(railLabel, bg, badgeTextColor(bg), () => app.push({ kind: "line", id: card.line, title: railLabel }, { frame: false }))}
       <h2>{railHead ? `→ ${railHead}` : ""}</h2>
       {#if railFresh}<span class="fresh" class:warn={railFresh.warn}>{railFresh.text}</span>{/if}
     {/snippet}
@@ -272,8 +274,9 @@
 
 {#if railAt}
   {@const a = railAt}
+  {@const bg = rail.detail?.line.color ?? "#3b5bdb"}
   {#await import("./AlertSheet.svelte") then m}
-    <m.default {app} rail={a} color={{ bg: rail.detail?.line.color ?? "#3b5bdb", fg: rail.detail?.line.text_color ?? "#ffffff" }}
+    <m.default {app} rail={a} color={{ bg, fg: badgeTextColor(bg) }}
       label={a.name} line={a.label} toward={a.toward} onclose={() => (railAt = null)} />
   {/await}
 {/if}

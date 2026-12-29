@@ -665,7 +665,7 @@
   .set details p { margin: 0; padding: 0 12px 10px; color: var(--muted); font-size: 12px; line-height: 1.45; }
   /* The switch at the right of its row (app.css draws .switch inputs; the same look here). */
   .tog { appearance: none; flex: none; position: relative; width: 44px; height: 26px; margin: 0; border-radius: 13px;
-    background: var(--border); cursor: pointer; transition: background .15s; }
+    background: var(--border-control); cursor: pointer; transition: background .15s; }
   .tog::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
     box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
   .tog:checked { background: var(--accent); }

@@ -189,6 +189,27 @@ describe("homePage and linesPage", () => {
     expect(html).toContain('<footer><a href="/athens/">Στάσεις</a>');
     expect(html).toMatch(/<meta name="description" content="Οι 3 γραμμές στην Αθήνα/);
   });
+  it("picks WCAG AA badge text colour dynamically for bright rail operator fills", () => {
+    const rail: SeoLine[] = [
+      { id: "stasy:M1", mode: "metro", label: "M1", name: "Κηφισιά - Πειραιάς", color: "#00a651", text_color: "#ffffff" },
+      { id: "stasy:M2", mode: "metro", label: "M2", name: "Ανθούπολη - Ελληνικό", color: "#e30613", text_color: "#ffffff" },
+      { id: "stasy:M3", mode: "metro", label: "M3", name: "Δημ. Θέατρο - Αεροδρόμιο", color: "#0072bc", text_color: "#ffffff" },
+      { id: "stasy:T6", mode: "tram", label: "T6", name: "Πικροδάφνη - Σύνταγμα", color: "#f39200", text_color: "#ffffff" },
+      { id: "stasy:T7", mode: "tram", label: "T7", name: "Ασκληπιείο Βούλας - Αγ. Τριάδα", color: "#f39200", text_color: "#ffffff" },
+      { id: "proastiakos:KIATO", mode: "suburban", label: "Κιάτο", name: "Πειραιάς - Κιάτο", color: "#D9822B", text_color: "#ffffff" },
+      { id: "proastiakos:CHALKIDA", mode: "suburban", label: "Χαλκίδα", name: "Αθήνα - Χαλκίδα", color: "#00897B", text_color: "#ffffff" },
+      { id: "proastiakos:PIRAIR", mode: "suburban", label: "Αεροδρόμιο", name: "Πειραιάς - Αεροδρόμιο", color: "#7E57C2", text_color: "#ffffff" },
+    ];
+    const html = linesPage("athens", rail);
+    expect(html).toContain('style="background:#00a651;color:#000000">M1</a>');
+    expect(html).toContain('style="background:#e30613;color:#ffffff">M2</a>');
+    expect(html).toContain('style="background:#0072bc;color:#ffffff">M3</a>');
+    expect(html).toContain('style="background:#f39200;color:#000000">T6</a>');
+    expect(html).toContain('style="background:#f39200;color:#000000">T7</a>');
+    expect(html).toContain('style="background:#D9822B;color:#000000">Κιάτο</a>');
+    expect(html).toContain('style="background:#00897B;color:#000000">Χαλκίδα</a>');
+    expect(html).toContain('style="background:#7E57C2;color:#ffffff">Αεροδρόμιο</a>');
+  });
 });
 
 describe("movedPage: an old Athens URL (GitHub Pages has no real 301)", () => {

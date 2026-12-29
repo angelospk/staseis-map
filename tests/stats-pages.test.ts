@@ -89,6 +89,11 @@ describe("linesCsv", () => {
 describe("cityStatsPage", () => {
   const days = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"].map(d => day(d, { trips: true, delay: true }));
   const html = cityStatsPage(athens, days);
+  it("uses a theme-aware --warn token instead of hardcoded #b35c00 for dark-mode readability", () => {
+    expect(html).toContain(".warn{color:var(--warn)}");
+    expect(html).toContain(":root{--warn:#b35c00}");
+    expect(html).toContain("@media (prefers-color-scheme:dark){:root{--warn:#ffb25c}}");
+  });
   it("names the plan the trips count against: OASA's daily schedule, the expired GTFS only for the lines left on it (rt#99)", () => {
     const withSource = (source: "oasa_daily" | "mixed" | undefined) => {
       const d = day("2026-11-08", { trips: true });

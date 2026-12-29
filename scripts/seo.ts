@@ -8,6 +8,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { basesFor } from "../src/lib/cityBases";
 import { CITIES, type CityId } from "../src/lib/cities";
+import { badgeTextColor } from "../src/lib/lineColors";
 import type { GetText } from "./stats-pages";
 
 // The site's one host: bus.haroldpoi.dev answers with a 301 to it.
@@ -207,7 +208,7 @@ export function stopPage(city: CityId, stop: StopEntry, lines: SeoLine[], shell:
   const title = [`Στάση ${name}`, labels.length ? labels.join(", ") : "", CITIES[city].name].filter(Boolean).join(" · ");
   const description = `Στάση ${name} · ${CITIES[city].name}: γραμμές ${labels.join(", ") || "—"}. Ζωντανός χάρτης με τη θέση των οχημάτων και πότε φτάνουν.`;
   const rows = known.map(
-    l => `<li><a class="badge" href="${escape(encodeURI(linePath(city, l.id)))}" style="background:${escape(l.color)};color:${escape(l.text_color)}">${escape(labelOf(l) || MODE_WORD[l.mode] || l.name)}</a> <a class="ln" href="${escape(encodeURI(linePath(city, l.id)))}">${escape(l.name)}</a></li>`,
+    l => `<li><a class="badge" href="${escape(encodeURI(linePath(city, l.id)))}" style="background:${escape(l.color)};color:${escape(badgeTextColor(l.color))}">${escape(labelOf(l) || MODE_WORD[l.mode] || l.name)}</a> <a class="ln" href="${escape(encodeURI(linePath(city, l.id)))}">${escape(l.name)}</a></li>`,
   );
   const body = `<p class="kicker">Στάση</p>
 <h1>${escape(name)}</h1>
@@ -239,7 +240,7 @@ export function linesPage(city: CityId, lines: SeoLine[]): string {
   const sections = modes.map(mode => {
     const rows = lines.filter(l => l.mode === mode)
       .sort((a, b) => labelOf(a).localeCompare(labelOf(b), "el", { numeric: true }))
-      .map(l => `<li><a class="badge" href="${escape(encodeURI(linePath(city, l.id)))}" style="background:${escape(l.color)};color:${escape(l.text_color)}">${escape(labelOf(l))}</a> <a class="ln" href="${escape(encodeURI(linePath(city, l.id)))}">${escape(l.name)}</a></li>`);
+      .map(l => `<li><a class="badge" href="${escape(encodeURI(linePath(city, l.id)))}" style="background:${escape(l.color)};color:${escape(badgeTextColor(l.color))}">${escape(labelOf(l))}</a> <a class="ln" href="${escape(encodeURI(linePath(city, l.id)))}">${escape(l.name)}</a></li>`);
     return `<h2>${escape(MODE_GROUP[mode] ?? mode)}</h2>\n<ul class="lines">\n${rows.join("\n")}\n</ul>`;
   });
   return layout({

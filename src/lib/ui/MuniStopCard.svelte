@@ -128,7 +128,7 @@
     padding: 0 10px; border: 0; border-radius: 10px; background: var(--control); color: var(--fg); font: inherit; font-size: 13px;
     font-weight: 600; cursor: pointer; white-space: nowrap; }
   .acts button:hover { background: var(--control-hover); }
-  .chip { flex: none; min-width: 40px; padding: 5px 7px; border-radius: 7px; background: #8c7fa6; color: #fff;
+  .chip { flex: none; min-width: 40px; padding: 5px 7px; border-radius: 7px; background: #8c7fa6; color: #000000;
     font-size: 13px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; box-sizing: border-box; }
   ul { list-style: none; margin: 0; padding: 0; }
   .arr li { display: flex; align-items: center; border-bottom: 1px solid var(--border); }

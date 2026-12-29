@@ -1,15 +1,17 @@
 /* Shared tokens with the app (docs/design-unify-2026-11.md; the app's lib/ui/theme.dart has the same values).
    The old names (--bg, --fg, --panel, --border, --control...) stay: every component reads them. */
 :root {
-  --bg: #f7f7f4; --fg: #16181b; --muted: #5c626a; --panel: rgba(247, 247, 244, .97); --border: #e3e4df;
-  --surface: #ffffff; --accent-soft: #e7eefb; --on-accent: #ffffff;
-  --ok-text: #146c2e; --late-text: #b4470b; --bad-text: #c42b1c; --star: #e8a100;
+  --bg: #f7f7f4; --fg: #16181b; --muted: #5c626a; --panel: rgba(247, 247, 244, .97); --border: #e3e4df; --border-control: #73787f;
+  --surface: #ffffff; --accent-soft: #e7eefb; --on-accent: #ffffff; --on-late: #ffffff; --on-bad: #ffffff;
+  --ok-text: #146c2e; --late-text: #b4470b; --bad-text: #c42b1c; --danger: #c42b1c; --star: #a36d00;
   /* The map's delay classes (dots, rings): athens-transit-rt/docs/QUALITY.md owns them, not the palette. */
-  --ontime: #1a7f37; --late1: #a87c00; --late2: #d9480f; --late3: #c92a2a; --none: #6c757d; --warn-bg: #fff3cd;
+  --ontime: #1a7f37; --late1: #a87c00; --late2: #bd3c09; --late3: #c92a2a; --none: #6c757d; --warn-bg: #fff3cd;
   --control: #eff0ec; --control-hover: #e4e6e1; --accent: #1a56c4;
   --shadow: 0 6px 24px rgba(16, 24, 40, .14), 0 1px 3px rgba(16, 24, 40, .08);
   /* Live quality level as text colour (normal, worse, much worse): 4.5:1 on --bg and --control. */
-  --lvt-normal: #1a7f37; --lvt-worse: #8a6500; --lvt-much: #c92a2a;
+  --lvt-normal: #146c2e; --lvt-worse: #8a6500; --lvt-much: #c92a2a;
+  /* 7-day quality history prior bars (solid fills, >= 3:1 on --control). */
+  --qbar-normal: #3b8c52; --qbar-worse: #99761c; --qbar-much: #c84b4b;
   /* Radius, type and spacing (same numbers as the app). */
   --r-xs: 6px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 24px;
   /* The board plate of a live time (docs/design-unify-2026-11.md, ETA style): dark in both themes, amber digits. */
@@ -22,23 +24,38 @@
    The values are repeated because MapView reads them with getComputedStyle, where light-dark() would stay unresolved. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f1113; --fg: #ecede9; --muted: #a3a9b1; --panel: rgba(15, 17, 19, .97); --border: #2e3337;
-    --surface: #181b1e; --accent-soft: #1c2c47; --on-accent: #0b1b3a;
-    --ok-text: #7dd99a; --late-text: #ffb25c; --bad-text: #ff8a7a; --star: #f5b83d;
-    --warn-bg: #4a3b00; --control: #24282c; --control-hover: #30353a; --accent: #8ab4f8;
+    --bg: #0f1113; --fg: #ecede9; --muted: #a3a9b1; --panel: rgba(15, 17, 19, .97); --border: #2e3337; --border-control: #7d8590;
+    --surface: #181b1e; --accent-soft: #1c2c47; --on-accent: #0b1b3a; --on-late: #16181b; --on-bad: #16181b;
+    --ok-text: #7dd99a; --late-text: #ffb25c; --bad-text: #ff8a7a; --danger: #ff8a7a; --star: #f5b83d;
+    --late2: #ff8a4c; --warn-bg: #4a3b00; --control: #24282c; --control-hover: #30353a; --accent: #8ab4f8;
     --shadow: 0 6px 24px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .3);
     --lvt-normal: #3fb95f; --lvt-worse: #d4a72c; --lvt-much: #ff6b6b; --board-edge: #30353A;
+    --qbar-normal: #2e8a47; --qbar-worse: #a6821f; --qbar-much: #d45757;
   }
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f1113; --fg: #ecede9; --muted: #a3a9b1; --panel: rgba(15, 17, 19, .97); --border: #2e3337;
-  --surface: #181b1e; --accent-soft: #1c2c47; --on-accent: #0b1b3a;
-  --ok-text: #7dd99a; --late-text: #ffb25c; --bad-text: #ff8a7a; --star: #f5b83d;
-  --warn-bg: #4a3b00; --control: #24282c; --control-hover: #30353a; --accent: #8ab4f8;
+  --bg: #0f1113; --fg: #ecede9; --muted: #a3a9b1; --panel: rgba(15, 17, 19, .97); --border: #2e3337; --border-control: #7d8590;
+  --surface: #181b1e; --accent-soft: #1c2c47; --on-accent: #0b1b3a; --on-late: #16181b; --on-bad: #16181b;
+  --ok-text: #7dd99a; --late-text: #ffb25c; --bad-text: #ff8a7a; --danger: #ff8a7a; --star: #f5b83d;
+  --late2: #ff8a4c; --warn-bg: #4a3b00; --control: #24282c; --control-hover: #30353a; --accent: #8ab4f8;
   --shadow: 0 6px 24px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .3);
   --lvt-normal: #3fb95f; --lvt-worse: #d4a72c; --lvt-much: #ff6b6b; --board-edge: #30353A;
+  --qbar-normal: #2e8a47; --qbar-worse: #a6821f; --qbar-much: #d45757;
+}
+@media (forced-colors: active) {
+  :root, :root[data-theme="light"], :root[data-theme="dark"] {
+    --bg: Canvas; --fg: CanvasText; --muted: CanvasText; --panel: Canvas; --surface: Canvas;
+    --border: CanvasText; --border-control: ButtonBorder;
+    --control: ButtonFace; --control-hover: ButtonFace;
+    --accent: Highlight; --accent-soft: Canvas; --on-accent: HighlightText;
+    --ok-text: CanvasText; --late-text: Highlight; --on-late: HighlightText;
+    --bad-text: Highlight; --on-bad: HighlightText; --danger: CanvasText; --star: Highlight;
+    --lvt-normal: CanvasText; --lvt-worse: CanvasText; --lvt-much: CanvasText;
+    --qbar-normal: Highlight; --qbar-worse: Highlight; --qbar-much: Highlight;
+  }
+  .switch input, .tog { border: 1px solid ButtonBorder; }
 }
 * { box-sizing: border-box; }
 html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg);
@@ -119,7 +136,7 @@ button, input { font: inherit; color: inherit; }
 /* A switch: a checkbox and its text (the layers menu, a station's card). */
 .switch { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; margin: 4px 0 10px; }
 .switch input { appearance: none; flex: none; width: 34px; height: 20px; margin: 1px 0 0; border-radius: 10px;
-  background: var(--border); position: relative; cursor: pointer; transition: background .15s; }
+  background: var(--border-control); position: relative; cursor: pointer; transition: background .15s; }
 .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
   background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
 .switch input:checked { background: var(--accent); }

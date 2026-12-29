@@ -24,7 +24,7 @@ import { isTheme, type Theme } from "./theme";
 import { MAX_LINES, selectionIds, splitKnown, toggle } from "./selection";
 import { alertHitWording, hitText, leaveEstimateForAlert, type AlertHit, type AlertSpec } from "./alerts";
 import type { Rep } from "./tglink";
-import { assignSlots, colorOf, type LineColor } from "./lineColors";
+import { assignSlots, badgeTextColor, colorOf, type LineColor } from "./lineColors";
 import { retryStops, stopPush, type TripShareSpec } from "./push";
 import { parsePlan, planSteps, planUrl, rankPlans, type Itinerary, type PlanResponse, type PlanStep } from "./plan";
 import { approxPoint } from "./plan";
@@ -452,7 +452,8 @@ export class AppState {
   // A detail line's own colour; any other line keeps its operator colour.
   lineColor(id: string): LineColor {
     const info = this.lineInfo.get(id);
-    return colorOf(this.lineSlots, id) ?? { bg: info?.color || "#3b5bdb", fg: info?.text_color || "#ffffff" };
+    const bg = info?.color || "#3b5bdb";
+    return colorOf(this.lineSlots, id) ?? { bg, fg: badgeTextColor(bg) };
   }
 
   // The selected vehicle stays (not faded) when its trip leaves the focused direction, e.g. it turned at the

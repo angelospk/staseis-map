@@ -1351,7 +1351,7 @@
   .feas { font-weight: 600; }
   .feas.tight { color: var(--late-text); }
   .bestbadge { color: var(--ok-text); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-  .warnbadge { padding: 2px 8px; border-radius: var(--r-xs); background: var(--late-text); color: #fff; font-size: 11.5px; font-weight: 700; }
+  .warnbadge { padding: 2px 8px; border-radius: var(--r-xs); background: var(--late-text); color: var(--on-late); font-size: 11.5px; font-weight: 700; }
   .tightbox { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 8px 10px; border: 1px solid var(--late-text);
     border-radius: 12px; background: var(--warn-bg); font-size: 12.5px; }
   .tightbox span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -1374,7 +1374,7 @@
   .rrow b { font-size: 13px; }
   .rrow small { color: var(--muted); font-size: 11.5px; }
   .tog { appearance: none; flex: none; position: relative; width: 44px; height: 26px; margin: 0; border-radius: 13px;
-    background: var(--border); cursor: pointer; transition: background .15s; }
+    background: var(--border-control); cursor: pointer; transition: background .15s; }
   .tog::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
     box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
   .tog:checked { background: var(--accent); }
@@ -1601,7 +1601,7 @@
   .alert .lead:hover { background: var(--control); }
   .alert .lead svg.up { transform: rotate(180deg); }
   .board { display: flex; align-items: center; gap: 8px; color: var(--muted); }
-  .board select { flex: 1; min-width: 0; min-height: 34px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px;
+  .board select { flex: 1; min-width: 0; min-height: 34px; padding: 0 6px; border: 1px solid var(--border-control); border-radius: 8px;
     background: var(--control); color: var(--fg); font-size: 16px; }
   .note { display: block; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
   .warn { margin: 8px 0 0; color: var(--late-text); }
