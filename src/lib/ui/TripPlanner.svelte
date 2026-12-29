@@ -11,7 +11,7 @@
   import { loadAccents, titleCase } from "../nearby";
   import { boardStops, liveAdjust, planItKey as itKey, rankLive, type Arrival, type LiveItinerary } from "../liveFirst";
   import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
-    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, rideKind, timeBreakdown, timeBreakdownText, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep, type RideKind, hhmm } from "../plan";
+    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, timeBreakdown, timeBreakdownText, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep, type RideKind, hhmm } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
   import { needsAddressPin } from "../geo";
@@ -459,11 +459,14 @@
     return its.map(it => {
       const s = planSummary(it, plan!.r, nowS);
       const at = itKey(it);
-      // Quiet: the first bus to catch is known only from the timetable.
-      const bus = it.legs.find(l => l.kind === "ride" && rideKind(l.mode ?? plan!.r.lines[l.line ?? ""]?.mode ?? "") === "bus");
+      const legs = it.legs.filter(l => l.kind === "ride");
+      const rides = s.rides.map((ride, j) => ({
+        ...ride, quiet: live && ride.kind === "bus" && legs[j].source !== "live",
+      }));
+      const firstBus = rides.find(ride => ride.kind === "bus");
       const walkMin = s.chain.reduce((n, c) => n + (c.kind === "walk" ? c.min : 0), 0);
       const times = timeBreakdown(it);
-      return { at, ...s, tight: planTight(it, s), best: at === bestAt, quiet: live && !!bus && bus.source !== "live", walkMin,
+      return { at, ...s, rides, tight: planTight(it, s), best: at === bestAt, quiet: firstBus?.quiet ?? false, walkMin,
         times: times ? timeBreakdownText(times, s.mins) : null };
     });
   });
@@ -909,8 +912,8 @@
 
 <svelte:document onpointerdown={e => { if (openField && !(e.target as Element).closest?.(".ends")) openField = null; }} />
 
-{#snippet ride(r: PlanRide)}
-  <span class="mode" style:--c={r.color} style:--t={r.text}><Icon name={stepIcon(r)} size={14} />{r.label}</span>{#if r.altLines?.length}{#each r.altLines.slice(0, 2) as alt (alt.label)}<span class="mode alt" style:--c={alt.bg} style:--t={alt.fg}>{alt.label}</span>{/each}{/if}
+{#snippet ride(r: PlanRide, quiet = false)}
+  <span class="mode" class:quiet style:--c={r.color} style:--t={r.text}><Icon name={stepIcon(r)} size={14} />{r.label}</span>{#if r.altLines?.length}{#each r.altLines.slice(0, 2) as alt (alt.label)}<span class="mode alt" class:quiet style:--c={alt.bg} style:--t={alt.fg}>{alt.label}</span>{/each}{/if}
 {/snippet}
 
 {#snippet via(ex: { exit: NamedMetroExit; entry: boolean }, label: string)}
@@ -1195,7 +1198,7 @@
                 <span class="chain">
                   {#each p.rides as r, j (j)}
                     {#if j}<span class="sep" aria-hidden="true">›</span>{/if}
-                    {@render ride(r)}
+                    {@render ride(r, r.quiet)}
                   {:else}<span class="walk"><Icon name="walk" size={14} />περπάτημα</span>{/each}
                   {#if p.tight}<span class="warnbadge" title={p.tight}>Οριακά</span>
                   {:else if p.best}<span class="bestbadge">Καλύτερη επιλογή</span>{/if}
@@ -1469,7 +1472,7 @@
   .dur { font-weight: 700; }
   /* Timetable-only buses read quieter: outlined lines, no filled block to pull the eye. */
   .card.quiet { background: transparent; }
-  .card.quiet .mode { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1.5px var(--c); }
+  .mode.quiet { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1.5px var(--c); }
   .card.quiet .go b, .card.quiet .when-end .span b { color: var(--muted); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .modes { display: flex; flex-basis: 100%; gap: 2px; padding: 2px; border-radius: 12px; background: var(--control); }
