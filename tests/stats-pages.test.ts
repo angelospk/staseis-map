@@ -212,6 +212,27 @@ describe("cityStatsPage", () => {
     expect(one).toContain("ΟΣΕΘ");
     expect(one).toContain('href="https://staseis.gr/thessaloniki/stats/"');
   });
+
+  it("emits semantic table captions, thead/tbody, col/row scopes, focusable scroll regions, dark warn token, and unique archive link labels", () => {
+    const tables = [...html.matchAll(/<div class="scroll"([^>]*)><table id="([^"]+)">([\s\S]*?)<\/table><\/div>/g)];
+    expect(tables.length).toBeGreaterThanOrEqual(5);
+    for (const [, attrs, , body] of tables) {
+      expect(attrs).toContain('tabindex="0"');
+      expect(attrs).toContain('role="region"');
+      expect(attrs).toMatch(/aria-label="[^"]+"/);
+      expect(body).toContain('<caption class="sr">');
+      expect(body).toContain("<thead>");
+      expect(body).toContain("<tbody>");
+      expect(body).toContain('<th scope="col">');
+    }
+    const archive = html.match(/<table id="days">([\s\S]*?)<\/table>/)![1];
+    expect(archive).toContain('<th scope="row">2026-11-05</th>');
+    expect(archive).toContain('aria-label="ώρες CSV (2026-11-05)"');
+    expect(archive).toContain('aria-label="γραμμές CSV (2026-11-05)"');
+    expect(archive).toContain('aria-label="JSON (2026-11-05)"');
+    expect(html).toContain("--warn: #ffb25c");
+    expect(html).toContain(".warn{color:var(--warn)}");
+  });
 });
 
 describe("buildStats", () => {

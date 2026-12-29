@@ -484,3 +484,35 @@ describe("the map's own page (index.html)", () => {
     expect(SHELL).toContain('<meta name="twitter:card" content="summary">');
   });
 });
+
+describe("static page accessibility & contrast semantics", () => {
+  const m1: SeoLine = { id: "stasy:M1", mode: "metro", label: "M1", name: "Πειραιάς - Κηφισιά", color: "#00a651", text_color: "#ffffff" };
+  const t6: SeoLine = { id: "stasy:T6", mode: "tram", label: "T6", name: "Σύνταγμα - Πικροδάφνη", color: "#f39200", text_color: "#ffffff" };
+
+  it("combines badge and line name into a single anchor and enforces >= 4.5:1 badge contrast", () => {
+    const html = linesPage("athens", [m1, t6, l040]);
+    expect(html.match(/href="\/athens\/line\/stasy-M1"/g)).toHaveLength(1);
+    expect(html.match(/href="\/athens\/line\/stasy-T6"/g)).toHaveLength(1);
+    expect(html).toContain('<a class="line-link" href="/athens/line/stasy-M1"><span class="badge" style="background:#00a651;color:#000000">M1</span><span class="ln">Πειραιάς - Κηφισιά</span></a>');
+    expect(html).toContain('<a class="line-link" href="/athens/line/stasy-T6"><span class="badge" style="background:#f39200;color:#000000">T6</span><span class="ln">Σύνταγμα - Πικροδάφνη</span></a>');
+    expect(html).not.toContain("a{color:inherit}");
+    expect(html).toContain("text-decoration: underline");
+  });
+
+  it("wraps appPage .seo body in <main> with sibling <footer> and combined line links on stopPage", () => {
+    const stop: StopEntry = ["stasy:syntagma", "Σύνταγμα", 37.975, 23.735, ["metro"], ["stasy:M1", "stasy:T6"]];
+    const html = stopPage("athens", stop, [m1, t6], SHELL);
+    expect(html).toContain('<div class="seo"><main>');
+    expect(html).toContain("</main>\n<footer>");
+    expect(html.match(/href="\/athens\/line\/stasy-M1"/g)).toHaveLength(1);
+    expect(html).toContain("background:#00a651;color:#000000");
+  });
+
+  it("legal and support pages link the shared /static-page.css stylesheet", () => {
+    for (const p of ["public/privacy/index.html", "public/terms/index.html", "public/support/index.html"]) {
+      const content = readFileSync(join(__dirname, "..", p), "utf8");
+      expect(content).toContain('<link rel="stylesheet" href="/static-page.css">');
+      expect(content).not.toContain("<style>");
+    }
+  });
+});

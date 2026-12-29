@@ -3,11 +3,12 @@
 // without these. Every page lives under a city (web#47). Run by `bun scripts/seo.ts dist`
 // after `vite build`.
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { basesFor } from "../src/lib/cityBases";
 import { CITIES, type CityId } from "../src/lib/cities";
+import { badgeColors } from "../src/lib/contrast";
 import type { GetText } from "./stats-pages";
 
 // The site's one host: bus.haroldpoi.dev answers with a 301 to it.
@@ -85,33 +86,13 @@ const IN_CITY: Record<CityId, string> = Object.fromEntries(
 const FOOTER_PHRASE: Record<CityId, string> = Object.fromEntries((Object.keys(CITIES) as CityId[]).map(id =>
   [id, id === "athens" ? `λεωφορείων, τρόλεϊ, μετρό και τραμ ${IN_CITY.athens}` : `λεωφορείων ${IN_CITY[id]}`])) as Record<CityId, string>;
 
-// The footer's links; layout() wraps them in <footer>, an app page adds the tag itself.
+// The footer's links; layout() and appPage() wrap them in <footer> outside <main>.
 const footerLinks = (city: CityId) =>
   `<a href="/${city}/">Στάσεις</a> · ζωντανός χάρτης ${FOOTER_PHRASE[city]} · <a href="${linesPath(city)}">Όλες οι γραμμές</a>`;
-const footer = (city: CityId) => `<footer>${footerLinks(city)}</footer>`;
 
-// The plain pages (the all-lines page, the stats pages) are documents of their own.
-const STYLE = `<style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#16181d;--dim:#5b6270;--card:#f3f5f9;--line:#dfe3ea}
-@media (prefers-color-scheme:dark){:root{--bg:#14161a;--fg:#eceef2;--dim:#9aa2b1;--card:#1d2026;--line:#2b3038}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-main{max-width:40rem;margin:0 auto;padding:1.25rem 1rem 3rem}
-a{color:inherit}
-.kicker{margin:0;color:var(--dim);font-size:.8rem;letter-spacing:.06em;text-transform:uppercase}
-h1{margin:.15rem 0 .5rem;font-size:1.6rem;line-height:1.25}
-h2{margin:1.75rem 0 .5rem;font-size:1.05rem}
-.lead{margin:0 0 1.25rem;color:var(--dim)}
-.cta{display:block;margin:1.25rem 0;padding:.85rem 1rem;border-radius:.7rem;background:var(--card);border:1px solid var(--line);text-decoration:none;font-weight:600}
-.lines{list-style:none;margin:0;padding:0}
-.lines li{display:flex;gap:.6rem;align-items:center;padding:.5rem 0;border-bottom:1px solid var(--line)}
-.badge{flex:none;min-width:2.6rem;padding:.2rem .5rem;border-radius:.4rem;text-align:center;font-weight:700;font-size:.85rem;text-decoration:none}
-.lines a.ln{text-decoration:none}
-ol{margin:0;padding-left:1.4rem}
-ol li{padding:.2rem 0}
-ol a{text-decoration:none}
-footer{max-width:40rem;margin:0 auto;padding:1rem;color:var(--dim);font-size:.85rem}
-</style>`;
+// The plain pages (the all-lines page, the stats pages) share the same base stylesheet as public/*/index.html.
+const STATIC_PAGE_CSS = readFileSync(new URL("../public/static-page.css", import.meta.url), "utf8").trim();
+const STYLE = `<style>\n${STATIC_PAGE_CSS}\n</style>`;
 
 // The app's own page is the shell of index.html with a page's head and content. The style is
 // scoped to .seo: the app around it must look exactly as it does on the map's own page. With
@@ -119,23 +100,27 @@ footer{max-width:40rem;margin:0 auto;padding:1rem;color:var(--dim);font-size:.85
 // showing it first only made it flash.
 const SEO_STYLE = `<style>
 html.js .seo{display:none}
-.seo{color-scheme:light dark;--bg:#fff;--fg:#16181d;--dim:#5b6270;--card:#f3f5f9;--line:#dfe3ea;max-width:40rem;margin:0 auto;padding:1.25rem 1rem 3rem;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:var(--bg)}
-@media (prefers-color-scheme:dark){.seo{--bg:#14161a;--fg:#eceef2;--dim:#9aa2b1;--card:#1d2026;--line:#2b3038}}
+.seo{color-scheme:light dark;--bg:#ffffff;--fg:#16181d;--dim:#5b6270;--card:#f3f5f9;--line:#dfe3ea;--link:#1a56c4;--warn:#b4470b;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:var(--bg)}
+@media (prefers-color-scheme:dark){.seo{--bg:#14161a;--fg:#eceef2;--dim:#9aa2b1;--card:#1d2026;--line:#2b3038;--link:#8ab4f8;--warn:#ffb25c}}
 .seo *{box-sizing:border-box}
-.seo a{color:inherit}
+.seo main{max-width:42rem;margin:0 auto;padding:1.5rem 1rem 2rem}
+.seo a{color:var(--link);text-decoration:underline;text-underline-offset:.15em}
+.seo a:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:.2rem}
 .seo .kicker{margin:0;color:var(--dim);font-size:.8rem;letter-spacing:.06em;text-transform:uppercase}
-.seo h1{margin:.15rem 0 .5rem;font-size:1.6rem;line-height:1.25}
-.seo h2{margin:1.75rem 0 .5rem;font-size:1.05rem}
+.seo h1{margin:.15rem 0 .5rem;font-size:1.65rem;line-height:1.25}
+.seo h2{margin:1.75rem 0 .5rem;font-size:1.15rem}
 .seo .lead{margin:0 0 1.25rem;color:var(--dim)}
-.seo .cta{display:block;margin:1.25rem 0;padding:.85rem 1rem;border-radius:.7rem;background:var(--card);border:1px solid var(--line);text-decoration:none;font-weight:600}
+.seo .cta{display:block;margin:1.25rem 0;padding:.85rem 1rem;border-radius:.7rem;background:var(--card);border:1px solid var(--line);font-weight:600}
 .seo .lines{list-style:none;margin:0;padding:0}
-.seo .lines li{display:flex;gap:.6rem;align-items:center;padding:.5rem 0;border-bottom:1px solid var(--line)}
-.seo .badge{flex:none;min-width:2.6rem;padding:.2rem .5rem;border-radius:.4rem;text-align:center;font-weight:700;font-size:.85rem;text-decoration:none}
-.seo .lines a.ln{text-decoration:none}
+.seo .lines li{border-bottom:1px solid var(--line)}
+.seo .lines a.line-link{display:flex;gap:.6rem;align-items:center;min-height:24px;padding:.5rem 0;text-decoration:none}
+.seo .lines a.line-link .ln{text-decoration:underline;text-underline-offset:.15em}
+.seo .badge{flex:none;min-width:2.6rem;padding:.2rem .5rem;border-radius:.4rem;text-align:center;font-weight:700;font-size:.85rem}
 .seo ol{margin:0;padding-left:1.4rem}
-.seo ol li{padding:.2rem 0}
-.seo ol a{text-decoration:none}
-.seo footer{margin:1.5rem 0 0;padding:1rem 0 0;border-top:1px solid var(--line);color:var(--dim);font-size:.85rem}
+.seo ol li{padding:.15rem 0}
+.seo ol a{display:inline-flex;align-items:center;min-height:24px}
+.seo footer{max-width:42rem;margin:0 auto;padding:1rem;border-top:1px solid var(--line);color:var(--dim);font-size:.85rem;line-height:1.7}
+.seo footer a{display:inline-flex;align-items:center;min-height:24px;padding:.25rem .2rem}
 </style>`;
 
 // The JSON-LD is inlined in a <script> tag, so a name with "</script>" must not close it.
@@ -173,7 +158,7 @@ ${o.body}
 // index.html with this page's head and content: the map still mounts over .seo, so a visitor
 // gets the app, and a crawler gets the page. A shell without a marker is refused, so a deploy
 // never ships pages without the map.
-export function appPage(shell: string, o: { title: string; description: string; canonical: string; body: string; ld?: unknown }): string {
+export function appPage(shell: string, o: { title: string; description: string; canonical: string; body: string; ld?: unknown; footer?: string }): string {
   const title = escape(o.title), description = escape(o.description), canonical = escape(o.canonical);
   let html = shell;
   // The values arrive as functions, so a "$" in a name cannot break the replacement.
@@ -188,8 +173,15 @@ export function appPage(shell: string, o: { title: string; description: string; 
   replace(/<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${description}">`, "og:description");
   replace(/<meta property="og:url" content="[^"]*">/, `<meta property="og:url" content="${canonical}">`, "og:url");
   replace(/<\/head>/, `${o.ld === undefined ? "" : `<script type="application/ld+json">${jsonLd(o.ld)}</script>`}${SEO_STYLE}</head>`, "</head>");
-  replace(/<div id="app"><\/div>/, `<div id="app"><div class="seo">${o.body}</div></div>`, '<div id="app"></div>');
+  const seoFooter = o.footer ? `\n<footer>${o.footer}</footer>` : "";
+  replace(/<div id="app"><\/div>/, `<div id="app"><div class="seo"><main>${o.body}</main>${seoFooter}</div></div>`, '<div id="app"></div>');
   return html;
+}
+
+// Single combined anchor per line item (WCAG 2.2 SC 2.4.4 / H2) with contrast-checked badge colors (SC 1.4.3 / G18).
+function lineItem(city: CityId, l: SeoLine, label: string): string {
+  const { bg, fg } = badgeColors(l.color, l.text_color);
+  return `<li><a class="line-link" href="${escape(encodeURI(linePath(city, l.id)))}"><span class="badge" style="background:${escape(bg)};color:${escape(fg)}">${escape(label)}</span><span class="ln">${escape(l.name)}</span></a></li>`;
 }
 
 // Only the lines the stop names and the caller knows: a line missing from the /v2/lines list
@@ -206,9 +198,7 @@ export function stopPage(city: CityId, stop: StopEntry, lines: SeoLine[], shell:
   const canonical = SITE + encodeURI(stopPath(city, id));
   const title = [`Στάση ${name}`, labels.length ? labels.join(", ") : "", CITIES[city].name].filter(Boolean).join(" · ");
   const description = `Στάση ${name} · ${CITIES[city].name}: γραμμές ${labels.join(", ") || "—"}. Ζωντανός χάρτης με τη θέση των οχημάτων και πότε φτάνουν.`;
-  const rows = known.map(
-    l => `<li><a class="badge" href="${escape(encodeURI(linePath(city, l.id)))}" style="background:${escape(l.color)};color:${escape(l.text_color)}">${escape(labelOf(l) || MODE_WORD[l.mode] || l.name)}</a> <a class="ln" href="${escape(encodeURI(linePath(city, l.id)))}">${escape(l.name)}</a></li>`,
-  );
+  const rows = known.map(l => lineItem(city, l, labelOf(l) || MODE_WORD[l.mode] || l.name));
   const body = `<p class="kicker">Στάση</p>
 <h1>${escape(name)}</h1>
 <p class="lead">${known.length ? `Γραμμές: ${escape(labels.join(", "))}` : "Καμία γραμμή σε κυκλοφορία"}</p>
@@ -217,7 +207,8 @@ ${rows.length ? `<ul class="lines">\n${rows.join("\n")}\n</ul>` : ""}`;
     title,
     description,
     canonical,
-    body: `${body}\n${footer(city)}`,
+    body,
+    footer: footerLinks(city),
     ld: {
       "@context": "https://schema.org",
       "@type": PLACE_TYPE[modes[0] ?? ""] ?? "BusStop",
@@ -239,7 +230,7 @@ export function linesPage(city: CityId, lines: SeoLine[]): string {
   const sections = modes.map(mode => {
     const rows = lines.filter(l => l.mode === mode)
       .sort((a, b) => labelOf(a).localeCompare(labelOf(b), "el", { numeric: true }))
-      .map(l => `<li><a class="badge" href="${escape(encodeURI(linePath(city, l.id)))}" style="background:${escape(l.color)};color:${escape(l.text_color)}">${escape(labelOf(l))}</a> <a class="ln" href="${escape(encodeURI(linePath(city, l.id)))}">${escape(l.name)}</a></li>`);
+      .map(l => lineItem(city, l, labelOf(l)));
     return `<h2>${escape(MODE_GROUP[mode] ?? mode)}</h2>\n<ul class="lines">\n${rows.join("\n")}\n</ul>`;
   });
   return layout({
@@ -280,7 +271,7 @@ export function linePage(city: CityId, detail: LineDetail, shell: string): strin
 <h1>${escape(head(line.label, line.name))}</h1>
 <p class="lead">${ids.size} στάσεις</p>
 ${sections.join("\n")}`;
-  return appPage(shell, { title, description, canonical, body: `${body}\n${footer(city)}` });
+  return appPage(shell, { title, description, canonical, body, footer: footerLinks(city) });
 }
 
 // The city's home is the map itself: the page names the city so a search lands here, and it
@@ -297,7 +288,8 @@ ${hasStats ? `<p><a href="${escape(encodeURI(`/${city}/stats/`))}">Στατισ�
     title: `Στάσεις · ζωντανός χάρτης · ${name}`,
     description: `Ζωντανός χάρτης ${FOOTER_PHRASE[city]}: ${lines.length} γραμμές με θέση οχημάτων, καθυστέρηση και χρόνο άφιξης.`,
     canonical,
-    body: `${body}\n${footer(city)}`,
+    body,
+    footer: footerLinks(city),
   });
 }
 
