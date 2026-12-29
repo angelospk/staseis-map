@@ -1,6 +1,6 @@
 // Finder search: lines by label or name, stops by name, plus the recent-picks list. Pure, no Svelte.
 
-import { damerauLevenshtein, fold, greeklish, greeklishKeys, hasLatin, parseSearchTokens } from "./search";
+import { damerauLevenshteinFolded, fold, greeklish, greeklishKeys, hasLatin, parseSearchTokens } from "./search";
 import type { MuniCard } from "./muniLine";
 import type { MunicipalRoute, MunicipalStop } from "./municipal";
 import { normalizeLineId } from "./selection";
@@ -149,9 +149,17 @@ export function findStops(stops: StopEntry[], query: string, chips: Chip[], opti
     sortByDistance(buckets[5]),
   );
   if (!result.length && raw.length >= 3) {
-    const fuzzy = stops.filter(s => (!wantMask || s[4].some(m => { const c = chipOf(m); return c && chips.includes(c); })) &&
-      (!parsed.mode || s[4].some(m => chipOf(m) === parsed.mode)) &&
-      Math.min(damerauLevenshtein(s[1], effectiveText), damerauLevenshtein(greeklish(s[1]), greeklish(effectiveText))) <= 1);
+    const gQuery = greeklish(effectiveText);
+    const gNames = prep.greeklish ?? (prep.greeklish = stops.map(s => greeklish(s[1])));
+    const modeBit = parsed.mode ? (CHIP_BIT[parsed.mode as Chip] ?? 0) : 0;
+    const fuzzy: StopEntry[] = [];
+    for (let i = 0; i < n; i++) {
+      if (wantMask && !(prep.chipMask[i] & wantMask)) continue;
+      if (parsed.mode && (modeBit ? !(prep.chipMask[i] & modeBit) : !stops[i][4].some(m => chipOf(m) === parsed.mode))) continue;
+      if (damerauLevenshteinFolded(prep.folded[i], raw, 1) <= 1 || damerauLevenshteinFolded(gNames[i], gQuery, 1) <= 1) {
+        fuzzy.push(stops[i]);
+      }
+    }
     result = sortByDistance(fuzzy);
   }
   return result;

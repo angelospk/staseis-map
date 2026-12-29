@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { chipOf, findLines, findStops, lineStopPoints, pushRecent, stepActiveIndex, toggleChip, type Recent, type StopEntry } from "../src/lib/finder";
+import { damerauLevenshtein, greeklish } from "../src/lib/search";
 import type { V2Line } from "../src/lib/v2";
 
 const line = (id: string, mode: string, label: string | null, name: string, name_en: string | null = null): V2Line =>
@@ -75,6 +78,82 @@ describe("findStops", () => {
   it("keeps only the chosen modes; a bus + trolley stop counts as bus", () => {
     expect(ids(findStops(stops, "συνταγμα", ["metro"]))).toEqual(["stasy:συνταγμα-metro"]);
     expect(ids(findStops(stops, "συνταγματος", ["bus"]))).toEqual(["oasa:2"]);
+  });
+
+  it("matches fuzzy fallback for substitutions, transpositions, insertions, deletions, and Greeklish", () => {
+    const fuzzyStops: StopEntry[] = [
+      stop("s1", "Σύνταγμα", ["metro"]),
+      stop("s2", "ΣΥΝΤΑΓΜΑ", ["bus"]),
+      stop("s3", "Πειραιάς", ["bus"]),
+      stop("s4", "Ομόνοια", ["tram"]),
+    ];
+    // Greek transposition, substitution, deletion, insertion (including uppercase, accents, final sigma)
+    expect(ids(findStops(fuzzyStops, "ΣΎΝΤΓΑΜΑ", []))).toEqual(["s1", "s2"]);
+    expect(ids(findStops(fuzzyStops, "Συντογμα", []))).toEqual(["s1", "s2"]);
+    expect(ids(findStops(fuzzyStops, "Συντγμα", []))).toEqual(["s1", "s2"]);
+    expect(ids(findStops(fuzzyStops, "Συνταγγμα", []))).toEqual(["s1", "s2"]);
+    expect(ids(findStops(fuzzyStops, "ΠΕΙΡΑΙΑΧ", []))).toEqual(["s3"]);
+    expect(ids(findStops(fuzzyStops, "Ομονοα", []))).toEqual(["s4"]);
+    // Greeklish fuzzy fallback (substitution, transposition, deletion, insertion)
+    expect(ids(findStops(fuzzyStops, "syntgama", []))).toEqual(["s1", "s2"]);
+    expect(ids(findStops(fuzzyStops, "syntogma", []))).toEqual(["s1", "s2"]);
+    expect(ids(findStops(fuzzyStops, "syntgma", []))).toEqual(["s1", "s2"]);
+    expect(ids(findStops(fuzzyStops, "syntagmax", []))).toEqual(["s1", "s2"]);
+    expect(ids(findStops(fuzzyStops, "omonoa", []))).toEqual(["s4"]);
+  });
+
+  it("respects chip filters, parsed mode filters, and both together in fuzzy fallback", () => {
+    expect(ids(findStops(stops, "συντγαμα", ["metro"]))).toEqual(["stasy:συνταγμα-metro"]);
+    expect(ids(findStops(stops, "συντγαμα", ["bus"]))).toEqual(["oasa:1"]);
+    expect(ids(findStops(stops, "μετρό συντγαμα", []))).toEqual(["stasy:συνταγμα-metro"]);
+    expect(ids(findStops(stops, "bus συντγαμα", []))).toEqual(["oasa:1"]);
+    // Both chips and parsed.mode active
+    expect(ids(findStops(stops, "μετρό συντγαμα", ["metro", "bus"]))).toEqual(["stasy:συνταγμα-metro"]);
+    expect(ids(findStops(stops, "μετρό συντγαμα", ["tram"]))).toEqual([]);
+  });
+
+  it("breaks fuzzy fallback ties by distance when position is given", () => {
+    const farNear: StopEntry[] = [
+      ["far", "Σύνταγμα", 38.05, 23.80, ["bus"], []],
+      ["near", "ΣΥΝΤΑΓΜΑ", 37.975, 23.735, ["bus"], []],
+    ];
+    expect(ids(findStops(farNear, "συντγαμα", [], { position: [37.975, 23.735] }))).toEqual(["near", "far"]);
+  });
+
+  it("preserves exact fuzzy results and stays within latency budget on the 8,322-stop Athens dataset", () => {
+    const raw = JSON.parse(readFileSync(resolve(process.cwd(), "public/trips.json"), "utf8")) as {
+      s: [string, number, number, string][];
+    };
+    const athensStops: StopEntry[] = raw.s.map(([name, lat, lon, id]) => [`oasa:${id}`, name, lat, lon, ["bus"], []]);
+    expect(athensStops.length).toBeGreaterThanOrEqual(8000);
+
+    // Reference naive fuzzy matcher (previous algorithm) for exact parity verification
+    const naiveFuzzy = (query: string) => {
+      const gq = greeklish(query);
+      return athensStops.filter(s =>
+        Math.min(damerauLevenshtein(s[1], query), damerauLevenshtein(greeklish(s[1]), gq)) <= 1
+      );
+    };
+
+    const fuzzyQueries = ["συντγαμα", "syntgama", "ομονοα", "ermou 12", "platia syntagmatos", "ΣΎΝΤΓΑΜΑ", "kifisais"];
+    for (const q of fuzzyQueries) {
+      expect(ids(findStops(athensStops, q, [])), `parity for "${q}"`).toEqual(ids(naiveFuzzy(q)));
+    }
+
+    // Warmup + latency check (strict budget well below the 6-17 ms uncached baseline)
+    for (let i = 0; i < 5; i++) {
+      findStops(athensStops, "ermou 12", []);
+      findStops(athensStops, "συντγαμα", []);
+    }
+    const samples: number[] = [];
+    for (let i = 0; i < 15; i++) {
+      const t0 = performance.now();
+      findStops(athensStops, "συντγαμα", []);
+      samples.push(performance.now() - t0);
+    }
+    samples.sort((a, b) => a - b);
+    const medianMs = samples[Math.floor(samples.length / 2)];
+    expect(medianMs).toBeLessThan(5);
   });
 });
 
