@@ -10,7 +10,8 @@
   let { q, word, date, line, dir, limits }: { q: Quality; word: DayWord; date: string; line: string; dir: number | null;
     limits?: { early_s?: number; late_s?: number } } = $props();
 
-  const LV: Record<Level, string> = { 1: "var(--late3)", 2: "var(--late1)", 3: "var(--ontime)" };
+  const LV: Record<Level, string> = { 1: "var(--lvt-much)", 2: "var(--lvt-worse)", 3: "var(--lvt-normal)" };
+  const LV_PRIOR: Record<Level, string> = { 1: "var(--qbar-much)", 2: "var(--qbar-worse)", 3: "var(--qbar-normal)" };
   const LVT: Record<Level, string> = { 1: "lvt-much_worse", 2: "lvt-worse", 3: "lvt-normal" };
   const LVW: Record<Level, string> = { 1: "πολύ χειρότερα από το συνηθισμένο", 2: "λίγο χειρότερα από το συνηθισμένο", 3: "κανονικά" };
   const reduce = new MediaQuery("(prefers-reduced-motion: reduce)");
@@ -52,14 +53,14 @@
         {@const o = q.o}
         <p class="h">{word}, αναχώρηση από την αφετηρία ({o.measured} δρομολόγια)</p>
         <div class="stack" aria-hidden="true">
-          {#if o.early}<i style:flex={o.early} style:background="var(--late3)"></i>{/if}
-          {#if o.on_time}<i style:flex={o.on_time} style:background="var(--ontime)"></i>{/if}
-          {#if o.late}<i style:flex={o.late} style:background="var(--late1)"></i>{/if}
+          {#if o.early}<i style:flex={o.early} style:background="var(--lvt-much)"></i>{/if}
+          {#if o.on_time}<i style:flex={o.on_time} style:background="var(--lvt-normal)"></i>{/if}
+          {#if o.late}<i style:flex={o.late} style:background="var(--lvt-worse)"></i>{/if}
         </div>
         <p class="keys">
-          <span style:--c="var(--late3)">νωρίτερα {o.early}</span>
-          <span style:--c="var(--ontime)">στην ώρα {o.on_time}</span>
-          <span style:--c="var(--late1)">πιο αργά {o.late}</span>
+          <span style:--c="var(--lvt-much)">νωρίτερα {o.early}</span>
+          <span style:--c="var(--lvt-normal)">στην ώρα {o.on_time}</span>
+          <span style:--c="var(--lvt-worse)">πιο αργά {o.late}</span>
         </p>
         <p class="h">Στην ώρα, τελευταίες 7 μέρες</p>
       {:else}
@@ -74,7 +75,7 @@
             {@const bw = W / bars.length}
             {@const last = i === bars.length - 1}
             {#if b}
-              <rect x={i * bw + bw * 0.18} y={y(b.value)} width={bw * 0.64} height={H - y(b.value)} rx="3" fill={LV[b.level]} opacity={last ? 1 : 0.55} />
+              <rect x={i * bw + bw * 0.18} y={y(b.value)} width={bw * 0.64} height={H - y(b.value)} rx="3" fill={last ? LV[b.level] : LV_PRIOR[b.level]} />
               <text x={i * bw + bw / 2} y={y(b.value) - 4} text-anchor="middle" class="val" class:last>{fmt(b.value)}</text>
             {:else}
               <text x={i * bw + bw / 2} y={H - 4} text-anchor="middle">—</text>

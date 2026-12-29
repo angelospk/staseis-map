@@ -8,6 +8,7 @@
   import { HELD_MAX_MS, heldNote, refreshHeld, type Held } from "../held";
   import { vehiclePhrase } from "../liveQuality";
   import { busVehicleCard, stopCardOf } from "../legacy";
+  import { badgeTextColor } from "../lineColors";
   import { directionGroups } from "../directions";
   import { dirLabels, firstDir, headsignName, lineVehicleRows, withDirections, type LineDetail, type V2Vehicle } from "../v2";
   import type { AppState } from "../state.svelte";
@@ -144,7 +145,11 @@
   const quality = $derived(isBus ? lineQuality(qDay, qLine, qDir) : null);
 
   let showTimes = $state(false);
-  const color = $derived(isBus ? app.lineColor(nativeLine) : { bg: detail?.line.color ?? "#3b5bdb", fg: detail?.line.text_color ?? "#ffffff" });
+  const color = $derived.by(() => {
+    if (isBus) return app.lineColor(nativeLine);
+    const bg = detail?.line.color ?? "#3b5bdb";
+    return { bg, fg: badgeTextColor(bg) };
+  });
   const starred = $derived(!!card && app.isFavLine(card.id));
   const disruptions = $derived(card ? forLine(app.disruptions, card.id, app.serverMinute) : []);
 

@@ -783,6 +783,50 @@ test("«Διάλεξε στον χάρτη»: two taps on the map are the two en
   await page.screenshot({ path: "test-results/pick-folded.png" });
 });
 
+test("«Διάλεξε στον χάρτη» is keyboard-operable via the crosshair control (Arrows, Enter, Space, Escape)", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/athens/");
+  await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
+  const chip = page.getByRole("button", { name: "Διάλεξε στον χάρτη" });
+  const from = page.getByRole("combobox", { name: "Από" }), to = page.getByRole("combobox", { name: "Προς" });
+  const crosshair = page.locator(".map-pick-crosshair");
+
+  // Escape cancels from the focused crosshair without filling the field.
+  await page.getByRole("option", { name: "Διάλεξε στον χάρτη" }).click();
+  await expect(crosshair).toBeVisible();
+  await expect(crosshair).toHaveAttribute("tabindex", "0");
+  await expect(crosshair).toHaveAttribute("role", "application");
+  await expect(crosshair).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(crosshair).toHaveCount(0);
+  await expect(from).toHaveValue("");
+
+  // Arrow keys pan the map and Enter confirms the start endpoint.
+  await chip.click();
+  await expect(crosshair).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(crosshair).toHaveCount(0);
+  await expect(from).toHaveValue(/Κοντά σε|Σημείο στον χάρτη/);
+
+  // Shift+Arrow pans further and Space confirms the destination endpoint.
+  await chip.click();
+  await expect(crosshair).toBeFocused();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowDown");
+  const asked = page.waitForRequest(PLAN);
+  await page.keyboard.press("Space");
+  const url = new URL((await asked).url());
+  const [fromLat, fromLon] = url.searchParams.get("from")!.split(",").map(Number);
+  const [toLat, toLon] = url.searchParams.get("to")!.split(",").map(Number);
+  expect(fromLat).toBeGreaterThan(toLat);
+  expect(fromLon).toBeLessThan(toLon);
+  await expect(page.locator(".trip.folded")).toBeVisible();
+  await expect(page.locator(".trip.folded")).toContainText(/Κοντά σε|Σημείο στον χάρτη/);
+});
+
 test("a trip link opens the planner with its two ends; the link leaves the address bar", async ({ page, net }) => {
   await net.replay("athens-trip");
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -824,3 +868,107 @@ test("a result is one compact row", async ({ page, net }) => {
   await expect(card).toBeVisible();
   expect((await card.boundingBox())!.height).toBeLessThanOrEqual(90);
 });
+
+test("route steps support keyboard Tab navigation, Enter and Space leg preview, and sibling controls without double-triggering", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  net.answer(/\/v2\/stops\/stasy/, {
+    stop: { id: "stasy:ομονοια-metro", name: "Ομόνοια", lat: 37.98418, lon: 23.72869, modes: ["metro"], lines: [] },
+    lines: [{ id: "stasy:M1", label: "M1" }],
+    arrivals: [],
+  });
+  await plan(page);
+  await page.locator(".cards .card").first().click();
+  const steps = page.getByRole("list", { name: "Βήματα" });
+  await expect(steps).toBeVisible();
+
+  const previewButtons = steps.locator("button.step-preview");
+  const count = await previewButtons.count();
+  expect(count).toBeGreaterThanOrEqual(2);
+  // Every leg preview trigger is a native button with no nested interactive descendants.
+  const nestedInteractive = await previewButtons.evaluateAll(bs =>
+    bs.filter(b => b.querySelector("button, a")).length,
+  );
+  expect(nestedInteractive).toBe(0);
+  for (let i = 0; i < count; i++) {
+    await expect(previewButtons.nth(i)).toHaveAttribute("aria-pressed", "false");
+  }
+
+  // Tab from the Telegram button into the steps list until the first preview button receives focus.
+  await page.getByRole("button", { name: "Στείλε το στο Telegram" }).focus();
+  const tabUntil = async (target: ReturnType<typeof previewButtons.nth>) => {
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press("Tab");
+      if (await target.evaluate(el => el === document.activeElement)) return true;
+    }
+    return false;
+  };
+
+  const firstBtn = previewButtons.first();
+  expect(await tabUntil(firstBtn)).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(firstBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(firstBtn.locator("xpath=ancestor::li[1]")).toHaveClass(/preview/);
+
+  const secondBtn = previewButtons.nth(1);
+  expect(await tabUntil(secondBtn)).toBe(true);
+  await page.keyboard.press("Space");
+  await expect(secondBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(firstBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(secondBtn.locator("xpath=ancestor::li[1]")).toHaveClass(/preview/);
+
+  // Clicking a sibling stop-board button on a non-previewed ride step opens its inline board without changing the previewed leg.
+  const rideStep = steps.locator(".st.ride").first();
+  const ridePreview = rideStep.locator("button.step-preview");
+  await firstBtn.click();
+  await expect(firstBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(ridePreview).toHaveAttribute("aria-pressed", "false");
+  await rideStep.locator("button.sname").first().click();
+  await expect(rideStep.locator(".inline-board")).toBeVisible();
+  await expect(firstBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(ridePreview).toHaveAttribute("aria-pressed", "false");
+});
+
+test("origin and destination inputs show visible accent focus rings in light and dark themes without clipping", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.goto("/athens/");
+  await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
+  const fromInput = page.locator("#trip-from");
+  const toInput = page.locator("#trip-to");
+  const ends = page.locator(".ends");
+  await expect(fromInput).toBeVisible();
+  await expect(toInput).toBeVisible();
+
+  for (const [theme, expectedAccent] of [["light", "rgb(26, 86, 196)"], ["dark", "rgb(138, 180, 248)"]] as const) {
+    await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
+    // Tab into #trip-from from the close button, then Tab to #trip-to.
+    await page.getByRole("button", { name: "Κλείσιμο διαδρομής" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(fromInput).toBeFocused();
+
+    for (const input of [fromInput, toInput]) {
+      const style = await input.evaluate(el => {
+        const cs = getComputedStyle(el);
+        return { outlineStyle: cs.outlineStyle, outlineWidth: cs.outlineWidth, outlineColor: cs.outlineColor };
+      });
+      expect(style.outlineStyle).toBe("solid");
+      expect(style.outlineWidth).toBe("2px");
+      expect(style.outlineColor).toBe(expectedAccent);
+
+      const inputBox = (await input.boundingBox())!;
+      const endsBox = (await ends.boundingBox())!;
+      expect(inputBox.y).toBeGreaterThanOrEqual(endsBox.y);
+      expect(inputBox.y + inputBox.height).toBeLessThanOrEqual(endsBox.y + endsBox.height);
+      expect(inputBox.x).toBeGreaterThanOrEqual(endsBox.x);
+      expect(inputBox.x + inputBox.width).toBeLessThanOrEqual(endsBox.x + endsBox.width);
+      const endsOverflow = await ends.evaluate(el => getComputedStyle(el).overflow);
+      expect(endsOverflow).not.toBe("hidden");
+
+      if (input === fromInput) {
+        await page.keyboard.press("Escape");   // close suggestion list before tabbing to #trip-to
+        await page.keyboard.press("Tab");
+        await expect(toInput).toBeFocused();
+      }
+    }
+  }
+});
+

@@ -83,7 +83,7 @@
 {#if card}
   <CardSheet {app} key={card.id}>
     {#snippet header()}
-      <span class="pill" style:--c="#8c7fa6" style:--t="#fff">{mc?.ref ?? "Δ"}</span>
+      <span class="pill" style:--c="#8c7fa6" style:--t="#000000">{mc?.ref ?? "Δ"}</span>
       <h2>{mc?.name ?? ""}</h2>
     {/snippet}
     {#if !mc}

@@ -31,7 +31,7 @@
     width: 40px;
     height: 5px;
     border-radius: 3px;
-    background: var(--border);
+    background: var(--border-control);
   }
   .grab:focus-visible {
     outline: 2px solid var(--accent);
