@@ -434,7 +434,7 @@
 {#if app.mapPick}
   <div class="mappick" role="status">
     <span>Πάτα στον χάρτη {app.mapPick === "from" ? "την αφετηρία" : "τον προορισμό"}</span>
-    <span class="sr">Με πληκτρολόγιο: κούνησε τον χάρτη με τα βελάκια και πάτα Enter.</span>
+    <span class="sr">Με πληκτρολόγιο: κούνησε τον χάρτη με τα βελάκια, πάτα Enter ή Space για επιβεβαίωση ή Escape για ακύρωση.</span>
     <button type="button" onclick={() => (app.mapPick = null)}>Άκυρο</button>
   </div>
 {:else if (app.tripPlan || app.tripEnds) && !app.tripFollow && !app.finder}
