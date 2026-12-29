@@ -20,6 +20,7 @@
   import AlertForm from "./AlertForm.svelte";
   import Bell from "./Bell.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
+  import ModalSheet from "./ModalSheet.svelte";
   import StopBoardMini from "./StopBoardMini.svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { walkUrl } from "../maps";
@@ -855,6 +856,7 @@
       const o = openField === f ? opts[active] : undefined;
       if (o) choose(f, o);
     } else if (e.key === "Escape" && openField) {
+      e.preventDefault();
       e.stopPropagation();
       openField = null;
     }
@@ -865,12 +867,18 @@
     ? { from: "Από πού; Στάση, μετρό, διεύθυνση", to: "Προς τα πού; Στάση, μετρό, μαγαζί" }
     : { from: "Από πού; Στάση, διεύθυνση", to: "Προς τα πού; Στάση, διεύθυνση, μαγαζί" });
 
-  // Once, on open: an attachment re-runs when the state it reads changes, and reading `ends` here moved
-  // the focus back to «Από» on every keystroke in «Προς» (phone, empty start).
-  function focusIn(node: HTMLElement) {
+  const isFolded = $derived(!!(folded && from && to && (planShown || detailSum || trips || planRows.length)));
+
+  function focusTrip(dlg: HTMLDialogElement) {
     untrack(() => {
-      if (!phone() || !ends.from.place) node.querySelector("input")?.focus();   // a phone keeps the map until a tap
+      if (!phone() || !ends.from.place) dlg.querySelector<HTMLInputElement>("input")?.focus();
     });
+  }
+
+  function onTripCancel() {
+    if (openField) openField = null;
+    else if (detail) backToList();
+    else close();
   }
   const canFold = $derived(planState === "ok" || !!trips?.length || xfers.length > 0);
 </script>
@@ -924,8 +932,18 @@
   </span>
 {/snippet}
 
-<div class="trip" class:folded={folded && from && to && (planShown || detailSum || trips || planRows.length)} role="dialog" tabindex="-1" aria-labelledby="trip-h" {@attach focusIn}
-  onkeydown={e => { if (e.key === "Escape" && !openField) { e.stopPropagation(); if (detail) backToList(); else close(); } }}>
+<ModalSheet
+  modal={!isFolded && !app.mapPick}
+  hidden={narrow.current && !!app.mapPick}
+  trapTab={false}
+  labelledby="trip-h"
+  initialFocus={focusTrip}
+  onclose={close}
+  oncancel={onTripCancel}
+>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="trip" class:folded={isFolded}
+    onkeydown={e => { if (e.key === "Escape" && !openField) { e.preventDefault(); e.stopPropagation(); if (detail) backToList(); else close(); } }}>
   {#if folded && from && to && (planShown || detailSum || trips || planRows.length)}
     {@const p = planShown ?? detailSum}
     <span id="trip-h" class="sr">Διαδρομή</span>
@@ -1294,7 +1312,8 @@
 
     {#if data?.stale && fallback}<p class="note">Στάσεις από {data.stale.slice(0, 10).split("-").reverse().join("/")}· μπορεί να έχουν αλλάξει.</p>{/if}
   {/if}
-</div>
+  </div>
+</ModalSheet>
 
 <style>
   .trip { min-height: 0; padding: 10px 12px 12px; font-size: 13px;
