@@ -351,7 +351,7 @@ function planRide(l: PlanLeg, r: PlanResponse): PlanRide {
     altLines.push({
       label: lineLabelFor(altId, altMode, altKnown),
       bg: altBg,
-      fg: badgeTextColor(altBg),
+      fg: badgeTextColor(altBg, altKnown?.text_color),
     });
   }
   const rideColor = known?.color || COLOR;
@@ -359,7 +359,7 @@ function planRide(l: PlanLeg, r: PlanResponse): PlanRide {
     line,
     label,
     color: rideColor,
-    text: badgeTextColor(rideColor),
+    text: badgeTextColor(rideColor, known?.text_color),
     mode,
     kind: rideKind(mode),
     headsign: titleCase(l.headsign ?? ""),

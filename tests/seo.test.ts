@@ -210,6 +210,15 @@ describe("homePage and linesPage", () => {
     expect(html).toContain('style="background:#00897B;color:#000000">Χαλκίδα</a>');
     expect(html).toContain('style="background:#7E57C2;color:#ffffff">Αεροδρόμιο</a>');
   });
+  it("preserves feed-provided text_color when it already passes WCAG AA contrast", () => {
+    const branded: SeoLine[] = [
+      { id: "custom:DARK", mode: "bus", label: "D1", name: "Σκούρα γραμμή", color: "#1a237e", text_color: "#ffd54f" },
+      { id: "custom:LIGHT", mode: "bus", label: "L1", name: "Ανοιχτή γραμμή", color: "#ffeb3b", text_color: "#1a237e" },
+    ];
+    const html = linesPage("athens", branded);
+    expect(html).toContain('style="background:#1a237e;color:#ffd54f">D1</a>');
+    expect(html).toContain('style="background:#ffeb3b;color:#1a237e">L1</a>');
+  });
 });
 
 describe("movedPage: an old Athens URL (GitHub Pages has no real 301)", () => {

@@ -57,10 +57,22 @@ export function contrastRatio(a: string | null | undefined, b: string | null | u
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// Pick #000000 or #ffffff text for a badge background to maximise WCAG contrast.
-export function badgeTextColor(bg: string | null | undefined): "#000000" | "#ffffff" {
+// Pick badge text colour: preserve a valid feed-provided preferred colour when it already meets
+// WCAG 2.2 Level AA contrast (>= 4.5:1) against bg; otherwise fall back to #000000 or #ffffff.
+export function badgeTextColor(
+  bg: string | null | undefined,
+  preferred?: string | null,
+  minContrast = 4.5,
+): string {
   const l = relativeLuminance(bg);
   if (l == null) return "#ffffff";
+  if (typeof preferred === "string") {
+    const trimmed = preferred.trim();
+    const ratio = contrastRatio(trimmed, bg);
+    if (ratio != null && ratio >= minContrast) {
+      return trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+    }
+  }
   const onBlack = (l + 0.05) / 0.05;
   const onWhite = 1.05 / (l + 0.05);
   return onBlack > onWhite ? "#000000" : "#ffffff";

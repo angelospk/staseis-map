@@ -108,7 +108,7 @@
     const bg = ln?.color ?? "#3b5bdb";
     alertFor = {
       rail: { stop: board.stop.id, name: board.stop.name, line: r.line, label: labelOf(r.line), toward: r.headsign, heads: railHeads(pats, r.dir, raw) },
-      color: { bg, fg: badgeTextColor(bg) },
+      color: { bg, fg: badgeTextColor(bg, ln?.text_color) },
     };
   }
 </script>
@@ -147,7 +147,7 @@
           {@const plat = r.times.find(t => t.platform)?.platform}
           <li><button type="button" class="go"
             onclick={() => app.push(r.vehicle ? { kind: "vehicle", id: r.vehicle, line: r.line } : { kind: "line", id: r.line, dir: r.dir ?? undefined })}>
-            <span class="pill" style:--c={bg} style:--t={badgeTextColor(bg)}>{ln?.label ?? ln?.name ?? r.line.slice(r.line.indexOf(":") + 1)}</span>
+            <span class="pill" style:--c={bg} style:--t={badgeTextColor(bg, ln?.text_color)}>{ln?.label ?? ln?.name ?? r.line.slice(r.line.indexOf(":") + 1)}</span>
             <span class="head">→ {r.headsign}</span>
             {#if plat}<span class="plat">Αποβ. {plat}</span>{/if}
             <span class="times">
@@ -162,7 +162,7 @@
       <div class="lines" role="group" aria-label="Οι γραμμές του σταθμού">
         {#each board.lines as l (l.id)}
           {@const bg = l.color ?? "#3b5bdb"}
-          <button type="button" class="pill" style:--c={bg} style:--t={badgeTextColor(bg)} aria-label="Γραμμή {l.label ?? l.name}"
+          <button type="button" class="pill" style:--c={bg} style:--t={badgeTextColor(bg, l.text_color)} aria-label="Γραμμή {l.label ?? l.name}"
             onclick={() => app.push({ kind: "line", id: l.id, title: l.label ?? l.name })}>{l.label ?? l.name}</button>
         {/each}
       </div>

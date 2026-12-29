@@ -48,3 +48,23 @@ test("a rail line's stops in the strip open their station cards", async ({ page,
   await expect(page.getByRole("button", { name: "Ταξίδι από εδώ" })).toBeVisible();
   expect(net.errors).toEqual([]);
 });
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`preserves an accessible feed badge text_color in ${scheme} theme`, async ({ page, net }) => {
+    await net.replay("athens-line");
+    net.answer(/\/styles\/(?:dark|colorful-dark\/style\.json)$/, { version: 8, sources: {}, layers: [] });   // recorded in light only
+    await page.emulateMedia({ colorScheme: scheme });
+    const branded = {
+      ...LINE,
+      line: { ...LINE.line, color: "#1a237e", text_color: "#ffd54f" },
+    };
+    net.answer(/transit\.haroldpoi\.dev\/v2\/lines\/stasy%3AM1(?:\?|$)/, branded);
+    net.answer(/transit\.haroldpoi\.dev\/v2\/lines\/stasy%3AM1\/vehicles$/, { vehicles: [], segments: [] });
+    await page.goto("/athens/line/stasy-M1");
+    const badge = page.locator(".pill", { hasText: "M1" }).first();
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveCSS("background-color", "rgb(26, 35, 126)");
+    await expect(badge).toHaveCSS("color", "rgb(255, 213, 79)");
+    expect(net.errors).toEqual([]);
+  });
+}

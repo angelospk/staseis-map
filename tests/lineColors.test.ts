@@ -63,6 +63,28 @@ describe("badgeTextColor", () => {
       expect(contrast(badgeTextColor(bg), bg)).toBeGreaterThanOrEqual(4.5);
     }
   });
+  it("preserves a valid feed text_color when it already passes WCAG AA contrast", () => {
+    // Dark badge with accessible light feed foreground
+    expect(contrast("#ffd54f", "#1a237e")).toBeGreaterThanOrEqual(4.5);
+    expect(badgeTextColor("#1a237e", "#ffd54f")).toBe("#ffd54f");
+    // Light badge with accessible dark feed foreground
+    expect(contrast("#1a237e", "#ffeb3b")).toBeGreaterThanOrEqual(4.5);
+    expect(badgeTextColor("#ffeb3b", "#1a237e")).toBe("#1a237e");
+    // Preserves accessible 3-digit hex and normalizes missing leading #
+    expect(badgeTextColor("#1a237e", "#ff0")).toBe("#ff0");
+    expect(badgeTextColor("#1a237e", "ffd54f")).toBe("#ffd54f");
+  });
+  it("falls back to computed black/white when feed text_color fails contrast or is invalid", () => {
+    expect(badgeTextColor("#00a651", "#ffffff")).toBe("#000000"); // M1: white is 3.19:1
+    expect(badgeTextColor("#f39200", "#ffffff")).toBe("#000000"); // T6: white is 2.35:1
+    expect(badgeTextColor("#D9822B", "#ffffff")).toBe("#000000"); // Kiato: white is 2.92:1
+    expect(badgeTextColor("#00897B", "#ffffff")).toBe("#000000"); // Chalkida: white is 4.32:1
+    expect(badgeTextColor("#1a237e", "#333333")).toBe("#ffffff"); // dark-on-dark fails
+    expect(badgeTextColor("#1a237e", "")).toBe("#ffffff");
+    expect(badgeTextColor("#1a237e", "not-a-color")).toBe("#ffffff");
+    expect(badgeTextColor("#1a237e", null)).toBe("#ffffff");
+    expect(badgeTextColor("#1a237e", undefined)).toBe("#ffffff");
+  });
   it("handles 3-digit hex and falls back to white for invalid or missing values", () => {
     expect(badgeTextColor("#fff")).toBe("#000000");
     expect(badgeTextColor("#000")).toBe("#ffffff");

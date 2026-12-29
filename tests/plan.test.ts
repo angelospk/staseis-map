@@ -253,6 +253,19 @@ describe("planSummary", () => {
     const r = planSummary(twoRides.itineraries[0], bare, 1791185000).rides[0];
     expect(r).toMatchObject({ label: "M2", color: "#3b5bdb", text: "#ffffff", from: "stasy:syn", to: "stasy:ell" });
   });
+  it("preserves accessible feed text_color on rides and falls back only when contrast fails", () => {
+    const custom = {
+      ...twoRides,
+      lines: {
+        ...twoRides.lines,
+        "stasy:M2": { ...twoRides.lines["stasy:M2"], color: "#1a237e", text_color: "#ffd54f" },
+        "oasa:122": { ...twoRides.lines["oasa:122"], color: "#f39200", text_color: "#ffffff" },
+      },
+    };
+    const rides = planSummary(twoRides.itineraries[0], custom, 1791185000).rides;
+    expect(rides[0]).toMatchObject({ color: "#1a237e", text: "#ffd54f" });
+    expect(rides[1]).toMatchObject({ color: "#f39200", text: "#000000" });
+  });
 });
 
 describe("planFC", () => {
