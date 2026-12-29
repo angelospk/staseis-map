@@ -1003,10 +1003,11 @@
           {@const ex = st.entry || st.exit ? exitFor(k) : null}
           {#if st.exit}
             <!-- Leaving the station is not a boarding stop: no station board/card reopens from here. -->
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-            <li class="st station exit" class:preview={app.tripPreviewLeg === k} style:--c={stationColor(k)} onclick={() => app.setTripPreviewLeg(k)}>
+            <li class="st station exit" class:preview={app.tripPreviewLeg === k} style:--c={stationColor(k)}>
               <span class="body">
-                <span class="stile static"><Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span></span>
+                <button type="button" class="step-preview step-exit" aria-pressed={app.tripPreviewLeg === k} onclick={() => app.setTripPreviewLeg(k)}>
+                  <span class="stile static"><Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span></span>
+                </button>
                 {#if ex}
                   {@render via(ex, "Έξοδος")}
                   <a class="exitdir" href={walkUrl([ex.exit.lat, ex.exit.lon])} target="_blank" rel="noopener"
@@ -1015,13 +1016,15 @@
               </span>
             </li>
           {:else}
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-            <li class="st station" class:preview={app.tripPreviewLeg === k} style:--c={stationColor(k)} onclick={() => app.setTripPreviewLeg(k)}>
+            <li class="st station" class:preview={app.tripPreviewLeg === k} style:--c={stationColor(k)}>
               <span class="body">
                 <button type="button" class="stile" title="Γραμμές που περνούν από τον σταθμό" aria-expanded={openInline === `${k}:station`} onclick={() => toggleStepStop(`${k}:station`, stationStopId(k), st.station, st.at)}>
                   <Icon name="stairs" size={15} /><span>{stationTitle(st)}</span><span class="tnum">{st.min}′</span><span class="caret" class:open={openInline === `${k}:station`} aria-hidden="true"></span>
                 </button>
                 {#if ex}{@render via(ex, st.entry ? "Είσοδος" : "Έξοδος")}{/if}
+                <button type="button" class="step-preview legbtn" aria-pressed={app.tripPreviewLeg === k} aria-label="Προβολή στον χάρτη: {stationTitle(st)}" onclick={() => app.setTripPreviewLeg(k)}>
+                  <Icon name="map" size={13} /><span>Στον χάρτη</span>
+                </button>
               </span>
               {#if openInline === `${k}:station` && stationStopId(k)}
                 <div class="inline-board"><StopBoardMini {app} stopId={stationStopId(k)!} name={st.station} oncard={() => openStopCard(stationStopId(k), st.station, st.at)} /></div>
@@ -1029,10 +1032,9 @@
             </li>
           {/if}
         {:else if st.kind === "walk"}
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <li class="st walk" class:preview={app.tripPreviewLeg === k} onclick={() => app.setTripPreviewLeg(k)}>
+          <li class="st walk" class:preview={app.tripPreviewLeg === k}>
             <span class="body">
-              <button type="button" class="wline" onclick={() => app.setTripPreviewLeg(k)}><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</button>
+              <button type="button" class="wline step-preview" aria-pressed={app.tripPreviewLeg === k} onclick={() => app.setTripPreviewLeg(k)}><Icon name="walk" size={15} /> Περπάτημα {Math.round(st.m / 10) * 10} μ. · {st.min}′</button>
               {#if st.toName && walkStopId(k) && walkStopId(k) !== nextRideStop(k)}
                 <button type="button" class="sname inline" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:walk`} onclick={() => toggleStepStop(`${k}:walk`, walkStopId(k), st.toName!, st.to)}>ως {st.toName} <span class="caret" class:open={openInline === `${k}:walk`} aria-hidden="true"></span></button>
               {:else}
@@ -1048,15 +1050,14 @@
         {:else}
           {@const ex = exitFor(k)}
           {#if st.change}<li class="st xfer"><span class="body"><Icon name="swap" size={14} /> {changeKind(k)} · αναμονή {st.wait}′</span></li>{/if}
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <li class="st ride" class:preview={app.tripPreviewLeg === k} style:--c={st.ride.color} onclick={() => app.setTripPreviewLeg(k)}>
+          <li class="st ride" class:preview={app.tripPreviewLeg === k} style:--c={st.ride.color}>
             <span class="sl"><span class="t tnum">{st.depart}</span><i class="node" aria-hidden="true"></i>
               <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:from`} onclick={() => toggleStepStop(`${k}:from`, st.fromStop, st.ride.from, st.fromAt)}>{st.ride.from} <span class="caret" class:open={openInline === `${k}:from`} aria-hidden="true"></span></button></span>
-            <span class="body">
+            <button type="button" class="body step-preview" aria-pressed={app.tripPreviewLeg === k} onclick={() => app.setTripPreviewLeg(k)}>
               <span class="rline">{@render ride(st.ride)}{#if st.ride.headsign}<span class="hs">προς {st.ride.headsign}</span>{/if}</span>
               <small>{st.hops ? `${st.hops} ${st.hops === 1 ? "στάση" : "στάσεις"} · ` : ""}{st.min}′{#if st.ride.altLines?.length} · όποιο έρθει πρώτο{/if}{#if st.live} <span class="arrival live-departure">ζωντανά</span>{:else if st.missed} <span class="arrival">μάλλον χάνεται · ώρα κατ’ εκτίμηση</span>{:else if st.ride.kind === "bus"} <span class="arrival">πρόγραμμα</span>{/if}</small>
               {#if ex}{@render via(ex, "Έξοδος")}{/if}
-            </span>
+            </button>
             <span class="sl"><span class="t tnum">{st.arrive}</span><i class="node" aria-hidden="true"></i>
               <button type="button" class="sname" title="Γραμμές που περνούν από τη στάση" aria-expanded={openInline === `${k}:to`} onclick={() => toggleStepStop(`${k}:to`, st.toStop, st.ride.to, st.toAt)}>Αποβίβαση: {st.ride.to} <span class="caret" class:open={openInline === `${k}:to`} aria-hidden="true"></span></button></span>
             {#if openInline === `${k}:from` && st.fromStop}
@@ -1362,7 +1363,7 @@
   .tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { .tog, .tog::after { transition: none; } }
   /* Above the step's vertical rail line: an open stop board/card must not have the colored line drawn through it. */
-  .inline-board { position: relative; z-index: 1; padding: 0 0 8px; }
+  .inline-board { position: relative; z-index: 2; padding: 0 0 8px; }
   .arrival { display: inline-block; margin-left: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .caret { display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent;
     border-top: 5px solid var(--accent); vertical-align: middle; transition: transform .15s; }
@@ -1399,11 +1400,13 @@
   .mark.from { border: 3px solid var(--accent); background: var(--surface); }
   .mark.to { border-radius: 3px; background: var(--fg); }
   /* 16px: iOS zooms into smaller inputs on focus. */
-  .field input { flex: 1; min-width: 0; height: 42px; padding: 0 2px; border: 0; border-radius: 0; background: none;
-    color: var(--fg); font-size: 16px; outline: none; }
+  .field input { flex: 1; min-width: 0; height: 42px; padding: 0 6px; border: 0; border-radius: 8px; background: none;
+    color: var(--fg); font-size: 16px; }
+  .field input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .field input:focus:not(:focus-visible) { outline: none; }
   .field input::placeholder { color: var(--muted); }
   .field input.set { font-weight: 600; }
-  .field:focus-within .mark.from { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .field:focus-within .mark { box-shadow: 0 0 0 3px var(--accent-soft); }
   .swap { position: absolute; right: 4px; top: calc(50% - 18px); display: grid; place-items: center; width: 36px; height: 36px;
     border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--muted); cursor: pointer; }
   .swap[hidden] { display: none; }
@@ -1504,16 +1507,26 @@
   .st.ride::before { left: calc(var(--rx) - 2px); top: 14px; bottom: 14px; border-left: 0; width: 5px; border-radius: 3px; background: var(--c); opacity: 1; }
   .st.station::before { left: calc(var(--rx) - 2px); top: 14px; bottom: 14px; border-left: 0; width: 5px; border-radius: 3px; background: var(--c); opacity: 1; }
   .st.station .body { padding-top: 8px; padding-bottom: 8px; }
-  .stile { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; max-width: 100%; padding: 6px 10px; border-radius: 10px;
+  .stile { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; max-width: 100%; padding: 6px 10px; border-radius: 10px;
     background: var(--surface); border: 1px solid var(--border); color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; line-height: 1.3;
     text-align: left; cursor: pointer; }
   .stile:hover { color: var(--accent); border-color: var(--accent); }
-  .stile.static { cursor: default; }
+  .stile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .stile.static { z-index: 1; cursor: pointer; }
   .stile.static:hover { color: var(--fg); border-color: var(--border); }
   .stile .tnum { margin-left: 4px; color: var(--muted); font-weight: 600; font-size: 13px; }
+  .step-preview::after { content: ""; position: absolute; inset: 0; z-index: 0; }
+  .step-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .step-exit { display: inline-flex; align-self: flex-start; max-width: 100%; padding: 0; border: 0; border-radius: 10px;
+    background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .step-exit:focus-visible { border-radius: 10px; }
+  .legbtn { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin-top: 2px; padding: 2px 0; border: 0;
+    background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .legbtn:hover, .legbtn[aria-pressed="true"] { color: var(--accent); }
   .via { display: inline-flex; align-items: center; gap: 5px; margin-top: 5px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
   .via .lift { display: inline-grid; place-items: center; color: var(--muted); }
-  .exitdir { align-self: flex-start; margin-top: 2px; color: var(--accent); font-size: 12.5px; font-weight: 600; }
+  .exitdir { position: relative; z-index: 2; align-self: flex-start; margin-top: 2px; color: var(--accent); font-size: 12.5px; font-weight: 600; }
+  .exitdir:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   .st.end, .sl { display: grid; grid-template-columns: var(--tw) 20px 1fr; align-items: center; column-gap: 8px; min-height: 30px; }
   .t { justify-self: end; font-size: 12.5px; font-weight: 700; }
   .node { position: relative; z-index: 1; justify-self: center; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%;
@@ -1521,18 +1534,22 @@
   .start .node { border-color: var(--accent); }
   .node.fin { border-radius: 3px; border: 0; background: var(--fg); }
   .st.end b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
-  .sname { min-width: 0; padding: 4px 0; border: 0; background: none; color: var(--fg); font-size: 13.5px; font-weight: 600;
+  .sname { position: relative; z-index: 2; min-width: 0; padding: 4px 0; border: 0; background: none; color: var(--fg); font-size: 13.5px; font-weight: 600;
     text-align: left; cursor: pointer; overflow-wrap: anywhere; }
   .sname:hover { color: var(--accent); text-decoration: underline; }
-  .sname.inline { padding: 0; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .sname:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .sname.inline { align-self: flex-start; padding: 0; font-size: 12px; font-weight: 400; color: var(--muted); }
   .body { display: flex; flex-direction: column; gap: 3px; padding: 6px 0 6px calc(var(--tw) + 36px); }
+  button.body { width: 100%; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  button.body:focus-visible { outline-offset: -2px; border-radius: 8px; }
   .body small { color: var(--muted); font-size: 12px; }
   .ride .body { padding-top: 4px; padding-bottom: 4px; }
   .rline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .hs { font-size: 13px; overflow-wrap: anywhere; }
-  .wline { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  .wline { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
   .st.walk .body { padding-top: 10px; padding-bottom: 10px; }
-  .dir { align-self: flex-start; color: var(--accent); font-size: 12.5px; font-weight: 600; }
+  .dir { position: relative; z-index: 2; align-self: flex-start; color: var(--accent); font-size: 12.5px; font-weight: 600; }
+  .dir:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   .xfer .body { flex-direction: row; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
 
   /* The lines without times (no timed trip, the server failed, or «Κοντινότερος σταθμός μετρό»). */

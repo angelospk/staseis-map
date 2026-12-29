@@ -164,3 +164,34 @@ test("a ride straight to a street walk (no exit step) names the station exit on 
   expect(net.missing.filter(u => !NO_TRIP_MISSING.test(u))).toEqual([]);
   expect(net.errors.filter(e => !MAP_404.test(e))).toEqual([]);
 });
+
+test("station entry and exit steps preview on keyboard Enter and Space without nesting interactive controls", async ({ page, net }) => {
+  test.setTimeout(120_000);
+  await net.replay("athens-trip");
+  rizariPlace(net);
+  net.answer(/\/v2\/plan\?/, rizariPlan(220));
+  const steps = await openRizariTrip(page);
+
+  const entry = steps.getByRole("listitem").filter({ hasText: "Στην αποβάθρα · σταθμός Σύνταγμα" });
+  const exit = steps.getByRole("listitem").filter({ hasText: "Έξοδος από τον σταθμό Ευαγγελισμός" });
+  const entryBtn = entry.locator("button.step-preview");
+  const exitBtn = exit.locator("button.step-preview");
+
+  await expect(entryBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(exitBtn).toHaveAttribute("aria-pressed", "false");
+
+  await entryBtn.focus();
+  await page.keyboard.press("Enter");
+  await expect(entryBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(entry).toHaveClass(/preview/);
+
+  await exitBtn.focus();
+  await page.keyboard.press("Space");
+  await expect(exitBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(exit).toHaveClass(/preview/);
+  await expect(entryBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(entry).not.toHaveClass(/preview/);
+
+  expect(net.missing.filter(u => !NO_TRIP_MISSING.test(u))).toEqual([]);
+  expect(net.errors.filter(e => !MAP_404.test(e))).toEqual([]);
+});
