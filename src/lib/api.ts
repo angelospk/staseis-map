@@ -5,14 +5,14 @@ import { isWarmingBody } from "./held";
 import type { FetchResult } from "./poller";
 import { SwrCache } from "./swr";
 import { scheduleUrl } from "./timetable";
-import { railMotionUrl, stasyVehiclesUrl, suburbanVehiclesUrl } from "./trains";
+import { railVehiclesUrl, suburbanVehiclesUrl } from "./trains";
 import { loadTiles, tileKey, tileOf, tileUrlPath, type CityTiles, type Tile } from "./tiles";
 import type { CityLive, LineStatic, LinesIndex, Status } from "./types";
 
 // No cache-busting: all users should share the Cloudflare / browser cache.
-export async function getJSON(url: string, signal?: AbortSignal): Promise<FetchResult> {
+export async function getJSON(url: string, signal?: AbortSignal, cache?: RequestCache): Promise<FetchResult> {
   try {
-    const r = await fetch(url, { signal });
+    const r = await fetch(url, cache ? { signal, cache } : { signal });
     let body: unknown = null;
     try { body = await r.json(); } catch { /* Cloudflare error pages are HTML; keep the status */ }
     // Server time, if the API exposes it (Access-Control-Expose-Headers: Date).
@@ -52,57 +52,67 @@ export async function fetchStatus(): Promise<Status | null> {
   return r.status === 200 && r.body && typeof r.body === "object" ? (r.body as Status) : null;
 }
 
-// Static files change only with a new GTFS: fetch each once per page load. Per-line route files are
+// Static files change only with a new GTFS: the state keeps them and revalidates them on a version change
+// (status gtfs_version), while a stale cached copy stays as the offline fallback. Per-line route files are
 // LRU-bounded so browsing many lines does not retain every static file for the whole session.
-const memo = new Map<string, Promise<unknown>>();
-function once<T>(key: string, load: () => Promise<T>): Promise<T> {
-  let p = memo.get(key) as Promise<T> | undefined;
-  if (!p) {
-    p = load();
-    memo.set(key, p);
-    p.catch(() => { if (memo.get(key) === p) memo.delete(key); });
+interface StaticEntry<T> { p: Promise<T>; stale: boolean }
+const memo = new Map<string, StaticEntry<unknown>>();
+const lineMemo = new Map<string, StaticEntry<unknown>>();
+function cached<T>(cache: Map<string, StaticEntry<unknown>>, key: string, load: () => Promise<T>, fresh: boolean, cap = Infinity, touch = false): Promise<T> {
+  const prev = cache.get(key) as StaticEntry<T> | undefined;
+  if (prev && !fresh && !prev.stale) {
+    if (touch) {   // newest last: the first key is the oldest
+      cache.delete(key);
+      cache.set(key, prev);
+    }
+    return prev.p;
   }
-  return p;
-}
-
-const lineMemo = new Map<string, Promise<unknown>>();
-function onceLine<T>(key: string, load: () => Promise<T>, cap: number): Promise<T> {
-  let p = lineMemo.get(key) as Promise<T> | undefined;
-  if (p) {
-    lineMemo.delete(key);   // newest last: the first key is the oldest
-    lineMemo.set(key, p);
-    return p;
-  }
-  p = load();
-  lineMemo.set(key, p);
-  p.catch(() => { if (lineMemo.get(key) === p) lineMemo.delete(key); });
-  while (lineMemo.size > cap) {
-    const oldest = lineMemo.keys().next().value;
+  const entry: StaticEntry<T> = { p: load(), stale: false };
+  if (prev) cache.delete(key);
+  cache.set(key, entry);
+  entry.p.catch(() => {
+    if (cache.get(key) !== entry) return;
+    if (prev) {
+      cache.delete(key);
+      cache.set(key, { p: prev.p, stale: true });
+    } else cache.delete(key);
+  });
+  while (cache.size > cap) {
+    const oldest = cache.keys().next().value;
     if (oldest === undefined || oldest === key) break;
-    lineMemo.delete(oldest);
+    cache.delete(oldest);
   }
-  return p;
+  // A stale entry asked again offline keeps answering with its old copy and stays stale for a retry.
+  return prev && !fresh ? entry.p.catch(() => prev.p) : entry.p;
+}
+const once = <T>(key: string, load: () => Promise<T>, fresh = false) => cached(memo, key, load, fresh);
+const onceLine = <T>(key: string, load: () => Promise<T>, cap: number, fresh = false) => cached(lineMemo, key, load, fresh, cap, true);
+
+// Called when a new GTFS goes live: the loaded line files are revalidated on their next read, keeping the
+// old copy offline.
+export function invalidateLineStatics(): void {
+  for (const e of lineMemo.values()) e.stale = true;
 }
 
 const isObj = (b: unknown): b is Record<string, unknown> => !!b && typeof b === "object" && !Array.isArray(b);
 
 // A 200 with JSON of another shape (a proxy's error page, a captive portal) is a failure, not data.
-async function staticJSON<T>(url: string, ok: (b: Record<string, unknown>) => boolean): Promise<T> {
+async function staticJSON<T>(url: string, ok: (b: Record<string, unknown>) => boolean, fresh = false): Promise<T> {
   // A timeout: a stalled request would stay memoized (once), and every later load would wait on it.
-  const r = await getJSON(url, AbortSignal.timeout(20_000));
+  const r = await getJSON(url, AbortSignal.timeout(20_000), fresh ? "no-cache" : undefined);
   // status: a 404 means the file does not exist (an unknown line); 0 means offline.
   if (r.status !== 200 || !isObj(r.body)) throw Object.assign(new Error(`HTTP ${r.status}: ${url}`), { status: r.status });
   if (!ok(r.body)) throw new Error(`Unexpected shape: ${url}`);
   return r.body as T;
 }
 
-export const fetchLines = () =>
+export const fetchLines = (fresh = false) =>
   once("lines", async (): Promise<LinesIndex> =>
-    import.meta.env.VITE_MOCK === "1" ? (await import("./mock")).mockLines() : staticJSON(`${STATIC_BASE}/lines.json`, b => Array.isArray(b.lines) && b.lines.length > 0));
+    import.meta.env.VITE_MOCK === "1" ? (await import("./mock")).mockLines() : staticJSON(`${STATIC_BASE}/lines.json`, b => Array.isArray(b.lines) && b.lines.length > 0, fresh), fresh);
 
-export const fetchLineStatic = (line: string) =>
+export const fetchLineStatic = (line: string, fresh = false) =>
   onceLine("line:" + line, async (): Promise<LineStatic> =>
-    import.meta.env.VITE_MOCK === "1" ? (await import("./mock")).mockLineStatic(line) : staticJSON(lineStaticUrl(line), b => isObj(b.variants) && isObj(b.stops)), 48);
+    import.meta.env.VITE_MOCK === "1" ? (await import("./mock")).mockLineStatic(line) : staticJSON(lineStaticUrl(line), b => isObj(b.variants) && isObj(b.stops), fresh), 48, fresh);
 
 // The cards' data goes through one cache: a card opened again shows the last answer at once (peek)
 // and asks again only past the server's cache time.
@@ -119,12 +129,7 @@ export async function fetchSchedule(line: string, signal?: AbortSignal): Promise
 // Trains on the map (trains.ts): the vehicles of both networks, and the run of a tapped train.
 export async function fetchTrains(kind: "metro" | "suburban", signal?: AbortSignal): Promise<FetchResult> {
   if (import.meta.env.VITE_MOCK === "1") return (await import("./mock")).mockTrains(kind);
-  return getJSON(kind === "metro" ? stasyVehiclesUrl : suburbanVehiclesUrl, signal);
-}
-
-// The metro/tram runs of /v2 with their knots (trains.ts railMotions); none in the mock.
-export async function fetchRailMotion(signal?: AbortSignal): Promise<FetchResult | null> {
-  return import.meta.env.VITE_MOCK === "1" ? null : getJSON(railMotionUrl, signal);
+  return getJSON(kind === "metro" ? railVehiclesUrl : suburbanVehiclesUrl, signal);
 }
 
 // A bus stop's lines and live arrivals (backend, cached 15 s), shared like the rail boards.

@@ -238,6 +238,14 @@ describe("titleCase", () => {
     expect(titleCase("ΑΕΡΟΔΡΟΜΙΟ-ΓΑΖΙ")).toBe("Αεροδρόμιο-Γάζι");
     expect(titleCase("ΓΑΖΙΑΣ")).toBe("Γαζίας");
   });
+  it("keeps Heraklion stop and school-line words in parity with the app", () => {
+    expect(titleCase("ΔΟΥΚΟΣ ΜΠΟΦΟΡ")).toBe("Δουκός Μποφόρ");
+    expect(titleCase("ΠΡΩΙ")).toBe("Πρωί");
+  });
+  it("keeps recorded Athens stop-name words in parity with the app", () => {
+    expect(titleCase("ΤΕΡΜΑ ΑΠΟΒΙΒΑΣΗΣ ΑΜΠΕΛΟΚΗΠΟΙ")).toBe("Τέρμα Αποβίβασης Αμπελόκηποι");
+    expect(titleCase("ΣΤ. ΠΑΝΟΡΜΟΥ (ΠΡΟΣ ΕΥΑΓΓΕΛΙΣΜΟ)")).toBe("Στ. Πανόρμου (Προς Ευαγγελισμό)");
+  });
   it("acronyms stay in capitals", () => {
     expect(titleCase("ΙΚΑ ΚΥΨΕΛΗΣ")).toBe("ΙΚΑ Κυψέλης");
     expect(titleCase("ΣΤ. ΗΣΑΠ")).toBe("Στ. ΗΣΑΠ");

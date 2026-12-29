@@ -34,6 +34,8 @@ type Net = {
   edit(match: RegExp, change: (body: any) => any): void;
   // Requests whose URL matches fail as if there were no network.
   fail(match: RegExp): void;
+  // Requests whose URL matches wait for the returned release() before getting their recorded answer.
+  hold(match: RegExp): () => void;
   missing: string[]; // off-site URLs the recording has no answer for (answered 404)
   errors: string[]; // console errors and uncaught exceptions of the page
 };
@@ -116,6 +118,16 @@ export const test = base.extend<{ net: Net }>({
       },
       fail(match) {
         rules.push({ match, run: r => r.abort("internetdisconnected") });
+      },
+      hold(match) {
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        rules.push({ match, run: async (r, recorded) => {
+          await gate;
+          if (recorded) return fulfill(r, recorded);
+          return r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_recorded"}' });
+        } });
+        return release;
       },
     };
     await use(net);

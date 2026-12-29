@@ -1,7 +1,6 @@
-// Trains on the map, from the backend: metro and tram placed from the STASY timetable (no live
-// data exists: GET /v1/rail/stasy/vehicles gives the two stops each train runs between, with their
-// times, and the client moves it on its own clock), and the Proastiakos with its GPS positions
-// (GET /v1/rail/suburban/vehicles, railway.gov.gr's train tracker).
+// Trains on the map, from the backend /v2: metro and tram placed from the STASY timetable
+// (GET /v2/vehicles/rail gives each run's track and knots, and the client moves it on its own clock),
+// and the Proastiakos with its GPS positions (GET /v2/vehicles/suburban, railway.gov.gr's tracker).
 
 import { API_BASE } from "./config";
 import { ageLabel } from "./format";
@@ -20,17 +19,79 @@ export interface SuburbanTrain {
 }
 export interface SuburbanStop { id: string; name: string; t: string; at: number; platform: string | null; delay_min: number | null }
 export interface SuburbanRun { train: string; from: string; to: string; status: string; delay_min: number | null; stops: SuburbanStop[] }
-// The trains the map can place: a metro train between two stops with positions, a Proastiakos train with its own.
-const at = (p: unknown) => !!p && typeof p === "object" && Number.isFinite((p as { lat: unknown }).lat) && Number.isFinite((p as { lon: unknown }).lon);
-export function validTrains(kind: "metro" | "suburban", list: unknown[]): unknown[] {
-  return list.filter(v => (kind === "metro" ? at((v as StasyVehicle | null)?.from) && at((v as StasyVehicle).to) : at(v)));
-}
 export type TrainSel = { kind: "metro" | "suburban"; id: string };
 export interface RailMotion { track: Track; knots: [number, number][] }   // knots: [metres along track, unix s]
 
-export const stasyVehiclesUrl = `${API_BASE}/v1/rail/stasy/vehicles`;
-export const suburbanVehiclesUrl = `${API_BASE}/v1/rail/suburban/vehicles`;
-export const railMotionUrl = `${API_BASE}/v2/vehicles/rail`;
+export const railVehiclesUrl = `${API_BASE}/v2/vehicles/rail`;
+export const suburbanVehiclesUrl = `${API_BASE}/v2/vehicles/suburban`;
+
+// The operator colours of the STASY lines (public/metro.json), until its file is loaded.
+const RAIL_COLORS: Record<string, string> = { M1: "#00a651", M2: "#e30613", M3: "#0072bc", T6: "#f39200", T7: "#f39200" };
+const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const isPair = (p: unknown): p is [number, number] => Array.isArray(p) && p.length >= 2 && num(p[0]) && num(p[1]);
+const validKnots = (ks: unknown[]): ks is [number, number][] =>
+  ks.every(isPair) && ks.every((k, i) => i === 0 || k[1] > (ks[i - 1] as [number, number])[1]);
+type V2Pos = { kind?: unknown; lat?: unknown; lon?: unknown; bearing?: unknown; at?: unknown };
+type V2Motion = { speed?: unknown };
+type V2Row = {
+  id?: unknown; line?: unknown; run?: unknown; mode?: unknown; headsign?: unknown; label?: unknown;
+  position?: V2Pos | null; delay_s?: unknown; next_stop?: unknown; motion?: V2Motion | null;
+};
+const nativeOf = (id: string) => id.slice(id.indexOf(":") + 1);
+const tripOf = (run: unknown, fallback: string) => {
+  const s = typeof run === "string" ? run : fallback;
+  return s.split(":")[2] ?? "";
+};
+
+// GET /v2/vehicles/rail for the map: metro and tram trains; their runs' knots come from railMotions.
+export function stasyFromV2(body: unknown, colors: Record<string, string> = {}): StasyVehicle[] {
+  const list = (body as { vehicles?: unknown } | null)?.vehicles;
+  if (!Array.isArray(list)) return [];
+  const out: StasyVehicle[] = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const v = raw as V2Row;
+    if (v.mode !== "metro" && v.mode !== "tram") continue;
+    const id = typeof v.id === "string" ? v.id : "";
+    const line = typeof v.line === "string" && v.line.startsWith("stasy:") ? nativeOf(v.line) : "";
+    const trip = tripOf(v.run, id);
+    const p = v.position;
+    if (!id || !line || !trip || !p || typeof p !== "object" || !num(p.lat) || !num(p.lon) || !num(p.at)) continue;
+    // The /v2 knots place the train; the old from/to pair is kept as a same-place fallback.
+    const place = { name: typeof v.next_stop === "string" ? v.next_stop : "", lat: p.lat, lon: p.lon, at: p.at };
+    out.push({
+      trip, line, route_color: colors[line] ?? RAIL_COLORS[line] ?? "#666666",
+      headsign: typeof v.headsign === "string" ? v.headsign : "", from: place, to: place,
+    });
+  }
+  return out;
+}
+
+// GET /v2/vehicles/suburban for the map: the Proastiakos GPS trains of the three corridors.
+export function suburbanFromV2(body: unknown): SuburbanTrain[] {
+  const list = (body as { vehicles?: unknown } | null)?.vehicles;
+  if (!Array.isArray(list)) return [];
+  const out: SuburbanTrain[] = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const v = raw as V2Row;
+    if (v.mode !== "suburban") continue;
+    const id = typeof v.id === "string" ? v.id : "";
+    const line = typeof v.line === "string" && v.line.startsWith("proastiakos:") ? nativeOf(v.line) : "";
+    const label = typeof v.label === "string" && v.label.trim() ? v.label.trim() : nativeOf(id);
+    const p = v.position;
+    if (!id || !line || !label || !p || p.kind !== "gps" || !num(p.lat) || !num(p.lon) || !num(p.at)) continue;
+    const speed = v.motion && typeof v.motion === "object" && num(v.motion.speed) ? v.motion.speed * 3.6 : 0;
+    out.push({
+      train: label, corridor: line, service: "Suburban", lat: p.lat, lon: p.lon,
+      course: num(p.bearing) ? p.bearing : null, speed_kmh: speed,
+      delay_min: num(v.delay_s) ? v.delay_s / 60 : null,
+      from: "", to: typeof v.headsign === "string" ? v.headsign : "",
+      next_station: typeof v.next_stop === "string" ? v.next_stop : "", position_at: p.at,
+    });
+  }
+  return out;
+}
 
 export const STALE_S = 90;    // an older GPS fix is drawn faded
 export const OLD_S = 600;     // an older one is not drawn
@@ -64,9 +125,12 @@ export function knotMetres(knots: [number, number][], t: number): number {
 export function runIds(body: unknown): Record<string, string> {
   const list = (body as { vehicles?: unknown } | null)?.vehicles;
   const out: Record<string, string> = {};
-  if (Array.isArray(list)) for (const v of list) {
-    const trip = typeof v?.run === "string" ? v.run.split(":")[2] : undefined;
-    if (trip && typeof v.id === "string") out[trip] = v.id;
+  if (Array.isArray(list)) for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const v = raw as V2Row;
+    const id = typeof v.id === "string" ? v.id : "";
+    const trip = tripOf(v.run, id);
+    if (trip && id) out[trip] = id;
   }
   return out;
 }
@@ -75,11 +139,18 @@ export function railMotions(body: unknown): Record<string, RailMotion> {
   const list = (body as { vehicles?: unknown } | null)?.vehicles;
   const out: Record<string, RailMotion> = {};
   if (!Array.isArray(list)) return out;
-  for (const v of list) {
-    const trip = typeof v?.run === "string" ? v.run.split(":")[2] : undefined, m = v?.motion;
-    if (!trip || !m || !Array.isArray(m.knots) || !m.knots.length) continue;
-    const track: Track = [...(m.path ?? []), ...(m.path_beyond ?? [])];
-    if (track.length >= 2) out[trip] = { track, knots: m.knots };
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const v = raw as V2Row & { motion?: unknown };
+    const id = typeof v.id === "string" ? v.id : "";
+    const trip = tripOf(v.run, id);
+    const m = v.motion as { path?: unknown; path_beyond?: unknown; knots?: unknown } | null | undefined;
+    if (!trip || !m || typeof m !== "object" || !Array.isArray(m.knots) || !m.knots.length) continue;
+    const path = m.path == null ? [] : Array.isArray(m.path) ? m.path : null;
+    const beyond = m.path_beyond == null ? [] : Array.isArray(m.path_beyond) ? m.path_beyond : null;
+    if (!path || !beyond || !validKnots(m.knots) || ![...path, ...beyond].every(isPair)) continue;
+    const track = [...path, ...beyond] as Track;
+    if (track.length >= 2) out[trip] = { track, knots: m.knots as [number, number][] };
   }
   return out;
 }

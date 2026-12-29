@@ -51,6 +51,10 @@ EXTRA = ["υμηττός", "υμηττού", "καισαριανή", "καισα
          "πολυδένδρι", "δροσούπολης", "ζωφριά", "ανάκασα", "ζεφύρι"]
 GREEK = re.compile(r"[Ͱ-Ͽἀ-῿]+")
 LINES_URL = "https://angelospk.github.io/staseis-rt/static/v1/lines.json"
+# Words of stop and line names from the API that public/*.json and the feed do not contain (Heraklion stops and
+# school lines, recorded Athens stops); keep the words the old table had.
+ALWAYS = ["αποβίβασης", "αριστοτέλειο", "δουκός", "εκπαιδευτήριο", "ευαγγελισμό", "μποφόρ", "πρωί", "σέρρες",
+          "τσουκαλάς", "φόρου"]
 
 def words_in(text: str) -> set[str]:
     # Words in capitals of two letters or more: those titleCase turns into names.
@@ -98,6 +102,8 @@ def main() -> None:
     for w in EXTRA:
         if fold(w) in wanted:
             best[fold(w)] = (1 << 40, w)
+    for w in ALWAYS:
+        best[fold(w)] = (1 << 40, w)
     # Only the words whose most used spelling has an accent (a monosyllable has none to give).
     out = sorted({w for _, w in best.values() if has_accent(w)}, key=fold)
     json.dump(out, open("src/lib/accents.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PALETTE } from "../src/lib/lineColors";
 import { AppState, type TripFollow } from "../src/lib/state.svelte";
+import { fetchLines } from "../src/lib/api";
 import { busStopCard, routeCard, stationCard } from "../src/lib/legacy";
 import type { MetroData } from "../src/lib/metro";
 
@@ -990,6 +991,286 @@ describe("AppState connection notice", () => {
     await pending;
     expect(app.statusFailed).toBe(false);
     vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+});
+
+describe("AppState static data revalidation", () => {
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  it("revalidates the line index and already-loaded line files when the status GTFS version changes", async () => {
+    let ver = "v1", linesCalls = 0, staticCalls = 0, offline = false, staticDown = false;
+    const linesBody = (v: string) => ({ gtfs_version: v, lines: [{ id: "QA-RV", name: `N-${v}`, name_en: "", color: "#000000", text_color: "#ffffff", kind: "bus" }] });
+    const staticBody = (v: string) => ({ id: "QA-RV", variants: { v1: { headsign: `H-${v}`, direction: 0, shape: [], stops: [] } }, stops: {} });
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.endsWith("/lines.json")) {
+        linesCalls++;
+        if (offline) throw new TypeError("offline");
+        return new Response(JSON.stringify(linesBody(ver)), { status: 200 });
+      }
+      if (u.endsWith("/lines/QA-RV.json")) {
+        staticCalls++;
+        if (offline || staticDown) return new Response("", { status: 503 });
+        return new Response(JSON.stringify(staticBody(ver)), { status: 200 });
+      }
+      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: ver, gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
+      return new Response("no", { status: 404 });
+    });
+    await fetchLines(true);   // replace any pending memo left by an earlier test
+    const app = new AppState();
+    const priv = app as unknown as { loadLines(): void; loadStatic(id: string): void; refreshStatus(): Promise<void> };
+    priv.loadLines();
+    priv.loadStatic("QA-RV");
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.lines[0].name).toBe("N-v1");
+    expect(app.statics["QA-RV"].variants.v1.headsign).toBe("H-v1");
+    expect([linesCalls, staticCalls]).toEqual([1, 1]);
+    // Same GTFS version: nothing is re-fetched.
+    await priv.refreshStatus();
+    for (let i = 0; i < 6; i++) await tick();
+    expect([linesCalls, staticCalls]).toEqual([1, 1]);
+    // A new version while offline: the old line index and consumed route file stay.
+    ver = "v2"; offline = true;
+    await priv.refreshStatus();
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.lines[0].name).toBe("N-v1");
+    expect(app.statics["QA-RV"].variants.v1.headsign).toBe("H-v1");
+    expect(linesCalls).toBe(2);
+    // Back online, but the static host is down: the index updates, the old route file stays and retries.
+    offline = false; staticDown = true;
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.lines[0].name).toBe("N-v2");
+    expect(app.statics["QA-RV"].variants.v1.headsign).toBe("H-v1");
+    expect([linesCalls, staticCalls]).toEqual([3, 2]);
+    expect(app.staticEpoch).toBe(1);
+    // The next status check has the same version and retries the pending consumed file.
+    staticDown = false;
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.statics["QA-RV"].variants.v1.headsign).toBe("H-v2");
+    expect([linesCalls, staticCalls]).toEqual([3, 3]);
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+
+  it("retries a stale lines.json on the next status check without an immediate loop", async () => {
+    let linesVersion = "v1", linesCalls = 0;
+    const linesFor = (ver: string) => ({ gtfs_version: ver, lines: [{ id: "QA-LAG", name: ver === "v2" ? "new" : "old", name_en: "", color: "#000000", text_color: "#ffffff", kind: "bus" }] });
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.endsWith("/lines.json")) { linesCalls++; return new Response(JSON.stringify(linesFor(linesVersion)), { status: 200 }); }
+      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: "v2", gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
+      return new Response("no", { status: 404 });
+    });
+    await fetchLines(true);
+    const app = new AppState();
+    const priv = app as unknown as { loadLines(): void; refreshStatus(): Promise<void> };
+    priv.loadLines();
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.lines[0].name).toBe("old");
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(linesCalls).toBe(2);   // one revalidation; the CDN still returned the old 200
+    expect(app.lines[0].name).toBe("old");
+    linesVersion = "v2";
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(linesCalls).toBe(3);   // the next status check retried and got the new version
+    expect(app.lines[0].name).toBe("new");
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(linesCalls).toBe(3);   // in sync now: no extra fetch
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+
+  it("keeps a consumed route file on a 404 while the line is still listed, and retries", async () => {
+    let ver = "v1", staticStatus = 200, heads = "old", linesCalls = 0, staticCalls = 0;
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.endsWith("/lines.json")) {
+        linesCalls++;
+        return new Response(JSON.stringify({ gtfs_version: ver, lines: [{ id: "QA-404", name: `N-${ver}`, name_en: "", color: "#000", text_color: "#fff", kind: "bus" }] }), { status: 200 });
+      }
+      if (u.endsWith("/lines/QA-404.json")) {
+        staticCalls++;
+        if (staticStatus !== 200) return new Response("", { status: staticStatus });
+        return new Response(JSON.stringify({ id: "QA-404", variants: { v: { headsign: heads, direction: 0, shape: [], stops: [] } }, stops: {} }), { status: 200 });
+      }
+      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: ver, gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
+      return new Response("no", { status: 404 });
+    });
+    await fetchLines(true);
+    const app = new AppState();
+    const priv = app as unknown as { loadLines(): void; loadStatic(id: string): void; refreshStatus(): Promise<void> };
+    priv.loadLines();
+    priv.loadStatic("QA-404");
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.statics["QA-404"].variants.v.headsign).toBe("old");
+    ver = "v2"; staticStatus = 404; heads = "new";
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.lines[0].name).toBe("N-v2");
+    expect(app.statics["QA-404"].variants.v.headsign).toBe("old");   // kept while listed
+    expect([linesCalls, staticCalls]).toEqual([2, 2]);
+    staticStatus = 200;
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.statics["QA-404"].variants.v.headsign).toBe("new");
+    expect([linesCalls, staticCalls]).toEqual([2, 3]);
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+
+  it("discards a late route response started before the GTFS epoch changed", async () => {
+    let calls = 0, resolveOld!: (r: Response) => void;
+    const body = (headsign: string) => JSON.stringify({ id: "QA-LATE", variants: { v: { headsign, direction: 0, shape: [], stops: [] } }, stops: {} });
+    vi.stubGlobal("fetch", (u: string) => {
+      if (u.endsWith("/lines/QA-LATE.json")) {
+        calls++;
+        if (calls === 1) return new Promise<Response>(r => { resolveOld = r; });
+        return Promise.resolve(new Response(body("new"), { status: 200 }));
+      }
+      return Promise.resolve(new Response("no", { status: 404 }));
+    });
+    const app = new AppState();
+    const priv = app as unknown as { loadStatic(id: string, fresh?: boolean): void };
+    priv.loadStatic("QA-LATE");
+    app.staticEpoch = 1;
+    priv.loadStatic("QA-LATE", true);
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.statics["QA-LATE"].variants.v.headsign).toBe("new");
+    resolveOld(new Response(body("old"), { status: 200 }));
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.statics["QA-LATE"].variants.v.headsign).toBe("new");
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+
+  it("keeps a pending route retry when the line is reopened offline", async () => {
+    let ver = "v1", staticDown = false, staticCalls = 0;
+    const lines = (v: string) => ({ gtfs_version: v, lines: [{ id: "QA-PEND", name: `N-${v}`, name_en: "", color: "#000", text_color: "#fff", kind: "bus" }] });
+    const stat = (v: string) => ({ id: "QA-PEND", variants: { v1: { headsign: `H-${v}`, direction: 0, shape: [], stops: [] } }, stops: {} });
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.endsWith("/lines.json")) return new Response(JSON.stringify(lines(ver)), { status: 200 });
+      if (u.endsWith("/lines/QA-PEND.json")) {
+        staticCalls++;
+        return staticDown ? new Response("", { status: 503 }) : new Response(JSON.stringify(stat(ver)), { status: 200 });
+      }
+      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: ver, gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
+      return new Response("no", { status: 404 });
+    });
+    await fetchLines(true);
+    const app = new AppState();
+    const priv = app as unknown as { loadLines(): void; loadStatic(id: string): void; refreshStatus(): Promise<void>; staticPending: Set<string> };
+    priv.loadLines();
+    priv.loadStatic("QA-PEND");
+    for (let i = 0; i < 6; i++) await tick();
+    expect(app.statics["QA-PEND"].variants.v1.headsign).toBe("H-v1");
+    ver = "v2"; staticDown = true;
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(priv.staticPending.has("QA-PEND")).toBe(true);
+    expect(staticCalls).toBe(2);
+    // Reopening the line while the host still fails must use the network, not cancel the retry with the old copy.
+    priv.loadStatic("QA-PEND");
+    for (let i = 0; i < 8; i++) await tick();
+    expect(priv.staticPending.has("QA-PEND")).toBe(true);
+    expect(app.statics["QA-PEND"].variants.v1.headsign).toBe("H-v1");
+    expect(staticCalls).toBe(3);
+    staticDown = false;
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.statics["QA-PEND"].variants.v1.headsign).toBe("H-v2");
+    expect(priv.staticPending.has("QA-PEND")).toBe(false);
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+
+  it("moves stale focus and an open route card to the new file's variants", async () => {
+    let ver = "v1";
+    const lines = (v: string) => ({ gtfs_version: v, lines: [{ id: "QA-VAR", name: `N-${v}`, name_en: "", color: "#000", text_color: "#fff", kind: "bus" }] });
+    const stat = (v: string) => v === "v1"
+      ? { id: "QA-VAR", variants: { A: { headsign: "old", direction: 0, shape: [[38, 23], [38, 23.01]], stops: ["S1"] } }, stops: { S1: { name: "Α", lat: 38, lon: 23 } } }
+      : { id: "QA-VAR", variants: { B: { headsign: "new", direction: 0, shape: [[38, 23], [38, 23.02]], stops: ["S2"] }, C: { headsign: "other", direction: 1, shape: [[38, 23], [38, 23.03]], stops: ["S3"] } }, stops: { S2: { name: "Β", lat: 38, lon: 23 }, S3: { name: "Γ", lat: 38, lon: 23 } } };
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.endsWith("/lines.json")) return new Response(JSON.stringify(lines(ver)), { status: 200 });
+      if (u.endsWith("/lines/QA-VAR.json")) return new Response(JSON.stringify(stat(ver)), { status: 200 });
+      if (u.endsWith("/v1/status")) return new Response(JSON.stringify({ ok: true, gtfs_version: ver, gtfs_expires: "2027-01-01", updated_at: 1, lines_active: 1, budget_rps: 4 }), { status: 200 });
+      return new Response("no", { status: 404 });
+    });
+    await fetchLines(true);
+    const app = new AppState();
+    const priv = app as unknown as { loadLines(): void; loadStatic(id: string): void; refreshStatus(): Promise<void> };
+    priv.loadLines();
+    priv.loadStatic("QA-VAR");
+    for (let i = 0; i < 6; i++) await tick();
+    expect(Object.keys(app.statics["QA-VAR"].variants)).toEqual(["A"]);
+    app.focus = { "QA-VAR": ["A"] };
+    app.selection = { kind: "route", line: "QA-VAR", variant: "A" };
+    app.stack = [routeCard("QA-VAR", "A")];
+    (app as unknown as { nav: { replaceTop(c: unknown): void } }).nav = { replaceTop: c => { app.stack = [c as typeof app.stack[number]]; } };
+    ver = "v2";
+    await priv.refreshStatus();
+    for (let i = 0; i < 8; i++) await tick();
+    expect(app.focus["QA-VAR"]).toBeUndefined();
+    expect(app.selection).toEqual({ kind: "route", line: "QA-VAR", variant: "B" });
+    const topCard = app.stack.at(-1);
+    expect(topCard?.kind).toBe("line");
+    if (topCard?.kind === "line") {
+      expect(topCard.pattern).toBeUndefined();
+      expect(topCard.dir).toBe(0);
+    }
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+  });
+
+  it("keeps the last trains on malformed rail rows and continues polling after a bad motion", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("document", { hidden: false, visibilityState: "visible", addEventListener: () => {}, querySelector: () => null });
+      const rail = JSON.parse(readFileSync(new URL("./fixtures/v2/rail-vehicles.json", import.meta.url), "utf8"));
+      const sub = JSON.parse(readFileSync(new URL("./fixtures/v2/suburban-vehicles.json", import.meta.url), "utf8"));
+      let railBody: unknown = rail, subBody: unknown = sub;
+      vi.stubGlobal("fetch", async (u: string) => {
+        if (u.endsWith("/v2/vehicles/rail")) return new Response(JSON.stringify(railBody), { status: 200 });
+        if (u.endsWith("/v2/vehicles/suburban")) return new Response(JSON.stringify(subBody), { status: 200 });
+        return new Response("{}", { status: 200 });
+      });
+      const app = new AppState();
+      const priv = app as unknown as { startTrains(): void };
+      priv.startTrains();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(app.stasyTrains.length).toBe(5);
+      expect(Object.keys(app.stasyMotion).length).toBe(5);
+      expect(app.suburbanTrains.length).toBe(3);
+      // A warming_up /v2 body is not a genuine empty answer: it must not clear the last snapshot.
+      railBody = { sources: [{ id: "stasy", state: "warming_up", updated_at: null }], vehicles: [] };
+      subBody = { sources: [{ id: "proastiakos", state: "warming_up", updated_at: null }], vehicles: [] };
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(app.stasyTrains.length).toBe(5);
+      expect(Object.keys(app.stasyMotion).length).toBe(5);
+      expect(app.suburbanTrains.length).toBe(3);
+      // Malformed non-empty rows keep the previous snapshot.
+      railBody = { vehicles: [{}] };
+      subBody = { vehicles: [{}] };
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(app.stasyTrains.length).toBe(5);
+      expect(Object.keys(app.stasyMotion).length).toBe(5);
+      expect(app.suburbanTrains.length).toBe(3);
+      // A bad motion path drops that motion but does not stop the metro poll.
+      const bad = JSON.parse(JSON.stringify(rail));
+      bad.vehicles = bad.vehicles.slice(0, 2);
+      bad.vehicles[0].motion.path = {};
+      railBody = bad;
+      subBody = { vehicles: sub.vehicles.slice(0, 1) };
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(app.stasyTrains.length).toBe(2);
+      expect(Object.keys(app.stasyMotion).length).toBe(1);
+      expect(app.suburbanTrains.length).toBe(1);
+      // A genuinely empty array clears the layer.
+      railBody = { vehicles: [] };
+      subBody = { vehicles: [] };
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(app.stasyTrains).toEqual([]);
+      expect(app.stasyMotion).toEqual({});
+      expect(app.suburbanTrains).toEqual([]);
+      app.setTrainsOn(false);
+      vi.stubGlobal("fetch", () => new Promise(() => {}));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
