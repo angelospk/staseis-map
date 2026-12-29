@@ -74,6 +74,29 @@
   const chipOk = (modes: string[]) => !chips.length || modes.some(m => { const c = chipOf(m); return !!c && chips.includes(c); });
   const empty = $derived(!query.trim());
   const loading = $derived(!failed && (!lines.length || !stops.length));
+  const totalHits = $derived(
+    Math.min(cityHits.length, 3) +
+    foundLines.length +
+    foundStops.length +
+    foundMuniLines.length +
+    foundMuniStops.length +
+    foundPlaces.length
+  );
+  const statusText = $derived.by(() => {
+    if (!isOpen) return "";
+    if (failed && !saveHomeMode) return "Δεν φόρτωσε η λίστα.";
+    if (!saveHomeMode && loading && !empty) return "Φόρτωση…";
+    if (empty) return "";
+    if (placesBusy && totalHits === 0) return "Αναζήτηση μερών…";
+    if (totalHits === 0) {
+      const short = query.trim().length < (kind === "places" || saveHomeMode ? 3 : 2);
+      if (short && (kind === "all" || kind === "places" || saveHomeMode)) return "Γράψε λίγο ακόμα.";
+      if (kind === "places" && chips.length) return "Τα μέρη δεν έχουν μέσο: πάτα «Όλα».";
+      return `Τίποτα για «${query.trim()}».`;
+    }
+    const base = totalHits === 1 ? "1 αποτέλεσμα" : `${totalHits} αποτελέσματα`;
+    return placesBusy ? `${base} (αναζήτηση μερών…)` : base;
+  });
 
   // Opening (not a change of kind): a native modal dialog (the page behind it is inert), the indexes (once), the
   // recent picks, the focus.
@@ -313,7 +336,7 @@
   {@const bd = badge(id, label)}
   {@const on = app.isFavLine(id)}
   <li class="row">
-    <button type="button" class="pick" onclick={() => openLine(id, bd.text)}>
+    <button type="button" class="pick" role="option" aria-selected="false" onclick={() => openLine(id, bd.text)}>
       <span class="pill" style:--c={bd.bg} style:--t={bd.fg}>{bd.text}</span>
       <span class="name">{tc(name ?? "")}</span>
     </button>
@@ -332,7 +355,7 @@
 
 {#snippet stopRow(s: StopEntry)}
   <li class="row">
-    <button type="button" class="pick" onclick={() => openStop(s[0], s[1])}>
+    <button type="button" class="pick" role="option" aria-selected="false" onclick={() => openStop(s[0], s[1])}>
       <span class="modes">{#each stopModes(s) as c (c)}<Icon name={c} />{/each}</span>
       <span class="name">{tc(s[1])}<Toward dir={towardsOfId(app.stopIx, s[0])} sep /><small>{s[5].slice(0, 6).map(id => byId.get(id)?.label ?? native(id)).join(" · ")}{s[5].length > 6 ? " …" : ""}</small></span>
     </button>
@@ -342,7 +365,7 @@
 {#snippet placeRow(p: Place)}
   {@const sp = savedPlaceOf(app.savedPlaces, p)}
   <li class="row">
-    <button type="button" class="pick" onclick={() => openPlace(p)}>
+    <button type="button" class="pick" role="option" aria-selected="false" onclick={() => openPlace(p)}>
       <span class="modes">{#if sp}<span class="emoji" aria-hidden="true">{savedPlaceEmoji(sp)}</span>{:else}<Icon name={p.kind === "area" || p.kind === "street" ? p.kind : "pin"} />{/if}</span>
       <span class="name">{p.label}{#if p.hint}<small>{p.hint}</small>{/if}</span>
     </button>
@@ -364,6 +387,7 @@
       <div class="top">
         <div class="field" class:has-q={!!query}>
           <input bind:this={input} bind:value={query} type="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
+            role="combobox" aria-autocomplete="list" aria-expanded={isOpen} aria-controls="search-results"
             placeholder={saveHomeMode ? "Γράψε διεύθυνση ή περιοχή" : "Στάση, γραμμή ή μέρος, π.χ. Σύνταγμα, 040"}
             aria-label={savePlaceKind === "work" ? "Αναζήτηση δουλειάς" : savePlaceKind === "home" ? "Αναζήτηση σπιτιού" : "Αναζήτηση γραμμής, στάσης ή μέρους"}
             aria-activedescendant={activeId} />
@@ -389,7 +413,8 @@
         {/each}
       </div>
       {/if}
-      <div class="results" aria-live="polite" bind:this={resultsEl} {@attach bindResultsDrag}>
+      <div class="sr" role="status" aria-live="polite" aria-atomic="true">{statusText}</div>
+      <div id="search-results" class="results" role="listbox" aria-label="Αποτελέσματα αναζήτησης" bind:this={resultsEl} {@attach bindResultsDrag}>
         {#if failed && !saveHomeMode}
           <p class="muted">Δεν φόρτωσε η λίστα. <button type="button" class="link" onclick={load}>Δοκίμασε ξανά</button></p>
         {:else if !saveHomeMode && loading && !empty}
@@ -399,7 +424,7 @@
         {#if cityHits.length}
           <div class="citysug" role="group" aria-label="Πόλη">
             {#each cityHits.slice(0, 3) as id (id)}
-              <button type="button" class="cityhit" onclick={() => changeCity(id)} aria-label="Αλλαγή πόλης: {CITIES[id].name}">
+              <button type="button" class="cityhit" role="option" aria-selected="false" onclick={() => changeCity(id)} aria-label="Αλλαγή πόλης: {CITIES[id].name}">
                 <span class="cityico"><Icon name="pin" size={22} /></span>
                 <span class="citytxt"><small>Πόλη · πάτα για αλλαγή πόλης</small><b>{CITIES[id].name}</b><span class="caps">{cityCapabilities(CITIES[id]).join(" · ")}</span></span>
                 <span class="chev" aria-hidden="true">›</span>
@@ -450,7 +475,7 @@
             <ul>
               {#each foundMuniLines.slice(0, cap) as c (c.id)}
                 <li class="row">
-                  <button type="button" class="pick" onclick={() => openMuniLine(c)}>
+                  <button type="button" class="pick" role="option" aria-selected="false" onclick={() => openMuniLine(c)}>
                     <span class="pill muni">{c.ref ?? "Δ"}</span>
                     <span class="name">{c.name}<small>{town(c.municipality)} · πρόγραμμα, όχι live</small></span>
                   </button>
@@ -458,7 +483,7 @@
               {/each}
               {#each foundMuniStops.slice(0, cap) as h (h.id)}
                 <li class="row">
-                  <button type="button" class="pick" onclick={() => openMuniStop(h)}>
+                  <button type="button" class="pick" role="option" aria-selected="false" onclick={() => openMuniStop(h)}>
                     <span class="modes"><Icon name="bus" /></span>
                     <span class="name">{h.name}<small>Δημοτική στάση{h.municipality ? ` · ${town(h.municipality)}` : ""}</small></span>
                   </button>
@@ -526,6 +551,7 @@
     border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
   .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .results { flex: 1; min-height: 0; margin-top: 8px; overflow-y: auto; overscroll-behavior: contain; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   h3 { margin: 12px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
   ul { margin: 0; padding: 0; list-style: none; }
   .row { display: flex; align-items: center; }

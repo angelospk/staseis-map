@@ -12,6 +12,7 @@
   import { hasLiveQuality } from "../liveQuality";
   import Icon from "./Icon.svelte";
   import LinePicker from "./LinePicker.svelte";
+  import RadioGroup from "./RadioGroup.svelte";
   import StatusBanner from "./StatusBanner.svelte";
   import { strikes } from "../disruptions";
 
@@ -328,11 +329,16 @@
           </button>
           <div class="row">
             <span class="txt"><span class="name">Θέμα χάρτη</span></span>
-            <div class="seg" role="radiogroup" aria-label="Θέμα">
-              {#each [["system", "Συσκευής"], ["light", "Φωτεινό"], ["dark", "Σκοτεινό"]] as const as [v, label] (v)}
-                <button type="button" role="radio" aria-checked={app.theme === v} onclick={() => app.setTheme(v)}>{label}</button>
-              {/each}
-            </div>
+            <RadioGroup
+              label="Θέμα"
+              value={app.theme}
+              options={[
+                { value: "system", label: "Συσκευής" },
+                { value: "light", label: "Φωτεινό" },
+                { value: "dark", label: "Σκοτεινό" },
+              ]}
+              onchange={v => app.setTheme(v)}
+            />
           </div>
         </div>
 
@@ -368,13 +374,18 @@
             <input type="checkbox" class="tog" checked={app.speedOn} onchange={e => app.setSpeedOn(e.currentTarget.checked)} />
           </label>
           <details class="advanced"><summary>Προχωρημένα</summary>
-          <div class="row col" role="radiogroup" aria-label="Τα άλλα λεωφορεία όταν πατάς ένα">
+          <div class="row col">
             <span class="txt"><span class="name">Όταν πατάς ένα λεωφορείο</span><small>τι γίνεται με τα υπόλοιπα</small></span>
-            <div class="seg">
-              {#each [["normal", "Κανονικά"], ["dim", "Αχνά"], ["hide", "Κρυφά"]] as const as [v, label] (v)}
-                <button type="button" role="radio" aria-checked={app.others === v} onclick={() => app.setOthers(v)}>{label}</button>
-              {/each}
-            </div>
+            <RadioGroup
+              label="Τα άλλα λεωφορεία όταν πατάς ένα"
+              value={app.others}
+              options={[
+                { value: "normal", label: "Κανονικά" },
+                { value: "dim", label: "Αχνά" },
+                { value: "hide", label: "Κρυφά" },
+              ]}
+              onchange={v => app.setOthers(v)}
+            />
           </div>
           <label class="row">
             <span class="txt"><span class="name">Μόνο με πρόσφατη θέση</span><small>έστειλαν θέση τα τελευταία 1½ λεπτά</small></span>
@@ -388,13 +399,18 @@
             <span class="txt"><span class="name">Ομαλή κίνηση</span><small>ανάμεσα στις θέσεις που στέλνουν· κλειστό: μένει εκεί που έστειλε</small></span>
             <input type="checkbox" class="tog" checked={app.motion} onchange={e => app.setMotion(e.currentTarget.checked)} />
           </label>
-          <div class="row col" role="radiogroup" aria-label="Ηλικία θέσης">
+          <div class="row col">
             <span class="txt"><span class="name">Ηλικία θέσης <b class="age">24″</b></span><small>πριν πόσο έστειλε θέση· μετρό και τραμ: από το πρόγραμμα</small></span>
-            <div class="seg">
-              {#each [["never", "Ποτέ"], ["old", "Μόνο παλιές"], ["always", "Πάντα"]] as const as [m, t] (m)}
-                <button type="button" role="radio" aria-checked={app.ageMode === m} onclick={() => app.setAgeMode(m)}>{t}</button>
-              {/each}
-            </div>
+            <RadioGroup
+              label="Ηλικία θέσης"
+              value={app.ageMode}
+              options={[
+                { value: "never", label: "Ποτέ" },
+                { value: "old", label: "Μόνο παλιές" },
+                { value: "always", label: "Πάντα" },
+              ]}
+              onchange={m => app.setAgeMode(m)}
+            />
           </div>
           </details>
         </div>
@@ -547,9 +563,6 @@
     font-variant-numeric: tabular-nums; }
   .hint { color: var(--muted); font-size: 12px; }
   .field > span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
-  .seg { display: flex; padding: 2px; border-radius: 9px; background: var(--control); margin-bottom: 10px; }
-  .seg button { flex: 1; min-height: 30px; border: 0; border-radius: 7px; background: none; cursor: pointer; font-size: 12px; }
-  .seg button[aria-checked="true"] { background: var(--panel); box-shadow: 0 1px 3px rgba(0, 0, 0, .2); font-weight: 600; }
   .fold { flex: none; width: 40px; height: 40px; margin: 0; border: 0; background: none; color: var(--muted);
     cursor: pointer; border-radius: 8px; }
   .fold:hover { background: var(--control); }
@@ -644,8 +657,8 @@
     border: 0; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; box-sizing: border-box; cursor: pointer; }
   .set .row + .row { border-top: 1px solid var(--border); }
   .set .row.col { flex-direction: column; align-items: stretch; gap: 6px; cursor: default; }
-  .set .row.col .seg { margin: 0; background: var(--panel); }
-  .set .row.col .seg button[aria-checked="true"] { background: var(--control); }
+  .set .row.col :global(.seg) { margin: 0; background: var(--panel); }
+  .set .row.col :global(.seg button[aria-checked="true"]) { background: var(--control); }
   .set .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .set .name { font-weight: 600; }
   .set .name small { font-weight: 400; color: var(--muted); }
@@ -654,7 +667,8 @@
   .set .val { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .set .chev { flex: none; color: var(--muted); font-size: 18px; line-height: 1; }
   .set .row.link:hover, .set summary:hover { background: var(--control-hover); }
-  .set .row > .seg:not(.col .seg) { flex: none; margin: 0; background: var(--panel); }
+  .set .row > :global(.seg) { flex: none; margin: 0; background: var(--panel); }
+  .set .row.col > :global(.seg) { flex: initial; }
   .set details.row { display: block; padding: 0; }
   .set summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; list-style: none; cursor: pointer; box-sizing: border-box; }
   .set summary::-webkit-details-marker { display: none; }

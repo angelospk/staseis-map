@@ -295,11 +295,13 @@
           <option value={96}>τα Σαββατοκύριακα</option>
         </select>
       </label>
-      <label>Από
-        <select class="hm" bind:value={repH} aria-label="Ώρα">{#each { length: 24 }, h (h)}<option value={h}>{String(h).padStart(2, "0")}</option>{/each}</select>:<select
+      <fieldset class="rep-time">
+        <legend>Από</legend>
+        <select class="hm" bind:value={repH} aria-label="Ώρα">{#each { length: 24 }, h (h)}<option value={h}>{String(h).padStart(2, "0")}</option>{/each}</select><span aria-hidden="true">:</span><select
           class="hm" bind:value={repM} aria-label="Λεπτά">{#each { length: 12 }, k (k)}<option value={k * 5}>{String(k * 5).padStart(2, "0")}</option>{/each}</select>
-        για <select bind:value={repLen}>{#each [[30, "½ ώρα"], [60, "1 ώρα"], [90, "1½ ώρα"], [120, "2 ώρες"]] as const as [m, t] (m)}<option value={m}>{t}</option>{/each}</select>
-      </label>
+        <span aria-hidden="true">για</span>
+        <select bind:value={repLen} aria-label="Διάρκεια">{#each [[30, "½ ώρα"], [60, "1 ώρα"], [90, "1½ ώρα"], [120, "2 ώρες"]] as const as [m, t] (m)}<option value={m}>{t}</option>{/each}</select>
+      </fieldset>
     {/if}
     <div class="go">
       {#if !repDays}
@@ -344,6 +346,10 @@
   .form > label select.hm { flex: none; font-variant-numeric: tabular-nums; }
   fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; }
   legend { float: left; margin-right: 2px; color: var(--muted); }
+  .rep-time { flex-wrap: nowrap; gap: 8px; color: var(--muted); }
+  .rep-time legend { margin-right: 0; }
+  .rep-time select { flex: 1; min-width: 0; }
+  .rep-time select.hm { flex: none; font-variant-numeric: tabular-nums; }
   .ln { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 8px; border: 2px solid var(--c);
     border-radius: 12px; font-size: 12px; cursor: pointer; }
   .ln input { margin: 0; accent-color: var(--c); }

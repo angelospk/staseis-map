@@ -13,7 +13,7 @@ test('a searched address saves as home, survives reload and stays in its city', 
   await page.goto('/athens/');
   await search(page);
   await page.getByLabel('Αναζήτηση γραμμής, στάσης ή μέρους').fill('Κολωνάκι');
-  await page.getByRole('button', { name: /Πλατεία Κολωνακίου/ }).first().click();
+  await page.getByRole('option', { name: /Πλατεία Κολωνακίου/ }).first().click();
   await page.getByRole('button', { name: 'Αποθήκευση μέρους' }).click();
   await page.getByRole('button', { name: 'Σπίτι', exact: true }).click();
   await page.getByRole('button', { name: 'Αποθήκευση', exact: true }).click();
@@ -21,7 +21,7 @@ test('a searched address saves as home, survives reload and stays in its city', 
   await page.reload();
   await search(page);
   await expect(page.getByRole('heading', { name: 'Αποθηκευμένα μέρη' })).toBeVisible();
-  await page.getByRole('button', { name: /^Πλατεία Κολωνακίου.*Σπίτι/ }).click();
+  await page.getByRole('option', { name: /^Πλατεία Κολωνακίου.*Σπίτι/ }).click();
   await page.getByRole('button', { name: 'Αφαίρεση αποθηκευμένου μέρους' }).click();
   await page.getByRole('button', { name: 'Αποθήκευση μέρους' }).click();
   await page.getByRole('button', { name: 'Σπίτι', exact: true }).click();
@@ -110,6 +110,6 @@ test('Volos ignores Athens addresses returned by the geocoder', async ({ page, n
   await page.goto('/volos/');
   await search(page);
   await page.getByLabel('Αναζήτηση γραμμής, στάσης ή μέρους').fill('Ιάσονος');
-  await expect(page.getByRole('button', { name: /^Ιάσονος Βόλος/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Αθηνάς Αθήνα/ })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /^Ιάσονος Βόλος/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /Αθηνάς Αθήνα/ })).toHaveCount(0);
 });

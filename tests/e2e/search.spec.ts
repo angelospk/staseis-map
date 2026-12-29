@@ -41,7 +41,7 @@ test("searching a place opens it on the map with «Διαδρομή προς ε�
   await page.goto("/athens/");
   await openSearch(page);
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Κολωνάκι");
-  await page.getByRole("button", { name: /Πλατεία Κολωνακίου/ }).first().click();
+  await page.getByRole("option", { name: /Πλατεία Κολωνακίου/ }).first().click();
   // The place opens on the map with a pin, nearby stops, and the primary «Διαδρομή προς εδώ» button.
   await expect(page.locator(".stop-pin")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Πλατεία Κολωνακίου" })).toBeVisible();
@@ -62,7 +62,7 @@ test("Tachyon: an accentless address opens its pin and becomes the trip destinat
   expect(url.searchParams.get("layer")).toBe("address");
   const endpoint = new URL(process.env.VITE_GEOCODE_URL || "https://geocode.haroldpoi.dev/api");
   expect(url.origin + url.pathname).toBe(endpoint.origin + endpoint.pathname);
-  const address = page.getByRole("button", { name: /Διονυσίου Αρεοπαγίτου 15/ }).first();
+  const address = page.getByRole("option", { name: /Διονυσίου Αρεοπαγίτου 15/ }).first();
   // An address must use the street icon, not the area icon (place=house in Tachyon).
   await expect(address.locator('svg path[d="M10 2v3M10 15v3M2 10h3M15 10h3"]')).toBeVisible();
   if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1500); // let the viewer read the accentless query and result
@@ -86,7 +86,7 @@ test("Greeklish address matches the Greek street, locality and suffix for a dire
   await page.goto("/athens/");
   await openSearch(page);
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Ermou 15A, Athina");
-  await expect(page.getByRole("button", { name: /Ερμού 15Α/ }).first()).toBeVisible();
+  await expect(page.getByRole("option", { name: /Ερμού 15Α/ }).first()).toBeVisible();
   const go = page.getByRole("button", { name: /Διαδρομή προς Ερμού 15Α/ });
   await expect(go).toBeVisible();
   await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός")).toHaveCount(0);
@@ -105,7 +105,7 @@ test("Greeklish address matches the Greek street and number for a direct trip (a
   const url = new URL((await request).url());
   expect(url.searchParams.get("q")).toBe("Dionysiou Areopagitou 15");
   expect(url.searchParams.get("layer")).toBe("address");
-  const address = page.getByRole("button", { name: /Διονυσίου Αρεοπαγίτου 15/ }).first();
+  const address = page.getByRole("option", { name: /Διονυσίου Αρεοπαγίτου 15/ }).first();
   await expect(address).toBeVisible();
   await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Διαδρομή προς Διονυσίου Αρεοπαγίτου 15/ })).toBeVisible();
@@ -128,7 +128,7 @@ test("ordinal street name: no address layer and no unconfirmed-number warning", 
   const request = page.waitForRequest(r => geocoder.test(r.url()));
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("28ης Οκτωβρίου");
   expect(new URL((await request).url()).searchParams.has("layer")).toBe(false);
-  await expect(page.getByRole("button", { name: /28ης Οκτωβρίου/ }).first()).toBeVisible();
+  await expect(page.getByRole("option", { name: /28ης Οκτωβρίου/ }).first()).toBeVisible();
   await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός")).toHaveCount(0);
   expect(net.missing).toEqual([]);
 });
@@ -147,7 +147,7 @@ test("address-layer miss: one unfiltered street fallback, preview only", async (
   const requests: URL[] = [];
   page.on("request", r => { if (geocoder.test(r.url())) requests.push(new URL(r.url())); });
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Πανεπιστημίου 30");
-  const street = page.getByRole("button", { name: /Πανεπιστημίου.*Δεν επιβεβαιώθηκε ο αριθμός/ });
+  const street = page.getByRole("option", { name: /Πανεπιστημίου.*Δεν επιβεβαιώθηκε ο αριθμός/ });
   await expect(street).toBeVisible();
   expect(requests.map(u => [u.searchParams.get("q"), u.searchParams.get("layer")])).toEqual([
     ["Πανεπιστημίου 30", "address"], ["Πανεπιστημίου", null],
@@ -165,7 +165,7 @@ test("numbered query: a street fallback needs a pin preview, not one-click routi
   await page.goto("/athens/");
   await openSearch(page);
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Διονυσιου Αρεοπαγιτου 9876");
-  const street = page.getByRole("button", { name: /Διονυσίου Αρεοπαγίτου.*Δεν επιβεβαιώθηκε ο αριθμός/ });
+  const street = page.getByRole("option", { name: /Διονυσίου Αρεοπαγίτου.*Δεν επιβεβαιώθηκε ο αριθμός/ });
   await expect(street).toBeVisible();
   await expect(page.getByRole("button", { name: /Διαδρομή προς Διονυσίου/ })).toHaveCount(0);
   await expect(page.getByText(/Αρεοπαγίτου 98760/)).toHaveCount(0);
@@ -192,7 +192,7 @@ test("Cadastre declaration pre-positions the manual pin and never routes directl
   const requests: URL[] = [];
   page.on("request", r => { if (geocoder.test(r.url())) requests.push(new URL(r.url())); });
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Φωτομάρα 56, Αθήνα");
-  const row = page.getByRole("button", { name: /Φωτομάρα.*Δεν επιβεβαιώθηκε ο αριθμός 56/ });
+  const row = page.getByRole("option", { name: /Φωτομάρα.*Δεν επιβεβαιώθηκε ο αριθμός 56/ });
   await expect(row).toBeVisible();
   if (process.env.E2E_VIDEO === "1") await page.waitForTimeout(1200); // show the declaration warning before opening it
   expect(requests.map(u => [u.searchParams.get("q"), u.searchParams.get("layer")])).toEqual([
@@ -232,7 +232,7 @@ test("manual map pin confirms an unconfirmed number and completes a journey", as
   await page.goto("/athens/");
   await openSearch(page);
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Πανεπιστημίου 30");
-  await page.getByRole("button", { name: /Πανεπιστημίου.*Δεν επιβεβαιώθηκε ο αριθμός 30/ }).click();
+  await page.getByRole("option", { name: /Πανεπιστημίου.*Δεν επιβεβαιώθηκε ο αριθμός 30/ }).click();
   await expect(page.getByText("Δεν επιβεβαιώθηκε ο αριθμός 30")).toBeVisible();
   await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toHaveCount(0);
   await page.getByRole("button", { name: "Επιλογή σημείου στον χάρτη" }).click();
@@ -305,7 +305,7 @@ test("curated Athens alias: 28ης Οκτωβρίου 44, Αθήνα retries Π�
   const requests: URL[] = [];
   page.on("request", r => { if (geocoder.test(r.url())) requests.push(new URL(r.url())); });
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("28ης Οκτωβρίου 44, Αθήνα");
-  const address = page.getByRole("button", { name: /Πατησίων 44/ }).first();
+  const address = page.getByRole("option", { name: /Πατησίων 44/ }).first();
   await expect(address).toBeVisible();
   expect(requests.map(u => [u.searchParams.get("q"), u.searchParams.get("layer")])).toEqual([
     ["28ης Οκτωβρίου 44, Αθήνα", "address"], ["Πατησίων 44, Αθήνα", "address"],
@@ -334,13 +334,13 @@ test("curated Athens alias without a municipality keeps literal and Πατησί
   const requests: URL[] = [];
   page.on("request", r => { if (geocoder.test(r.url())) requests.push(new URL(r.url())); });
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("28ης Οκτωβρίου 44");
-  await expect(page.getByRole("button", { name: /28ης Οκτωβρίου 44.*Έλεγξε το σημείο/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Πατησίων 44.*Έλεγξε το σημείο/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /28ης Οκτωβρίου 44.*Έλεγξε το σημείο/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /Πατησίων 44.*Έλεγξε το σημείο/ })).toBeVisible();
   expect(requests.map(u => [u.searchParams.get("q"), u.searchParams.get("layer")])).toEqual([
     ["28ης Οκτωβρίου 44", "address"], ["Πατησίων 44", "address"],
   ]);
   await expect(page.getByRole("button", { name: /Διαδρομή προς/ })).toHaveCount(0);
-  await page.getByRole("button", { name: /Πατησίων 44/ }).click();
+  await page.getByRole("option", { name: /Πατησίων 44/ }).click();
   await expect(page.getByText(/Έλεγξε το σημείο/).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toHaveCount(0);
   expect(net.missing).toEqual([]);
@@ -366,7 +366,7 @@ test("searching a city suggests switching to it and brings search back in the ne
   await openSearch(page);
   const input = page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους");
   await input.fill("Πάτρα");
-  const hit = page.getByRole("button", { name: "Αλλαγή πόλης: Πάτρα" });
+  const hit = page.getByRole("option", { name: "Αλλαγή πόλης: Πάτρα" });
   await expect(hit).toBeVisible();
   await expect(hit).toContainText("Πόλη · πάτα για αλλαγή πόλης");
   await net.replay("patras-line");

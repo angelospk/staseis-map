@@ -20,6 +20,7 @@
   import AlertForm from "./AlertForm.svelte";
   import Bell from "./Bell.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
+  import RadioGroup from "./RadioGroup.svelte";
   import StopBoardMini from "./StopBoardMini.svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { walkUrl } from "../maps";
@@ -1151,14 +1152,23 @@
 
     {#if from && to}
       <div class="when">
-        <div class="seg" role="radiogroup" aria-label="Πότε φεύγεις">
-          <button type="button" role="radio" aria-checked={!departAt} onclick={() => setDeparture(null)}>Τώρα</button>
-          <span class="at" class:on={!!departAt}>
-            <button type="button" role="radio" aria-checked={!!departAt} onclick={() => { if (!departAt) setDeparture(soonHHMM()); }}>Αναχώρηση στις</button>
-            <input type="time" aria-label="Ώρα αναχώρησης" value={departAt ?? soonHHMM()} step="300"
-              onchange={ev => { setDeparture(ev.currentTarget.value || null); }} />
-          </span>
-        </div>
+        {#snippet departTimeInput()}
+          <input type="time" aria-label="Ώρα αναχώρησης" value={departAt ?? soonHHMM()} step="300"
+            onchange={ev => { setDeparture(ev.currentTarget.value || null); }} />
+        {/snippet}
+        <RadioGroup
+          class="depart-seg"
+          label="Πότε φεύγεις"
+          value={departAt ? "at" : "now"}
+          options={[
+            { value: "now", label: "Τώρα" },
+            { value: "at", label: "Αναχώρηση στις", extra: departTimeInput },
+          ]}
+          onchange={v => {
+            if (v === "now") setDeparture(null);
+            else if (!departAt) setDeparture(soonHHMM());
+          }}
+        />
         {#if departureDay}<span class="note" aria-live="polite">{departureDay}</span>{/if}
         {#if app.cityId === "athens"}
           <div class="modes" role="group" aria-label="Μέσα">
@@ -1423,20 +1433,20 @@
 
   /* When: «Τώρα» or «Αναχώρηση στις», then the walk radius (only for the lines without times). */
   .when { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
-  .seg { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; padding: 2px; border-radius: 18px; background: var(--control); }
-  .seg button { min-height: 30px; padding: 0 10px; border: 0; border-radius: 16px; background: none; color: var(--muted);
+  .when :global(.seg.depart-seg) { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; padding: 2px; border-radius: 18px; background: var(--control); }
+  .when :global(.seg.depart-seg button) { flex: none; min-height: 30px; padding: 0 10px; border: 0; border-radius: 16px; background: none; color: var(--muted);
     font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-  .seg > button[aria-checked="true"], .at.on { background: var(--surface); color: var(--fg); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
-  .at { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border-radius: 16px; }
-  .at button { padding-right: 4px; }
-  .at.on button { color: var(--fg); }
-  .at input { width: auto; min-width: 0; max-width: 100%; height: 30px; padding: 0 4px 0 0; border: 0; background: none; color: var(--muted); font: inherit;
+  .when :global(.seg.depart-seg > button[aria-checked="true"]), .when :global(.seg.depart-seg .seg-item.on) { background: var(--surface); color: var(--fg); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+  .when :global(.seg.depart-seg .seg-item) { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border-radius: 16px; }
+  .when :global(.seg.depart-seg .seg-item button) { padding-right: 4px; background: none; box-shadow: none; }
+  .when :global(.seg.depart-seg .seg-item.on button) { color: var(--fg); }
+  .when :global(.seg.depart-seg .seg-item input) { width: auto; min-width: 0; max-width: 100%; height: 30px; padding: 0 4px 0 0; border: 0; background: none; color: var(--muted); font: inherit;
     font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .at.on input { color: var(--fg); }
+  .when :global(.seg.depart-seg .seg-item.on input) { color: var(--fg); }
   .radius { display: inline-flex; align-items: center; gap: 2px; min-height: 30px; padding: 0 4px 0 12px; border: 1px solid var(--border);
     border-radius: 16px; color: var(--muted); font-size: 13px; }
   .radius select { min-height: 28px; padding: 0 2px; border: 0; background: none; color: var(--fg); font-size: 13px; font-weight: 600; }
-  @media (pointer: coarse) { .at input, .radius select { font-size: 16px; } }
+  @media (pointer: coarse) { .when :global(.seg.depart-seg .seg-item input), .radius select { font-size: 16px; } }
 
   .sub { margin: 16px 0 0; font-size: 12px; color: var(--muted); font-weight: 600; }
 
