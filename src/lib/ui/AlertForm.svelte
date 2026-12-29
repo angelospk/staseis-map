@@ -343,7 +343,6 @@
   .every span { display: flex; flex-direction: column; }
   .every small { color: var(--muted); font-size: 12px; }
   .form > label select { flex: 1; min-width: 0; }
-  .form > label select.hm { flex: none; font-variant-numeric: tabular-nums; }
   fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; }
   legend { float: left; margin-right: 2px; color: var(--muted); }
   .rep-time { flex-wrap: nowrap; gap: 8px; color: var(--muted); }
