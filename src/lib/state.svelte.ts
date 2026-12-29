@@ -26,7 +26,7 @@ import { alertHitWording, hitText, leaveEstimateForAlert, type AlertHit, type Al
 import type { Rep } from "./tglink";
 import { assignSlots, colorOf, type LineColor } from "./lineColors";
 import { retryStops, stopPush, type TripShareSpec } from "./push";
-import { parsePlan, planSteps, planUrl, type Itinerary, type PlanResponse, type PlanStep } from "./plan";
+import { parsePlan, planSteps, planUrl, rankPlans, type Itinerary, type PlanResponse, type PlanStep } from "./plan";
 import { approxPoint } from "./plan";
 import { corridorDistanceM, offRouteUpdate } from "./reroute";
 import type { CityLive, CityVehicle, LineInfo, LineLive, LineStatic, LinesIndex, Status, Vehicle } from "./types";
@@ -1183,7 +1183,8 @@ export class AppState {
       const modes = this.cityId === "athens" ? loadModes() : ALL_MODES;
       const result = await getJSON(planUrl(API_BASE, approxPoint(from), approxPoint([to.lat, to.lon]), Math.floor(Date.now() / 1000)) + modesParam(modes));
       const answer = result.status === 200 ? parsePlan(result.body) : null;
-      const plan = answer && filterModes(answer, modes);
+      const filtered = answer && filterModes(answer, modes);
+      const plan = filtered && { ...filtered, itineraries: rankPlans(filtered.itineraries) };
       const it = plan?.itineraries[0];
       if (!plan || !it) throw new Error("no route");
       this.tripRerouteUndo = old;
