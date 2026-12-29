@@ -136,11 +136,33 @@ test.describe("mobile overlays (<= 719px)", () => {
 test.describe("desktop overlays (>= 720px)", () => {
   test.use({ viewport: { width: 1200, height: 780 }, isMobile: false, deviceScaleFactor: 1, hasTouch: false });
 
-  test("#pop-layers and #pop-help move focus inside on open, keep Tab inside, and restore focus on Escape", async ({ page, net }) => {
+  test("AppPromo opens as native modal <dialog> on desktop, traps Tab, and restores focus on Escape", async ({ page, net }) => {
+    await net.replay("athens-line");
+    await page.goto("/athens/");
+    await page.evaluate(() => localStorage.removeItem("appPromoSeen"));
+    await page.reload();
+
+    const trigger = page.getByRole("button", { name: "Ρυθμίσεις", exact: true });
+    await trigger.focus();
+    await page.keyboard.press("Shift");   // engagement without opening any overlay
+    await page.clock.fastForward(60_000);
+
+    const dialog = page.getByRole("dialog", { name: "Υπάρχει και εφαρμογή" });
+    await expect(dialog).toBeVisible();
+    expect(await isNativeModal(dialog)).toBe(true);
+    expect(await focusInside(dialog)).toBe(true);
+    expect(await tabEscapes(page, dialog, 12)).toBe(false);
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
+
+  test("#pop-layers and #pop-help move focus inside on open, allow Tab to leave non-modal popovers, and restore focus on Escape", async ({ page, net }) => {
     await net.replay("athens-trip");
     await page.goto("/athens/");
 
-    // #pop-layers on desktop
+    // #pop-layers on desktop (non-modal popover must allow focus to leave via Tab)
     const layersBtn = page.getByRole("button", { name: "Ρυθμίσεις", exact: true });
     await layersBtn.click();
     const layers = page.getByRole("dialog", { name: "Ρυθμίσεις" });
@@ -148,12 +170,12 @@ test.describe("desktop overlays (>= 720px)", () => {
     await expect(layers).toHaveAttribute("id", "pop-layers");
     expect(await isNativeModal(layers)).toBe(false);
     expect(await focusInside(layers)).toBe(true);
-    expect(await tabEscapes(page, layers, 25)).toBe(false);
+    expect(await tabEscapes(page, layers, 30)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(layers).toHaveCount(0);
     await expect(layersBtn).toBeFocused();
 
-    // #pop-help on desktop
+    // #pop-help on desktop (non-modal popover must allow focus to leave via Tab)
     const helpBtn = page.getByRole("button", { name: "Τι σημαίνει κάθε σύμβολο" });
     await helpBtn.click();
     const help = page.getByRole("dialog", { name: "Τι σημαίνει κάθε σύμβολο" });
@@ -161,7 +183,7 @@ test.describe("desktop overlays (>= 720px)", () => {
     await expect(help).toHaveAttribute("id", "pop-help");
     expect(await isNativeModal(help)).toBe(false);
     expect(await focusInside(help)).toBe(true);
-    expect(await tabEscapes(page, help, 10)).toBe(false);
+    expect(await tabEscapes(page, help, 15)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(help).toHaveCount(0);
     await expect(helpBtn).toBeFocused();
