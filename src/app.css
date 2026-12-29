@@ -75,6 +75,7 @@ button, input { font: inherit; color: inherit; }
 .vm.stale .age { color: var(--late2); }
 .bus.selected { outline: 3px solid var(--accent); outline-offset: 3px; z-index: 2; opacity: 1; scale: 1.2; }   /* a stale one too */
 .bus:focus-visible { outline: 3px solid var(--accent); }
+.fix-pin:focus-visible, .address-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .ontime { --d: var(--ontime); } .late1 { --d: var(--late1); } .late2 { --d: var(--late2); }
 .late3 { --d: var(--late3); } .none { --d: var(--none); }
 .ontime, .late1, .late2, .late3, .none { background: var(--d); }

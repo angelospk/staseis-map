@@ -43,7 +43,7 @@
     <p class="hint">Η στάση δεν αλλάζει αμέσως: κάθε πρόταση ελέγχεται με τα GPS των λεωφορείων.</p>
     <div class="row"><button type="button" class="btn primary" onclick={close}>Κλείσιμο</button></div>
   {:else}
-    <p class="title">Σύρε την μπλε πινέζα στο κολωνάκι, ή πάτα εκεί</p>
+    <p class="title">Σύρε την μπλε πινέζα στο κολωνάκι, πάτα εκεί ή κίνησέ την με τα βελάκια</p>
     <p class="hint" class:err={tooFar || status === "failed"} aria-live="polite">
       {#if tooFar}Πάνω από {MAX_MOVE_M} μ από τη στάση. Φέρ’ την πιο κοντά.
       {:else if status === "failed"}Δεν στάλθηκε. Έλεγξε τη σύνδεση και ξαναδοκίμασε.

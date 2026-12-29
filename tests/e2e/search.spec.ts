@@ -269,6 +269,40 @@ test("manual map pin confirms an unconfirmed number and completes a journey", as
   expect(net.missing).toEqual([]);
 });
 
+test("manual address pin can be nudged by keyboard arrows and confirmed", async ({ page, net }) => {
+  await net.replay("athens-address-pin");
+  net.answer(geocoder, { type: "FeatureCollection", features: [{
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [23.72989, 37.98367] },
+    properties: { name: "Πανεπιστημίου", osm_key: "highway", type: "street", city: "Αθήνα" },
+  }] });
+  net.answer(/layer=address/, { type: "FeatureCollection", features: [] });
+  await page.goto("/athens/");
+  await openSearch(page);
+  await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Πανεπιστημίου 30");
+  await page.getByRole("button", { name: /Πανεπιστημίου.*Δεν επιβεβαιώθηκε ο αριθμός 30/ }).click();
+  await page.getByRole("button", { name: "Επιλογή σημείου στον χάρτη" }).click();
+  const pin = page.locator(".address-pin");
+  await expect(pin).toBeVisible();
+  await expect(pin).toHaveAttribute("tabindex", "0");
+  await expect(pin).toHaveAttribute("role", "application");
+  await expect(pin).toHaveAttribute("aria-label", /βελάκια/);
+  const before = (await pin.getAttribute("data-at"))!.split(",").map(Number);
+
+  await pin.focus();
+  await page.keyboard.press("Shift+ArrowUp");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => pin.getAttribute("data-at")).not.toBe(before.join(","));
+  const after = (await pin.getAttribute("data-at"))!.split(",").map(Number);
+  expect(after[0]).toBeGreaterThan(before[0]);
+  expect(after[1]).toBeGreaterThan(before[1]);
+
+  await page.getByRole("button", { name: "Επιβεβαίωση σημείου" }).click();
+  await expect(pin).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Πανεπιστημίου 30" })).toBeVisible();
+  await expect(page.getByText("Επιλεγμένο σημείο")).toBeVisible();
+});
+
 test("the planner field refuses an unconfirmed number until a pin is chosen", async ({ page, net }) => {
   await net.replay("athens-address-pin");
   net.answer(geocoder, { type: "FeatureCollection", features: [{

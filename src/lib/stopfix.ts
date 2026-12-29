@@ -24,6 +24,19 @@ export function offsetPoint(p: LatLon, n: number, e: number): LatLon {
   return [p[0] + n / 111_320, p[1] + e / (111_320 * Math.cos((p[0] * Math.PI) / 180))];
 }
 
+export const PIN_NUDGE_M = 2;
+export const PIN_NUDGE_SHIFT_M = 10;
+
+/** Nudge a pin position by Arrow keys (~2 m, or ~10 m with Shift); null for other keys. */
+export function nudgePinByKey(p: LatLon, key: string, shiftKey = false): LatLon | null {
+  const step = shiftKey ? PIN_NUDGE_SHIFT_M : PIN_NUDGE_M;
+  if (key === "ArrowUp") return offsetPoint(p, step, 0);
+  if (key === "ArrowDown") return offsetPoint(p, -step, 0);
+  if (key === "ArrowRight") return offsetPoint(p, 0, step);
+  if (key === "ArrowLeft") return offsetPoint(p, 0, -step);
+  return null;
+}
+
 /** Google Street View at p (Maps URLs API: a plain link, no key), so the user can see where the pole stands. */
 export function streetViewUrl(p: LatLon): string {
   return `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p[0].toFixed(6)},${p[1].toFixed(6)}`;

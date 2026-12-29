@@ -783,6 +783,50 @@ test("«Διάλεξε στον χάρτη»: two taps on the map are the two en
   await page.screenshot({ path: "test-results/pick-folded.png" });
 });
 
+test("«Διάλεξε στον χάρτη» is keyboard-operable via the crosshair control (Arrows, Enter, Space, Escape)", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/athens/");
+  await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
+  const chip = page.getByRole("button", { name: "Διάλεξε στον χάρτη" });
+  const from = page.getByRole("combobox", { name: "Από" }), to = page.getByRole("combobox", { name: "Προς" });
+  const crosshair = page.locator(".map-pick-crosshair");
+
+  // Escape cancels from the focused crosshair without filling the field.
+  await page.getByRole("option", { name: "Διάλεξε στον χάρτη" }).click();
+  await expect(crosshair).toBeVisible();
+  await expect(crosshair).toHaveAttribute("tabindex", "0");
+  await expect(crosshair).toHaveAttribute("role", "application");
+  await expect(crosshair).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(crosshair).toHaveCount(0);
+  await expect(from).toHaveValue("");
+
+  // Arrow keys pan the map and Enter confirms the start endpoint.
+  await chip.click();
+  await expect(crosshair).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(crosshair).toHaveCount(0);
+  await expect(from).toHaveValue(/Κοντά σε|Σημείο στον χάρτη/);
+
+  // Shift+Arrow pans further and Space confirms the destination endpoint.
+  await chip.click();
+  await expect(crosshair).toBeFocused();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowDown");
+  const asked = page.waitForRequest(PLAN);
+  await page.keyboard.press("Space");
+  const url = new URL((await asked).url());
+  const [fromLat, fromLon] = url.searchParams.get("from")!.split(",").map(Number);
+  const [toLat, toLon] = url.searchParams.get("to")!.split(",").map(Number);
+  expect(fromLat).toBeGreaterThan(toLat);
+  expect(fromLon).toBeLessThan(toLon);
+  await expect(page.locator(".trip.folded")).toBeVisible();
+  await expect(page.locator(".trip.folded")).toContainText(/Κοντά σε|Σημείο στον χάρτη/);
+});
+
 test("a trip link opens the planner with its two ends; the link leaves the address bar", async ({ page, net }) => {
   await net.replay("athens-trip");
   await page.emulateMedia({ reducedMotion: "reduce" });
