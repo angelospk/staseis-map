@@ -128,7 +128,7 @@
       if (app.statics[line] || (cityStatics.has(line) && !cityStale.has(line))) { cityPending.delete(line); continue; }
       cityInflight++;
       const epoch = app.staticEpoch;
-      fetchLineStatic(line, true)
+      fetchLineStatic(line, cityStale.has(line))
         .then(st => {
           if (epoch !== app.staticEpoch) return;
           cityStale.delete(line);
