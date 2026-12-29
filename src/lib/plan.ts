@@ -274,10 +274,19 @@ export function riderScore(it: Itinerary, directDurationS?: number): number {
 export function rankPlans<T extends Itinerary>(plans: readonly T[], extra: (p: T) => number = () => 0): T[] {
   const direct = plans.filter(p => p.transfers === 0).sort((a, b) => a.duration_s - b.duration_s)[0];
   const directDuration = direct?.duration_s;
+  const bestDirectMin = directDuration == null ? 0 : directDuration / 60;
   // The clock starts at the earliest departure: waiting for a later option is cost too.
   const firstDepart = plans.length ? Math.min(...plans.map(p => p.depart_at)) : 0;
-  const ranked = plans.map((plan, index) => ({ plan, index, score: riderScore(plan, directDuration) + plan.depart_at - firstDepart + extra(plan) }))
-    .sort((a, b) => a.score - b.score || a.plan.arrive_at - b.plan.arrive_at || a.plan.transfers - b.plan.transfers || a.index - b.index);
+  const ranked = plans.map((plan, index) => ({
+    plan,
+    index,
+    // Keep a transfer that saves less than eight minutes below a direct route,
+    // even when a secondary live-data adjustment would otherwise move it up.
+    demoted: directDuration != null && plan.transfers > 0 && (bestDirectMin - plan.duration_s / 60) < 8,
+    score: riderScore(plan, directDuration) + plan.depart_at - firstDepart + extra(plan),
+  }))
+    .sort((a, b) => (a.demoted === b.demoted ? 0 : a.demoted ? 1 : -1)
+      || a.score - b.score || a.plan.arrive_at - b.plan.arrive_at || a.plan.transfers - b.plan.transfers || a.index - b.index);
   return groupCorridorPlans(ranked.map(x => x.plan));
 }
 

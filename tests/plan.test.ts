@@ -55,6 +55,11 @@ describe("rankPlans", () => {
     expect(rankPlans([short, direct]).map(x => x.transfers)).toEqual([0, 1]);
     expect(riderScore(short, direct.duration_s)).toBe(3760);
   });
+  it("keeps a small-saving transfer below direct after live adjustments", () => {
+    const direct = { ...plan.itineraries[0], duration_s: 30 * 60, transfers: 0 };
+    const transfer = { ...plan.itineraries[0], duration_s: 23 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
+    expect(rankPlans([transfer, direct], it => it.transfers ? -10_000 : 0).map(x => x.transfers)).toEqual([0, 1]);
+  });
   it("charges the wait for a later departure", () => {
     const base = plan.itineraries[0];
     const early = { ...base, depart_at: 1000, arrive_at: 2200, duration_s: 1200, transfers: 0 };
