@@ -89,27 +89,53 @@ export function greeklishToGreekQuery(query: string, dict: Map<string, string>):
   return changed ? out : null;
 }
 
-/** A bounded Damerau-Levenshtein distance. Transposition counts as one edit. */
-export function damerauLevenshtein(a: string, b: string, max = 1): number {
-  a = fold(a); b = fold(b);
+/** A bounded Damerau-Levenshtein distance on already-folded strings. Transposition counts as one edit. */
+export function damerauLevenshteinFolded(a: string, b: string, max = 1): number {
   if (a === b) return 0;
-  if (Math.abs(a.length - b.length) > max) return max + 1;
-  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  if (max <= 0) return max + 1;
+  const al = a.length, bl = b.length;
+  const diff = al - bl;
+  if (diff > max || diff < -max) return max + 1;
+  if (max === 1) {
+    const minLen = al < bl ? al : bl;
+    let i = 0;
+    while (i < minLen && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+    if (diff === 0) {
+      let j = i + 1;
+      if (j < al && a.charCodeAt(i) === b.charCodeAt(j) && a.charCodeAt(j) === b.charCodeAt(i)) j++;
+      while (j < al && a.charCodeAt(j) === b.charCodeAt(j)) j++;
+      return j === al ? 1 : 2;
+    }
+    if (diff === 1) {
+      while (i < bl && a.charCodeAt(i + 1) === b.charCodeAt(i)) i++;
+      return i === bl ? 1 : 2;
+    }
+    while (i < al && a.charCodeAt(i) === b.charCodeAt(i + 1)) i++;
+    return i === al ? 1 : 2;
+  }
+  const prev = Array.from({ length: bl + 1 }, (_, i) => i);
   const prevPrev = [...prev];
-  for (let i = 1; i <= a.length; i++) {
+  for (let i = 1; i <= al; i++) {
     const row = [i];
     let best = row[0];
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+    for (let j = 1; j <= bl; j++) {
+      const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
       let v = Math.min(row[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prevPrev[j - 2] + 1);
+      if (i > 1 && j > 1 && a.charCodeAt(i - 1) === b.charCodeAt(j - 2) && a.charCodeAt(i - 2) === b.charCodeAt(j - 1)) {
+        v = Math.min(v, prevPrev[j - 2] + 1);
+      }
       row[j] = v; best = Math.min(best, v);
     }
     if (best > max) return max + 1;
     prevPrev.splice(0, prevPrev.length, ...prev);
     prev.splice(0, prev.length, ...row);
   }
-  return prev[b.length];
+  return prev[bl];
+}
+
+/** A bounded Damerau-Levenshtein distance. Transposition counts as one edit. */
+export function damerauLevenshtein(a: string, b: string, max = 1): number {
+  return damerauLevenshteinFolded(fold(a), fold(b), max);
 }
 
 export type SearchTokens = { text: string; mode?: string; direction?: string };

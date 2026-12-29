@@ -111,7 +111,7 @@
   h3 { margin: 0; font-size: 15px; }
   p { margin: 0; color: var(--muted); }
   /* 16px: iOS zooms into smaller inputs. */
-  textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 88px; padding: 8px 10px; border: 1px solid var(--border);
+  textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 88px; padding: 8px 10px; border: 1px solid var(--border-control);
     border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; font-size: 16px; line-height: 1.4; }
   textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }

@@ -9,6 +9,7 @@
   import { forLine } from "../disruptions";
   import { BUS_NS, isBusId } from "../busNs";
   import { busVehicleCard } from "../legacy";
+  import { badgeTextColor } from "../lineColors";
   import { stopRows, type StopRow, type V2Arrival, type V2Line, type V2Stop, type V2Vehicle } from "../v2";
   import type { AppState } from "../state.svelte";
   import { loadAccents } from "../nearby";
@@ -109,7 +110,8 @@
   function badge(id: string) {
     if (isBusId(id)) { const c = app.lineColor(native(id)); return { label: native(id), bg: c.bg, fg: c.fg }; }
     const l = known.get(id);
-    return { label: l?.label ?? l?.name ?? native(id), bg: l?.color ?? "#6b7280", fg: l?.text_color ?? "#ffffff" };
+    const bg = l?.color ?? "#6b7280";
+    return { label: l?.label ?? l?.name ?? native(id), bg, fg: badgeTextColor(bg) };
   }
   const label = (id: string) => app.favs.lines.find(l => l.id === id)?.label ?? native(id);
 

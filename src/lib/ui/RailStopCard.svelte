@@ -5,6 +5,7 @@
   import { untrack } from "svelte";
   import { fetchV2Line, fetchV2Stop } from "../api";
   import { clock } from "../format";
+  import { badgeTextColor } from "../lineColors";
   import { railHeads, type RailSpec } from "../railAlerts";
   import { dirOf, headsignName, stopRows, timesNote, type LineDetail, type StopRow, type V2Arrival, type V2Line, type V2Pattern, type V2Stop } from "../v2";
   import type { AppState } from "../state.svelte";
@@ -104,9 +105,10 @@
     const raw = board.arrivals.find(a => a.line === r.line &&
       (r.dir != null ? dirOf(pats, a.headsign) === r.dir : headsignName(a.headsign, stops) === r.headsign))?.headsign ?? r.headsign;
     const ln = lineOf(r.line);
+    const bg = ln?.color ?? "#3b5bdb";
     alertFor = {
       rail: { stop: board.stop.id, name: board.stop.name, line: r.line, label: labelOf(r.line), toward: r.headsign, heads: railHeads(pats, r.dir, raw) },
-      color: { bg: ln?.color ?? "#3b5bdb", fg: ln?.text_color ?? "#ffffff" },
+      color: { bg, fg: badgeTextColor(bg) },
     };
   }
 </script>
@@ -141,10 +143,11 @@
       <ul class="rows" aria-live="polite" aria-label="Αφίξεις">
         {#each rows as r (r.line + "|" + (r.dir ?? r.headsign))}
           {@const ln = lineOf(r.line)}
+          {@const bg = ln?.color ?? "#3b5bdb"}
           {@const plat = r.times.find(t => t.platform)?.platform}
           <li><button type="button" class="go"
             onclick={() => app.push(r.vehicle ? { kind: "vehicle", id: r.vehicle, line: r.line } : { kind: "line", id: r.line, dir: r.dir ?? undefined })}>
-            <span class="pill" style:--c={ln?.color ?? "#3b5bdb"} style:--t={ln?.text_color ?? "#ffffff"}>{ln?.label ?? ln?.name ?? r.line.slice(r.line.indexOf(":") + 1)}</span>
+            <span class="pill" style:--c={bg} style:--t={badgeTextColor(bg)}>{ln?.label ?? ln?.name ?? r.line.slice(r.line.indexOf(":") + 1)}</span>
             <span class="head">→ {r.headsign}</span>
             {#if plat}<span class="plat">Αποβ. {plat}</span>{/if}
             <span class="times">
@@ -158,7 +161,8 @@
     {#if board?.lines.length}
       <div class="lines" role="group" aria-label="Οι γραμμές του σταθμού">
         {#each board.lines as l (l.id)}
-          <button type="button" class="pill" style:--c={l.color} style:--t={l.text_color} aria-label="Γραμμή {l.label ?? l.name}"
+          {@const bg = l.color ?? "#3b5bdb"}
+          <button type="button" class="pill" style:--c={bg} style:--t={badgeTextColor(bg)} aria-label="Γραμμή {l.label ?? l.name}"
             onclick={() => app.push({ kind: "line", id: l.id, title: l.label ?? l.name })}>{l.label ?? l.name}</button>
         {/each}
       </div>

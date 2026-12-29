@@ -5,6 +5,7 @@
   // picks. A pick closes the modal and replaces the card stack with that card.
   import { tick, untrack } from "svelte";
   import { isBusId } from "../busNs";
+  import { badgeTextColor } from "../lineColors";
   import { CITIES, findCities, type CityId } from "../cities";
   import { PAGE_CITY } from "../config";
   import { recentKey } from "../cityBases";
@@ -189,7 +190,8 @@
     const l = byId.get(id);
     const text = l?.label ?? label ?? native(id);
     if (isBusId(id)) { const c = app.lineColor(native(id)); return { text, bg: c.bg, fg: c.fg }; }
-    return { text, bg: l?.color ?? "#6b7280", fg: l?.text_color ?? "#ffffff" };
+    const bg = l?.color ?? "#6b7280";
+    return { text, bg, fg: badgeTextColor(bg) };
   }
   // Names as on the cards («Πειραιάς - Σύνταγμα», not the feed's capitals); written again when the accents land with the stops.
   const tc = $derived.by(() => { void app.stopIx; return (x: string) => titleCase(x); });

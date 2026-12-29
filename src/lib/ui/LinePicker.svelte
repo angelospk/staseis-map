@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { busId } from "../busNs";
+  import { badgeTextColor } from "../lineColors";
   import type { AppState } from "../state.svelte";
   import Icon from "./Icon.svelte";
 
@@ -76,7 +77,8 @@
     <div class="quick">
       <span>Δημοφιλείς:</span>
       {#each quick as id (id)}
-        <button type="button" class="q" style:--c={app.lineInfo.get(id)?.color} onclick={() => add(id)}>{id}</button>
+        {@const bg = app.lineInfo.get(id)?.color ?? "#3b5bdb"}
+        <button type="button" class="q" style:--c={bg} style:--t={badgeTextColor(bg)} onclick={() => add(id)}>{id}</button>
       {/each}
     </div>
     <div class="tip">Πάτα <Icon name="star" size={12} label="το αστέρι" /> σε μια γραμμή ή στάση για να μπει στα αγαπημένα.</div>
@@ -112,7 +114,7 @@
   .chip .st { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
     background: rgba(0, 0, 0, .3); font-size: 11px; }
   .quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: 12px; }
-  .q { min-height: 32px; padding: 0 10px; border: 0; border-radius: 16px; background: var(--c, #3b5bdb); color: #fff;
+  .q { min-height: 32px; padding: 0 10px; border: 0; border-radius: 16px; background: var(--c, #3b5bdb); color: var(--t, #fff);
     font-weight: 700; cursor: pointer; }
   .fav { min-height: 32px; padding: 0 10px; border: 2px solid var(--c, #3b5bdb); border-radius: 16px; background: none;
     color: var(--fg); font-weight: 700; cursor: pointer; }

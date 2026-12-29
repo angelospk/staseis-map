@@ -12,6 +12,7 @@
   import { hasLiveQuality } from "../liveQuality";
   import Icon from "./Icon.svelte";
   import LinePicker from "./LinePicker.svelte";
+  import ModalSheet from "./ModalSheet.svelte";
   import StatusBanner from "./StatusBanner.svelte";
   import { strikes } from "../disruptions";
 
@@ -48,9 +49,7 @@
   $effect(() => { if (pop !== "trip") app.mapPick = null; });
   const toggle = (p: "layers" | "help" | "trip") => {
     pop = pop === p ? null : p;
-    if (pop === "help") void tick().then(() => document.getElementById("pop-help")?.focus());
     if (pop !== "layers") return;
-    if (narrow.current) void tick().then(() => document.getElementById("pop-layers")?.focus());   // a page over the map
     app.loadMetro();   // again, if the first load failed
     app.loadMunicipal();   // the «Δημοτικά» switch shows once its data is there
   };
@@ -73,10 +72,10 @@
   // Escape: a popover first, then the dropdown (when focus is in it; the search closes its own list).
   function onEscape(e: KeyboardEvent) {
     if (e.key !== "Escape") return;
-    if (app.mapPick) { e.stopPropagation(); app.mapPick = null; return; }
+    if (app.mapPick) { e.preventDefault(); e.stopPropagation(); app.mapPick = null; return; }
     if (pop === "trip") {
       // Inside the planner it handles Escape itself (back to the list, else close).
-      if ((e.target as Element | null)?.closest?.(".trip")) return;
+      if ((e.target as Element | null)?.closest?.(".trip, .popwrap.planner")) return;
       pop = null;
       e.stopPropagation();
       void refocus("trip");
@@ -132,7 +131,7 @@
 <svelte:window onclick={e => { if (pop && pop !== "trip" && !(e.target as Element).closest?.(".pop, .tool")) pop = null; }}
   onkeydowncapture={onEscape} />
 
-<section class="panel" class:compact inert={!!pop && narrow.current} aria-label="Πίνακας ελέγχου">
+<section class="panel" class:compact aria-label="Πίνακας ελέγχου">
   <!-- Always shown: the picked lines, the search, and the chevron. The map buttons are on the right (.rail). -->
   <div class="bar">
     <LinePicker {app} expanded={!collapsed} onsearch={() => (app.finder = "all")} {tail} />
@@ -293,31 +292,34 @@
         {/await}
       {/if}
     {:else if pop === "help"}
-      <div class="pop" id="pop-help" role="dialog" tabindex="-1" aria-label="Τι σημαίνει κάθε σύμβολο">
-        <div class="sethead">
-          {#if narrow.current}<button type="button" class="setback" aria-label="Πίσω στον χάρτη" onclick={() => { pop = null; void refocus("help"); }}>‹</button>{/if}
-          <h3>Τι σημαίνει κάθε σύμβολο</h3>
+      <ModalSheet id="pop-help" label="Τι σημαίνει κάθε σύμβολο" onclose={() => { pop = null; void refocus("help"); }}>
+        <div class="pop">
+          <div class="sethead">
+            {#if narrow.current}<button type="button" class="setback" aria-label="Πίσω στον χάρτη" onclick={() => { pop = null; void refocus("help"); }}>‹</button>{/if}
+            <h3>Τι σημαίνει κάθε σύμβολο</h3>
+          </div>
+          <button type="button" class="feedback" onclick={() => { toggle("help"); dispatchEvent(new Event("openfeedback")); }}>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
+            Δώσε feedback ή πες μας ένα πρόβλημα
+          </button>
+          {#await import("./HelpPop.svelte")}
+            <p class="hint">Φόρτωση…</p>
+          {:then m}
+            <m.default live={hasLiveQuality(app.cityId)} range={app.cityId === "athens"} />
+          {:catch}
+            <p class="hint">Δεν φόρτωσε η βοήθεια. Δοκίμασε ξανά.</p>
+          {/await}
         </div>
-        <button type="button" class="feedback" onclick={() => { toggle("help"); dispatchEvent(new Event("openfeedback")); }}>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
-          Δώσε feedback ή πες μας ένα πρόβλημα
-        </button>
-        {#await import("./HelpPop.svelte")}
-          <p class="hint">Φόρτωση…</p>
-        {:then m}
-          <m.default live={hasLiveQuality(app.cityId)} range={app.cityId === "athens"} />
-        {:catch}
-          <p class="hint">Δεν φόρτωσε η βοήθεια. Δοκίμασε ξανά.</p>
-        {/await}
-      </div>
+      </ModalSheet>
     {:else if pop === "layers"}
       <!-- «Ρυθμίσεις» (GreekCaptain's fork, MapSettings): grouped rows, a switch or a value on the right. On a phone a
            page of its own, with a back arrow; on a computer the popover beside the buttons. -->
-      <div class="pop set" id="pop-layers" role="dialog" tabindex="-1" aria-label="Ρυθμίσεις">
-        <div class="sethead">
-          {#if narrow.current}<button type="button" class="setback" aria-label="Πίσω στον χάρτη" onclick={() => { pop = null; void refocus("layers"); }}>‹</button>{/if}
-          <h3>Ρυθμίσεις</h3>
-        </div>
+      <ModalSheet id="pop-layers" label="Ρυθμίσεις" onclose={() => { pop = null; void refocus("layers"); }}>
+        <div class="pop set">
+          <div class="sethead">
+            {#if narrow.current}<button type="button" class="setback" aria-label="Πίσω στον χάρτη" onclick={() => { pop = null; void refocus("layers"); }}>‹</button>{/if}
+            <h3>Ρυθμίσεις</h3>
+          </div>
 
         <h4>Εμφάνιση</h4>
         <div class="group">
@@ -421,7 +423,8 @@
             <span class="txt"><span class="name">Γράψε μας</span></span><span class="chev" aria-hidden="true">›</span>
           </button>
         </div>
-      </div>
+        </div>
+      </ModalSheet>
     {/if}
   </div>
 {/if}
@@ -432,7 +435,7 @@
 {#if app.mapPick}
   <div class="mappick" role="status">
     <span>Πάτα στον χάρτη {app.mapPick === "from" ? "την αφετηρία" : "τον προορισμό"}</span>
-    <span class="sr">Με πληκτρολόγιο: κούνησε τον χάρτη με τα βελάκια και πάτα Enter.</span>
+    <span class="sr">Με πληκτρολόγιο: κούνησε τον χάρτη με τα βελάκια, πάτα Enter ή Space για επιβεβαίωση ή Escape για ακύρωση.</span>
     <button type="button" onclick={() => (app.mapPick = null)}>Άκυρο</button>
   </div>
 {:else if (app.tripPlan || app.tripEnds) && !app.tripFollow && !app.finder}
@@ -441,7 +444,7 @@
   </button>
 {/if}
 
-<div class="rail" role="toolbar" aria-label="Εργαλεία χάρτη" inert={pop === "layers" && narrow.current}>
+<div class="rail" role="toolbar" aria-label="Εργαλεία χάρτη">
   <!-- Automatic camera framing: a switch, locked when the map goes to each selection. -->
   <button type="button" class="tool auto-zoom" class:on={app.autoFrame} aria-pressed={app.autoFrame}
     aria-label={app.autoFrame ? "Αυτόματο ζουμ ενεργό. Πάτα για να το κλείσεις" : "Αυτόματο ζουμ κλειστό. Πάτα για να το ανοίξεις"}
@@ -660,7 +663,7 @@
   .set details p { margin: 0; padding: 0 12px 10px; color: var(--muted); font-size: 12px; line-height: 1.45; }
   /* The switch at the right of its row (app.css draws .switch inputs; the same look here). */
   .tog { appearance: none; flex: none; position: relative; width: 44px; height: 26px; margin: 0; border-radius: 13px;
-    background: var(--border); cursor: pointer; transition: background .15s; }
+    background: var(--border-control); cursor: pointer; transition: background .15s; }
   .tog::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
     box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
   .tog:checked { background: var(--accent); }

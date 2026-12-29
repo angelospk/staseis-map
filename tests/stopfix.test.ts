@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AGREE_M, MAX_MOVE_M, applyCorrections, deviceId, gpsFromAudit, markReported, parseCsv, reportedStops, decideCorrection, distM, offsetPoint, parseStopReports, sheetReportRows, handCheck, stopReportText, streetViewUrl,
+  AGREE_M, MAX_MOVE_M, PIN_NUDGE_M, PIN_NUDGE_SHIFT_M, applyCorrections, deviceId, gpsFromAudit, markReported, nudgePinByKey, parseCsv, reportedStops, decideCorrection, distM, offsetPoint, parseStopReports, sheetReportRows, handCheck, stopReportText, streetViewUrl,
   type GpsMeasure, type StopReport,
 } from "../src/lib/stopfix";
 
@@ -20,6 +20,38 @@ describe("offsetPoint / distM", () => {
   it("moves a point by metres and measures it back", () => {
     expect(distM([STOP.lat, STOP.lon], at(30))).toBeCloseTo(30, 0);
     expect(distM([STOP.lat, STOP.lon], at(30, true))).toBeCloseTo(30, 0);
+  });
+});
+
+describe("nudgePinByKey", () => {
+  const origin: [number, number] = [STOP.lat, STOP.lon];
+  it("nudges ~2 m on Arrow keys and ~10 m with Shift in all four directions", () => {
+    const north = nudgePinByKey(origin, "ArrowUp")!;
+    expect(north[0]).toBeGreaterThan(origin[0]);
+    expect(north[1]).toBeCloseTo(origin[1], 10);
+    expect(distM(origin, north)).toBeCloseTo(PIN_NUDGE_M, 1);
+
+    const south = nudgePinByKey(origin, "ArrowDown")!;
+    expect(south[0]).toBeLessThan(origin[0]);
+    expect(distM(origin, south)).toBeCloseTo(PIN_NUDGE_M, 1);
+
+    const east = nudgePinByKey(origin, "ArrowRight", true)!;
+    expect(east[1]).toBeGreaterThan(origin[1]);
+    expect(east[0]).toBeCloseTo(origin[0], 10);
+    expect(distM(origin, east)).toBeCloseTo(PIN_NUDGE_SHIFT_M, 1);
+
+    const west = nudgePinByKey(origin, "ArrowLeft", true)!;
+    expect(west[1]).toBeLessThan(origin[1]);
+    expect(distM(origin, west)).toBeCloseTo(PIN_NUDGE_SHIFT_M, 1);
+  });
+
+  it("crosses the 3 m submit threshold after two Arrow nudges and ignores non-arrow keys", () => {
+    const p1 = nudgePinByKey(origin, "ArrowUp")!;
+    expect(distM(origin, p1)).toBeLessThan(3);
+    const p2 = nudgePinByKey(p1, "ArrowUp")!;
+    expect(distM(origin, p2)).toBeGreaterThanOrEqual(3);
+    expect(nudgePinByKey(origin, "Enter")).toBeNull();
+    expect(nudgePinByKey(origin, "a")).toBeNull();
   });
 });
 

@@ -121,6 +121,8 @@ h3{margin:1rem 0 .25rem;font-size:.9rem;color:var(--dim)}
 #days td:last-child,#days th:last-child{white-space:normal;text-align:left}
 #days td:last-child a{display:inline-flex;align-items:center;min-height:24px;min-width:24px;padding:.15rem .25rem}
 small{color:var(--dim)}
+:root{--warn:#b35c00}
+@media (prefers-color-scheme:dark){:root{--warn:#ffb25c}}
 .note{color:var(--dim);font-size:.85rem;margin:.4rem 0}
 .warn{color:var(--warn)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 1rem}

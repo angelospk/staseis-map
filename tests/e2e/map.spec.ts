@@ -162,6 +162,43 @@ test("Street View follows the moved pin and matches the submitted stopfix coordi
   expect(url).not.toBe(base + "37.980000,23.730000");
 });
 
+test("stopfix pin can be nudged by keyboard arrows past 3 m to enable submit and warns past 80 m", async ({ page }) => {
+  await page.goto(stop);
+  await page.getByRole("button", { name: "Λάθος θέση;" }).click();
+  const pin = page.locator(".fix-pin");
+  await expect(pin).toBeVisible();
+  await expect(pin).toHaveAttribute("tabindex", "0");
+  await expect(pin).toHaveAttribute("role", "application");
+  await expect(pin).toHaveAttribute("aria-label", /βελάκια/);
+  const send = page.getByRole("button", { name: "Αποστολή", exact: true });
+  await expect(send).toBeDisabled();
+  await expect(page.locator(".fixbar .title")).toContainText("βελάκια");
+
+  await pin.focus();
+  await expect(pin).toBeFocused();
+  // One Arrow nudge (~2 m) stays below 3 m; a second Arrow nudge (~4 m) enables submit.
+  await page.keyboard.press("ArrowUp");
+  await expect(send).toBeDisabled();
+  await page.keyboard.press("ArrowUp");
+  await expect(send).toBeEnabled();
+  await expect(page.locator(".fixbar .hint")).toContainText("Μετακίνηση 4 μ.");
+
+  // Shift+Arrow nudges by ~10 m; moving past MAX_MOVE_M (80 m) disables submit with warning.
+  for (let i = 0; i < 8; i++) await page.keyboard.press("Shift+ArrowUp");
+  await expect(page.locator(".fixbar .hint")).toContainText("Πάνω από 80 μ");
+  await expect(send).toBeDisabled();
+
+  // Bring the pin back within range and verify submit works.
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Shift+ArrowDown");
+  await expect(send).toBeEnabled();
+  await page.route("**/*", r => r.request().method() === "POST" ? r.fulfill({ json: { ok: true } }) : r.fallback());
+  const report = page.waitForRequest(r => r.method() === "POST");
+  await send.click();
+  const body = (await report).postData()!;
+  const text = body.startsWith("{") ? JSON.parse(body).text : new URLSearchParams(body).values().next().value;
+  expect(text).toMatch(/#stopfix stop=123 lat=37\.980\d+ lon=23\.730000/);
+});
+
 test("the map's auto-zoom switch sits top-right as a lock toggle and is remembered", async ({ page, net }) => {
   await page.goto(stop);
   const toggle = page.getByRole("toolbar", { name: "Εργαλεία χάρτη" }).getByRole("button", { name: /Αυτόματο ζουμ/ });

@@ -88,6 +88,62 @@ describe("api", () => {
     expect(calls.every(c => c.init?.cache === "no-cache")).toBe(true);
     expect(calls.some(c => /[?&]_=|\?cache=/.test(c.url))).toBe(false);
   });
+  it("reuses lineMemo and HTTP cache for non-stale city static loads, and revalidates with no-cache when marked stale", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    let fail = false;
+    let version = 1;
+    vi.stubGlobal("fetch", async (u: string, init?: RequestInit) => {
+      calls.push({ url: u, init });
+      if (fail) throw new TypeError("offline");
+      const id = decodeURIComponent(u.split("/").pop()!.replace(".json", ""));
+      return new Response(JSON.stringify({ id, variants: { v: { headsign: `V${version}`, direction: 0, shape: [], stops: [] } }, stops: {} }), { status: 200 });
+    });
+
+    const cityStale = new Set<string>();
+    const loadCityLine = async (line: string) => {
+      const st = await fetchLineStatic(line, cityStale.has(line));
+      cityStale.delete(line);
+      return st;
+    };
+
+    // Cold non-stale load omits cache: "no-cache" so the browser HTTP cache can serve it.
+    const first = await loadCityLine("QA-CITY-CACHE");
+    expect(first.variants.v.headsign).toBe("V1");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].init?.cache).toBeUndefined();
+
+    // Warm non-stale reload hits lineMemo with zero additional fetch calls.
+    const second = await loadCityLine("QA-CITY-CACHE");
+    expect(second.variants.v.headsign).toBe("V1");
+    expect(calls).toHaveLength(1);
+
+    // After evicting QA-CITY-CACHE from the 48-entry lineMemo, a non-stale reload still omits cache: "no-cache".
+    for (let i = 0; i < 49; i++) await loadCityLine(`QA-CITY-EVICT-${i}`);
+    const beforeEvictReload = calls.length;
+    await loadCityLine("QA-CITY-CACHE");
+    expect(calls).toHaveLength(beforeEvictReload + 1);
+    expect(calls.at(-1)?.init?.cache).toBeUndefined();
+
+    // Marking the line stale (GTFS epoch change) forces fresh=true and sends cache: "no-cache".
+    // A failed offline refresh leaves it in cityStale so the retry still sends cache: "no-cache".
+    cityStale.add("QA-CITY-CACHE");
+    fail = true;
+    await expect(loadCityLine("QA-CITY-CACHE")).rejects.toThrow();
+    expect(calls.at(-1)?.init?.cache).toBe("no-cache");
+    expect(cityStale.has("QA-CITY-CACHE")).toBe(true);
+
+    fail = false;
+    version = 2;
+    const refreshed = await loadCityLine("QA-CITY-CACHE");
+    expect(refreshed.variants.v.headsign).toBe("V2");
+    expect(calls.at(-1)?.init?.cache).toBe("no-cache");
+    expect(cityStale.has("QA-CITY-CACHE")).toBe(false);
+
+    // Subsequent non-stale reload hits lineMemo again with no network call.
+    const afterRefresh = calls.length;
+    expect((await loadCityLine("QA-CITY-CACHE")).variants.v.headsign).toBe("V2");
+    expect(calls).toHaveLength(afterRefresh);
+  });
   // A 200 whose main field has the wrong type counts as a 503, so the search modal and the cards do not crash.
   it("rejects /v2 answers whose main field has the wrong type", async () => {
     const bodies: Record<string, unknown> = {
