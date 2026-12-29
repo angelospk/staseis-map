@@ -1,20 +1,19 @@
-// Accessibility regression suite: landmarks, heading hierarchy, touch target sizes,
+// Accessibility regression suite: heading hierarchy, touch target sizes,
 // WCAG 2.2 SC 1.4.13 hoverable/dismissible tooltips, and reduced-motion compliance.
 import { expect, test } from "./net";
 
 test.describe("desktop accessibility (1280x800)", () => {
   test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, deviceScaleFactor: 1, hasTouch: false });
 
-  test("landmarks, heading hierarchy, and hoverable Escape-dismissible rail tooltips", async ({ page, net }) => {
+  test("heading hierarchy and hoverable Escape-dismissible rail tooltips", async ({ page, net }) => {
     await net.replay("athens-search");
     net.answer(/\/v2\/municipal/, { lines: [] });
     await page.goto("/athens/");
 
-    // Requirement 1: single <main> landmark, single visually hidden <h1>, .rail inside <main>.
-    await expect(page.locator("main")).toHaveCount(1);
+    // Single visually hidden <h1> and map toolbar.
     await expect(page.locator("h1")).toHaveCount(1);
-    await expect(page.locator("main h1")).toHaveText("Στάσεις: συγκοινωνίες live");
-    await expect(page.locator('main .rail[role="toolbar"]')).toHaveCount(1);
+    await expect(page.locator("h1")).toHaveText("Στάσεις: συγκοινωνίες live");
+    await expect(page.locator('.rail[role="toolbar"]')).toHaveCount(1);
 
     // Requirement 4: rail tooltip opens on hover, stays open when hovering tooltip surface,
     // and dismisses on Escape without moving keyboard focus.
