@@ -82,19 +82,26 @@
   $effect(() => { if (app.alertsTodayOpen && !AlertsToday) void import("./lib/ui/AlertsToday.svelte").then(m => (AlertsToday = m.default)); });
 </script>
 
-<MapView {app} />
-<Panel {app} />
-{#if StopCard && wantStop}<StopCard {app} />{/if}
-{#if VehicleCard && wantVehicle}<VehicleCard {app} />{/if}
-{#if LineCard && wantLine}<LineCard {app} />{/if}
-{#if MuniLineCard && wantMuniLine}<MuniLineCard {app} />{/if}
-{#if MuniStopCard && wantMuniStop}<MuniStopCard {app} />{/if}
-{#if RailStopCard && wantRailStop}<RailStopCard {app} />{/if}
-{#if FavsPanel && app.favsOpen}<FavsPanel {app} />{/if}
-{#if NearbyPanel && app.nearShown}<NearbyPanel {app} />{/if}
-{#if PlaceCard && app.selectedPlace}<PlaceCard {app} />{/if}
-{#if SearchModal && app.finder}<SearchModal {app} />{/if}
-{#if MuniReport && app.muniReport}<MuniReport {app} />{/if}
-{#if TripFocusOverlay && app.tripFollow}<TripFocusOverlay {app} />{/if}
-{#if AlertsToday && app.alertsTodayOpen}<AlertsToday {app} />{/if}
-<AppPromo {app} />
+<main class="workspace">
+  <h1 class="sr">Στάσεις: συγκοινωνίες live</h1>
+  <MapView {app} />
+  <Panel {app} />
+  {#if StopCard && wantStop}<StopCard {app} />{/if}
+  {#if VehicleCard && wantVehicle}<VehicleCard {app} />{/if}
+  {#if LineCard && wantLine}<LineCard {app} />{/if}
+  {#if MuniLineCard && wantMuniLine}<MuniLineCard {app} />{/if}
+  {#if MuniStopCard && wantMuniStop}<MuniStopCard {app} />{/if}
+  {#if RailStopCard && wantRailStop}<RailStopCard {app} />{/if}
+  {#if FavsPanel && app.favsOpen}<FavsPanel {app} />{/if}
+  {#if NearbyPanel && app.nearShown}<NearbyPanel {app} />{/if}
+  {#if PlaceCard && app.selectedPlace}<PlaceCard {app} />{/if}
+  {#if SearchModal && app.finder}<SearchModal {app} />{/if}
+  {#if MuniReport && app.muniReport}<MuniReport {app} />{/if}
+  {#if TripFocusOverlay && app.tripFollow}<TripFocusOverlay {app} />{/if}
+  {#if AlertsToday && app.alertsTodayOpen}<AlertsToday {app} />{/if}
+  <AppPromo {app} />
+</main>
+
+<style>
+  .workspace { position: relative; width: 100%; height: 100%; }
+</style>

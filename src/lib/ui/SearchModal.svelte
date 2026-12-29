@@ -410,24 +410,24 @@
 
         {#if empty}
           {#if saved.length && (kind === "all" || kind === "places" || saveHomeMode) && !chips.length}
-            <h3>{savePlaceKind === "work" ? "Αποθηκευμένη δουλειά" : savePlaceKind === "home" ? "Αποθηκευμένο σπίτι" : "Αποθηκευμένα μέρη"}</h3>
+            <h2>{savePlaceKind === "work" ? "Αποθηκευμένη δουλειά" : savePlaceKind === "home" ? "Αποθηκευμένο σπίτι" : "Αποθηκευμένα μέρη"}</h2>
             <ul>{#each saved as p}{@render placeRow(p)}{/each}</ul>
           {/if}
           {#if !saveHomeMode}
             {@const favLines = app.favs.lines.filter(l => chipOk([byId.get(l.id)?.mode ?? ""]))}
             {@const favStops = app.favs.stops.filter(s => chipOk(stopById.get(s.id)?.[4] ?? []))}
             {#if favLines.length && (kind === "all" || kind === "lines")}
-              <h3>Αγαπημένες γραμμές</h3>
+              <h2>Αγαπημένες γραμμές</h2>
               <ul>{#each favLines as l (l.id)}{@render lineRow(l.id, l.label, byId.get(l.id)?.name)}{/each}</ul>
             {/if}
             {#if favStops.length && (kind === "all" || kind === "stops")}
-              <h3>Αγαπημένες στάσεις</h3>
+              <h2>Αγαπημένες στάσεις</h2>
               <ul>{#each favStops as s (s.id)}{@render stopRow(stopById.get(s.id) ?? [s.id, s.name, s.lat, s.lon, [], []])}{/each}</ul>
             {/if}
             {@const rec = recent.filter(r => (kind === "all" || kind === (r.kind === "line" ? "lines" : "stops"))
               && chipOk(r.kind === "line" ? [byId.get(r.id)?.mode ?? ""] : stopById.get(r.id)?.[4] ?? []))}
             {#if rec.length}
-              <h3>Πρόσφατα</h3>
+              <h2>Πρόσφατα</h2>
               <ul>{#each rec as r (r.kind + r.id)}
                 {#if r.kind === "line"}{@render lineRow(r.id, r.label, byId.get(r.id)?.name)}
                 {:else}{@render stopRow(stopById.get(r.id) ?? [r.id, r.label, 0, 0, [], []])}{/if}
@@ -436,17 +436,17 @@
           {/if}
         {:else if !loading || saveHomeMode}
           {#if foundLines.length}
-            <h3>Γραμμές</h3>
+            <h2>Γραμμές</h2>
             <ul>{#each foundLines.slice(0, cap) as l (l.id)}{@render lineRow(l.id, lineLabel(l), l.name)}{/each}</ul>
             {#if foundLines.length > cap}{@render more(foundLines.length, "lines")}{/if}
           {/if}
           {#if foundStops.length}
-            <h3>Στάσεις</h3>
+            <h2>Στάσεις</h2>
             <ul>{#each foundStops.slice(0, cap) as s (s[0])}{@render stopRow(s)}{/each}</ul>
             {#if foundStops.length > cap}{@render more(foundStops.length, "stops")}{/if}
           {/if}
           {#if foundMuniLines.length || foundMuniStops.length}
-            <h3>Δημοτικά</h3>
+            <h2>Δημοτικά</h2>
             <ul>
               {#each foundMuniLines.slice(0, cap) as c (c.id)}
                 <li class="row">
@@ -469,7 +469,7 @@
             {#if foundMuniStops.length > cap}{@render more(foundMuniStops.length, "stops")}{/if}
           {/if}
           {#if foundPlaces.length}
-            <h3>Μέρη</h3>
+            <h2>Μέρη</h2>
             <ul>{#each foundPlaces.slice(0, cap) as p (`${p.kind}|${p.label}|${p.pts[0].join()}`)}{@render placeRow(p)}{/each}</ul>
             {#if foundPlaces.length > cap}{@render more(foundPlaces.length, "places")}{/if}
           {/if}
@@ -526,7 +526,7 @@
     border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
   .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .results { flex: 1; min-height: 0; margin-top: 8px; overflow-y: auto; overscroll-behavior: contain; }
-  h3 { margin: 12px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  h2 { margin: 12px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
   ul { margin: 0; padding: 0; list-style: none; }
   .row { display: flex; align-items: center; }
   .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 8px; border: 0; border-radius: 8px;
@@ -548,7 +548,7 @@
   .star.on { color: var(--star); }
   .star:hover { background: var(--control); }
   .more, .link { min-height: 40px; padding: 0 8px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-  .link { min-height: 0; padding: 0; }
+  .link { display: inline-flex; align-items: center; min-width: var(--target-min); min-height: var(--target-min); padding: 0 4px; }
   .muted { margin: 8px; color: var(--muted); font-size: 13px; }
   .save-prompt { margin: 8px 2px 0; color: var(--muted); font-size: 13px; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

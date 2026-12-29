@@ -1,0 +1,119 @@
+// Accessibility regression suite: landmarks, heading hierarchy, touch target sizes,
+// WCAG 2.2 SC 1.4.13 hoverable/dismissible tooltips, and reduced-motion compliance.
+import { expect, test } from "./net";
+
+test.describe("desktop accessibility (1280x800)", () => {
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, deviceScaleFactor: 1, hasTouch: false });
+
+  test("landmarks, heading hierarchy, and hoverable Escape-dismissible rail tooltips", async ({ page, net }) => {
+    await net.replay("athens-search");
+    net.answer(/\/v2\/municipal/, { lines: [] });
+    await page.goto("/athens/");
+
+    // Requirement 1: single <main> landmark, single visually hidden <h1>, .rail inside <main>.
+    await expect(page.locator("main")).toHaveCount(1);
+    await expect(page.locator("h1")).toHaveCount(1);
+    await expect(page.locator("main h1")).toHaveText("Στάσεις: συγκοινωνίες live");
+    await expect(page.locator('main .rail[role="toolbar"]')).toHaveCount(1);
+
+    // Requirement 4: rail tooltip opens on hover, stays open when hovering tooltip surface,
+    // and dismisses on Escape without moving keyboard focus.
+    const settingsBtn = page.getByRole("button", { name: "Ρυθμίσεις", exact: true });
+    await settingsBtn.hover();
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toBeVisible();
+    const tipId = await tooltip.getAttribute("id");
+    expect(tipId).toBeTruthy();
+    await expect(settingsBtn).toHaveAttribute("aria-describedby", tipId!);
+
+    // Moving pointer onto the tooltip surface keeps it visible (SC 1.4.13 hoverable).
+    await tooltip.hover();
+    await page.waitForTimeout(250);
+    await expect(tooltip).toBeVisible();
+
+    // Focus opens tooltip; Escape dismisses it without moving focus (SC 1.4.13 dismissible).
+    await settingsBtn.focus();
+    await expect(tooltip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toHaveCount(0);
+    await expect(settingsBtn).toBeFocused();
+
+    // Requirement 2: Panel dialog headings are <h2> with <h3> subheadings.
+    await settingsBtn.click();
+    await expect(page.locator("#pop-layers h2")).toHaveText("Ρυθμίσεις");
+    await expect(page.locator("#pop-layers h3")).toHaveCount(3);
+    await expect(page.locator("#pop-layers h4")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Τι σημαίνει κάθε σύμβολο" }).click();
+    await expect(page.locator("#pop-help h2")).toHaveText("Τι σημαίνει κάθε σύμβολο");
+    await expect(page.locator("#pop-help h3")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
+    await expect(page.locator("#trip-h")).toHaveText("Διαδρομή");
+    expect(await page.locator("#trip-h").evaluate(el => el.tagName)).toBe("H2");
+  });
+
+  test("LineCard never mounts an empty h2 while line details are loading", async ({ page, net }) => {
+    await net.replay("athens-line");
+    await page.route(/transit\.haroldpoi\.dev\/v2\/lines\/oasa%3A040$/, async route => {
+      await new Promise(r => setTimeout(r, 800));
+      await route.continue();
+    });
+    await page.goto("/athens/line/oasa-040");
+    const h2 = page.locator("section.card header h2");
+    await expect(h2).toBeVisible();
+    const loadingText = (await h2.textContent())?.trim() ?? "";
+    expect(loadingText.length).toBeGreaterThan(0);
+    await expect(h2).toHaveText("Πειραιάς - Σύνταγμα");
+  });
+
+  test("SearchModal retry button.link meets 24x24px minimum target size", async ({ page, net }) => {
+    await net.replay("athens-search");
+    net.fail(/transit\.haroldpoi\.dev\/v2\/(lines|stops)/);
+    await page.goto("/athens/");
+    await page.keyboard.press("/");
+    const retry = page.locator("dialog button.link", { hasText: "Δοκίμασε ξανά" });
+    await expect(retry).toBeVisible();
+    const box = await retry.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(24);
+    expect(box!.width).toBeGreaterThanOrEqual(24);
+  });
+
+  test("prefers-reduced-motion: reduce stops locating animation", async ({ page, net }) => {
+    await net.replay("athens-search");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/athens/");
+    const locate = page.locator("button.locate");
+    await expect(locate).toBeVisible();
+    const anim = await locate.evaluate(el => {
+      el.setAttribute("data-state", "searching");
+      return getComputedStyle(el).animationName;
+    });
+    expect(anim).toBe("none");
+  });
+});
+
+test.describe("mobile target sizes (320x640)", () => {
+  test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+
+  test("CardSheet and StopCard mobile grab handles measure at least 24x24px", async ({ page, net }) => {
+    await net.replay("athens-line");
+    await page.goto("/athens/line/oasa-040");
+    const lineGrab = page.locator("section.card button.grab");
+    await expect(lineGrab).toBeVisible();
+    const lineBox = await lineGrab.boundingBox();
+    expect(lineBox).not.toBeNull();
+    expect(lineBox!.height).toBeGreaterThanOrEqual(24);
+    expect(lineBox!.width).toBeGreaterThanOrEqual(24);
+
+    // Open a stop from the line card to verify StopCard's shared SheetHandle.
+    await page.getByRole("button", { name: "Σκαλάκια" }).first().click();
+    const stopGrab = page.locator('section.card[aria-label^="Στάση"] button.grab');
+    await expect(stopGrab).toBeVisible();
+    const stopBox = await stopGrab.boundingBox();
+    expect(stopBox).not.toBeNull();
+    expect(stopBox!.height).toBeGreaterThanOrEqual(24);
+    expect(stopBox!.width).toBeGreaterThanOrEqual(24);
+  });
+});
