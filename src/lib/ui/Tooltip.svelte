@@ -93,6 +93,19 @@
     }
   }
 
+  let wrap: HTMLDivElement | undefined = $state();
+
+  $effect(() => {
+    const el = wrap;
+    if (!el) return;
+    el.addEventListener("pointerenter", onPointerEnter);
+    el.addEventListener("pointerleave", onPointerLeave);
+    return () => {
+      el.removeEventListener("pointerenter", onPointerEnter);
+      el.removeEventListener("pointerleave", onPointerLeave);
+    };
+  });
+
   $effect(() => {
     if (disabled) {
       dismissed = false;
@@ -109,8 +122,7 @@
 
 <div
   class="tip-wrap"
-  onpointerenter={onPointerEnter}
-  onpointerleave={onPointerLeave}
+  bind:this={wrap}
   onfocusin={onFocusIn}
   onfocusout={onFocusOut}
 >
