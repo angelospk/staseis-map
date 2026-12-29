@@ -529,6 +529,18 @@ describe("static page accessibility & contrast semantics", () => {
     expect(html).toContain("background:#00a651;color:#000000");
   });
 
+  it("preserves feed text_color when it already passes >= 4.5:1 contrast", () => {
+    const customLight: SeoLine = { id: "oasa:901", mode: "bus", label: "901", name: "Δοκιμή Α", color: "#153ce0", text_color: "#fff8dc" };
+    const customDark: SeoLine = { id: "stasy:T9", mode: "tram", label: "T9", name: "Δοκιμή Β", color: "#f39200", text_color: "#112233" };
+    const linesHtml = linesPage("athens", [customLight, customDark]);
+    expect(linesHtml).toContain('style="background:#153ce0;color:#fff8dc">901</span>');
+    expect(linesHtml).toContain('style="background:#f39200;color:#112233">T9</span>');
+    const stop: StopEntry = ["oasa:999", "Δοκιμή", 37.975, 23.735, ["bus", "tram"], ["oasa:901", "stasy:T9"]];
+    const stopHtml = stopPage("athens", stop, [customLight, customDark], SHELL);
+    expect(stopHtml).toContain('style="background:#153ce0;color:#fff8dc">901</span>');
+    expect(stopHtml).toContain('style="background:#f39200;color:#112233">T9</span>');
+  });
+
   it("legal and support pages link the shared /static-page.css stylesheet", () => {
     for (const p of ["public/privacy/index.html", "public/terms/index.html", "public/support/index.html"]) {
       const content = readFileSync(join(__dirname, "..", p), "utf8");
