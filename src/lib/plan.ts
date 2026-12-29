@@ -53,6 +53,8 @@ export interface PlanResponse {
   sources: { id: string; state: string; updated_at: number | null }[];
 }
 
+const COMFORTABLE_WALK_M = 800;
+
 // What a ride is drawn as: its chip's icon. The backend says "trolley" for a trolleybus and "rail" or
 // "suburban" for the Proastiakos (CONTRACT §9).
 export type RideKind = "bus" | "metro" | "tram" | "suburban";
@@ -266,6 +268,7 @@ export function riderScore(it: Itinerary, directDurationS?: number): number {
   const shortFirst = !!first && (first.hops ?? 0) <= 2 && !RAIL_MODES.has(first.mode ?? "");
   const smallSaving = directDurationS != null && it.transfers > 0 && it.duration_s >= directDurationS - 8 * 60;
   return it.duration_s + it.transfers * 8 * 60
+    + Math.max(0, it.walk_m - COMFORTABLE_WALK_M)
     + (directDurationS != null && it.transfers > 0 && shortFirst ? 10 * 60 : 0)
     + (smallSaving ? 8 * 60 : 0);
 }

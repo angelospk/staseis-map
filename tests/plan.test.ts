@@ -66,6 +66,11 @@ describe("rankPlans", () => {
     const later = { ...base, depart_at: 1800, arrive_at: 2300, duration_s: 500, transfers: 0 };
     expect(rankPlans([later, early])[0]).toBe(early);
   });
+  it("prefers a close route with less walking", () => {
+    const longWalk = { ...plan.itineraries[0], duration_s: 30 * 60, transfers: 0, walk_m: 1400 };
+    const shortWalk = { ...plan.itineraries[0], duration_s: 32 * 60, transfers: 0, walk_m: 650 };
+    expect(rankPlans([longWalk, shortWalk])[0]).toBe(shortWalk);
+  });
 });
 
 describe("planUrl", () => {
