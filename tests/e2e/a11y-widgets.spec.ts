@@ -1,6 +1,6 @@
 // Accessibility widget semantics & keyboard behavior:
 // - Shared RadioGroup roving tabindex & Arrow/Home/End selection in Panel and TripPlanner
-// - SearchModal WAI-ARIA combobox/listbox/option + concise status announcements (no aria-live on .results)
+// - SearchModal WAI-ARIA combobox/grid/row/gridcell + concise status announcements (no aria-live on .results)
 // - AlertForm fieldset/legend + explicit labels on repH, repM, repLen
 // - PlaceCard .kind-picker aria-pressed state
 import { expect, test, geocoder } from "./net";
@@ -104,7 +104,7 @@ test("TripPlanner departure radiogroup supports roving tabindex and keyboard sel
   await expect(atRadio).toHaveAttribute("tabindex", "-1");
 });
 
-test("SearchModal exposes valid combobox/listbox/option ARIA and concise status region", async ({ page, net }) => {
+test("SearchModal exposes valid combobox/grid ARIA and concise status region", async ({ page, net }) => {
   await net.replay("athens-search");
   net.answer(geocoder, {
     type: "FeatureCollection",
@@ -121,39 +121,62 @@ test("SearchModal exposes valid combobox/listbox/option ARIA and concise status 
   const input = dialog.getByRole("combobox", { name: "Αναζήτηση γραμμής, στάσης ή μέρους" });
   await expect(input).toBeVisible();
   await expect(input).toHaveAttribute("aria-autocomplete", "list");
+  await expect(input).toHaveAttribute("aria-haspopup", "grid");
+  await expect(input).toHaveAttribute("aria-expanded", "false");
+
+  // .results has no aria-live (no live-region flooding) and no invalid listbox role
+  const results = dialog.locator(".results");
+  await expect(results).not.toHaveAttribute("aria-live", /.*/);
+  await expect(dialog.locator('[role="listbox"]')).toHaveCount(0);
+
+  await input.fill("040");
   await expect(input).toHaveAttribute("aria-expanded", "true");
   await expect(input).toHaveAttribute("aria-controls", "search-results");
 
-  const listbox = dialog.locator("#search-results");
-  await expect(listbox).toHaveAttribute("role", "listbox");
-  await expect(listbox).not.toHaveAttribute("aria-live", /.*/);
+  const grid = dialog.locator("#search-results");
+  await expect(grid).toHaveAttribute("role", "grid");
+  await expect(grid.locator("h1, h2, h3, h4, h5, h6")).toHaveCount(0);
+  await expect(grid.locator("ul, li")).toHaveCount(0);
 
-  await input.fill("040");
-  const options = listbox.getByRole("option");
-  await expect(options.first()).toBeVisible();
+  // Strict WAI-ARIA grid hierarchy: grid -> rowgroup -> row -> (columnheader | gridcell)
+  const structureViolations = await grid.evaluate(el => {
+    const bad: string[] = [];
+    for (const rg of el.children) {
+      if (rg.getAttribute("role") !== "rowgroup") bad.push(`grid child: ${rg.tagName}[role=${rg.getAttribute("role")}]`);
+      for (const row of rg.children) {
+        if (row.getAttribute("role") !== "row") bad.push(`rowgroup child: ${row.tagName}[role=${row.getAttribute("role")}]`);
+        for (const cell of row.children) {
+          const r = cell.getAttribute("role");
+          if (r !== "gridcell" && r !== "columnheader") bad.push(`row child: ${cell.tagName}[role=${r}]`);
+        }
+      }
+    }
+    return bad;
+  });
+  expect(structureViolations).toEqual([]);
 
   // Status region announces concise count rather than dumping row contents
   const status = dialog.getByRole("status");
   await expect(status).toHaveText(/\d+ αποτελέσματα|1 αποτέλεσμα/);
 
-  // ArrowDown activates first option via aria-activedescendant and aria-selected
+  // ArrowDown activates first result row via aria-activedescendant and aria-selected
   await input.press("ArrowDown");
   const activeId = await input.getAttribute("aria-activedescendant");
   expect(activeId).toBe("search-opt-0");
-  await expect(listbox.locator(`#${activeId}`)).toHaveAttribute("role", "option");
-  await expect(listbox.locator(`#${activeId}`)).toHaveAttribute("aria-selected", "true");
+  await expect(grid.locator(`#${activeId}`)).toHaveAttribute("role", "row");
+  await expect(grid.locator(`#${activeId}`)).toHaveAttribute("aria-selected", "true");
 
-  // Secondary star button is outside role="option"
-  const starBtn = listbox.locator("button.star").first();
+  // Secondary star button sits in its own gridcell sibling
+  const starBtn = grid.locator("button.star").first();
   await expect(starBtn).toBeVisible();
-  expect(await starBtn.evaluate(el => el.closest('[role="option"]') === null)).toBe(true);
+  expect(await starBtn.evaluate(el => el.closest('[role="gridcell"]') !== null && el.closest("button.pick") === null)).toBe(true);
 
-  // Place result secondary .go-btn is also outside role="option"
+  // Place result secondary .go-btn also sits in its own gridcell sibling
   await input.fill("Κολωνάκι");
-  await expect(listbox.getByRole("option", { name: /Πλατεία Κολωνακίου/ }).first()).toBeVisible();
-  const goBtn = listbox.locator("button.go-btn").first();
+  await expect(grid.getByRole("button", { name: /Πλατεία Κολωνακίου/ }).first()).toBeVisible();
+  const goBtn = grid.locator("button.go-btn").first();
   await expect(goBtn).toBeVisible();
-  expect(await goBtn.evaluate(el => el.closest('[role="option"]') === null)).toBe(true);
+  expect(await goBtn.evaluate(el => el.closest('[role="gridcell"]') !== null && el.closest("button.pick") === null)).toBe(true);
 });
 
 test("AlertForm weekly repeat uses fieldset/legend and labels repH, repM, and repLen", async ({ page, net }) => {
@@ -198,7 +221,7 @@ test("PlaceCard kind-picker buttons expose aria-pressed accurately when toggled"
   await page.goto("/athens/");
   await page.getByRole("button", { name: /Στάση, γραμμή ή μέρος/ }).click();
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Κολωνάκι");
-  await page.getByRole("option", { name: /Πλατεία Κολωνακίου/ }).first().click();
+  await page.getByRole("button", { name: /Πλατεία Κολωνακίου/ }).first().click();
 
   await page.getByRole("button", { name: "Αποθήκευση μέρους" }).click();
   const kindGroup = page.getByRole("group", { name: "Κατηγορία αποθηκευμένου μέρους" });

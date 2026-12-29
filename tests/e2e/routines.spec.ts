@@ -193,7 +193,7 @@ test("without a saved place each routine offers to set one, and the Work search 
   await expect(dialog).toContainText("Πού είναι η δουλειά σου; Διάλεξε ένα αποτέλεσμα για να το αποθηκεύσω.");
   const box = dialog.getByRole("combobox", { name: "Αναζήτηση δουλειάς" });
   await box.fill("Κολωνάκι");
-  await dialog.getByRole("option", { name: /Πλατεία Κολωνακίου/ }).first().click();
+  await dialog.getByRole("button", { name: /Πλατεία Κολωνακίου/ }).first().click();
   await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem("places.v1.athens") ?? "[]")
     .map((s: { kind: string }) => s.kind))).toEqual(["work"]);
 });

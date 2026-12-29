@@ -78,7 +78,7 @@ test("the place card offers each side with its own lines and destination", async
   await page.goto("/athens/");
   await page.getByRole("button", { name: /Στάση, γραμμή ή μέρος/ }).click();
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Κολωνάκι");
-  await page.getByRole("option", { name: /Πλατεία Κολωνακίου/ }).first().click();
+  await page.getByRole("button", { name: /Πλατεία Κολωνακίου/ }).first().click();
   const stops = page.locator(".near button.stop");
   await expect(stops).toHaveCount(2);
   const second = stops.filter({ hasText: "Κέντρο" });
