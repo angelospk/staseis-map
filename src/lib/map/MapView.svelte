@@ -1,13 +1,15 @@
 <script lang="ts">
-  import { publishDelay } from "../publish";
+  import { cityVehicleWork, publishDelay } from "../publish";
   import { LngLatBounds, Map as MlMap, Marker, NavigationControl, Popup, setWorkerUrl, type ExpressionSpecification, type FilterSpecification, type GeoJSONSource,
     type MapGeoJSONFeature, type PaddingOptions } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
   import workerUrl from "virtual:maplibre-worker";
   import { debounce, throttle } from "../debounce";
   import { ageLabel, dayMonth, gtfsEnded, isGonePos, isStalePos, passes, type AgeMode } from "../format";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { nudgePinByKey } from "../stopfix";
+  import { mapPickPanDelta } from "../mapPick";
   import type { LngLat } from "../glide";
   import { vehicleHeading } from "../heading";
   import { metroFC } from "../metro";
@@ -128,7 +130,7 @@
       if (app.statics[line] || (cityStatics.has(line) && !cityStale.has(line))) { cityPending.delete(line); continue; }
       cityInflight++;
       const epoch = app.staticEpoch;
-      fetchLineStatic(line, true)
+      fetchLineStatic(line, cityStale.has(line))
         .then(st => {
           if (epoch !== app.staticEpoch) return;
           cityStale.delete(line);
@@ -951,9 +953,11 @@
       const shown = e.key === selKey || (!isGonePos(now - e.at) && passes(only, e.cls, now - e.at));
       if (!shown && !dom) continue;
       const moved = still && !reduced && e.moved && now - e.moved.at < STILL_TRAIL_S ? e.moved : null;
-      if (!dom && (!app.cityOn || (cull && (still
-        ? !moved && cull(e.pos)
-        : !e.mover.fixing && cull(e.mover.pos) && cull(e.mover.targetPos(now) ?? e.mover.pos))))) continue;
+      const hasTrail = still ? !!moved : e.mover.fixing;
+      const cityWork = dom ? null : cityVehicleWork(app.cityOn, mapDue, hasTrail);
+      if (cityWork && (!cityWork.step || (cull && !hasTrail && (still
+        ? cull(e.pos)
+        : cull(e.mover.pos) && cull(e.mover.targetPos(now) ?? e.mover.pos))))) continue;
       let pos: LngLat, trail: { geom: LngLat[]; alpha: number } | null, alpha = 1;
       if (still) {
         pos = e.pos;
@@ -989,9 +993,9 @@
         const fade = alpha < 1 ? String(Math.round(alpha * 100) / 100) : "";
         if (d.el.style.opacity !== fade) d.el.style.opacity = fade;
       }
-      else {
+      else if (cityWork!.geojson) {
         // The city pointer layer only shows from zoom 13: no need to turn headings it does not draw.
-        const h = dom || z >= 13 ? turners.toward(e.key, headingOf(e, still, now), turnNow) : null;
+        const h = z >= 13 ? turners.toward(e.key, headingOf(e, still, now), turnNow) : null;
         const stale = isStalePos(now - e.at);
         const fade = alpha < 1 ? Math.round(alpha * 100) / 100 : 1;
         features.push({ type: "Feature", geometry: { type: "Point", coordinates: pos },
@@ -1234,9 +1238,9 @@
       cancelPendingPin();
     });
     m.on("dragstart", () => { cancelPendingPin(); follow = false; app.setTripFollowCamera(false); });   // only user gestures fire it
-    // Without a pointer: the arrows move the map and Enter takes its centre.
+    // Without a pointer: the arrows move the map and Enter or Space takes its centre.
     m.getCanvas().addEventListener("keydown", e => {
-      if (e.key !== "Enter" || !app.mapPick) return;
+      if ((e.key !== "Enter" && e.key !== " ") || !app.mapPick) return;
       e.preventDefault();
       const c = m.getCenter();
       app.pickOnMap([c.lat, c.lng]);
@@ -2063,9 +2067,22 @@
   // pin stays as the reference). The view comes close, above the bar of the stop card.
   const fixEl = document.createElement("div");
   fixEl.className = "fix-pin";
+  fixEl.tabIndex = 0;
+  fixEl.setAttribute("role", "application");
+  fixEl.setAttribute("aria-label", "Μπλε πινέζα θέσης στάσης — μετακίνηση με τα βελάκια (Shift για 10 μ)");
   fixEl.innerHTML = `<svg viewBox="0 0 24 32" width="34" height="45" aria-hidden="true"><path d="M12 31s10-11.2 10-19A10 10 0 0 0 2 12c0 7.8 10 19 10 19z" fill="#1c7ed6" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="3.6" fill="#fff"/></svg>`;
   const fixPin = new Marker({ element: fixEl, anchor: "bottom", draggable: true });
   fixPin.on("drag", () => { const p = fixPin.getLngLat(); app.stopFixAt = [p.lat, p.lng]; });
+  fixEl.addEventListener("keydown", e => {
+    if (!app.stopFix || e.ctrlKey || e.metaKey || e.altKey) return;
+    const cur = fixPin.getLngLat();
+    const next = nudgePinByKey([cur.lat, cur.lng], e.key, e.shiftKey);
+    if (!next) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fixPin.setLngLat([next[1], next[0]]);
+    app.stopFixAt = next;
+  });
   let fixKey = "";
   $effect(() => {
     if (!loaded) return;
@@ -2084,9 +2101,22 @@
   // close, above the card, once when the pin starts; only a confirmed point goes to the planner.
   const addrEl = document.createElement("div");
   addrEl.className = "address-pin";
+  addrEl.tabIndex = 0;
+  addrEl.setAttribute("role", "application");
+  addrEl.setAttribute("aria-label", "Πινέζα διεύθυνσης — μετακίνηση με τα βελάκια (Shift για 10 μ)");
   addrEl.innerHTML = `<svg viewBox="0 0 24 32" width="34" height="45" aria-hidden="true"><path d="M12 31s10-11.2 10-19A10 10 0 0 0 2 12c0 7.8 10 19 10 19z" fill="#1c7ed6" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="3.6" fill="#fff"/></svg>`;
   const addrPin = new Marker({ element: addrEl, anchor: "bottom", draggable: true });
   addrPin.on("drag", () => { const p = addrPin.getLngLat(); app.moveAddressPin([p.lat, p.lng]); });
+  addrEl.addEventListener("keydown", e => {
+    if (!app.addressPin || e.ctrlKey || e.metaKey || e.altKey) return;
+    const cur = addrPin.getLngLat();
+    const next = nudgePinByKey([cur.lat, cur.lng], e.key, e.shiftKey);
+    if (!next) return;
+    e.preventDefault();
+    e.stopPropagation();
+    addrPin.setLngLat([next[1], next[0]]);
+    app.moveAddressPin(next);
+  });
   let addrKey = "";
   $effect(() => {
     if (!loaded) return;
@@ -2227,12 +2257,54 @@
     addEventListener("openinfo", on);
     return () => removeEventListener("openinfo", on);
   });
+  let pickCrosshair = $state<HTMLDivElement | null>(null);
+  $effect(() => {
+    if (!app.mapPick) return;
+    void tick().then(() => pickCrosshair?.focus({ preventScroll: true }));
+  });
+  function onMapPickKeydown(e: KeyboardEvent) {
+    if (!app.mapPick || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      app.mapPick = null;
+      return;
+    }
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      e.stopPropagation();
+      const c = map?.getCenter();
+      if (c) app.pickOnMap([c.lat, c.lng]);
+      return;
+    }
+    const delta = mapPickPanDelta(e.key, e.shiftKey);
+    if (!delta) return;
+    e.preventDefault();
+    e.stopPropagation();
+    map?.panBy(delta, { animate: false });
+  }
 </script>
 
 <!-- data-rail: whether the trains show (an open bus or bus line hides them); data-trip-focus: a studied route is
      "on" (other lines step aside, live city/rail vehicles stay) or a line-built trip keeps only its lines ("line"). -->
 <div class="map ages-{app.ageMode}" class:picking={!!app.mapPick} data-rail={app.railShown ? "on" : "off"}
   data-trip-focus={app.tripFocus ? "on" : app.tripLineFocus ? "line" : "off"} {@attach setup}></div>
+{#if app.mapPick}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  <div class="map-pick-crosshair" bind:this={pickCrosshair} tabindex="0" role="application"
+    aria-label={app.mapPick === "from"
+      ? "Επιλογή αφετηρίας στον χάρτη — μετακίνηση με τα βελάκια, Enter ή Space για επιβεβαίωση, Escape για ακύρωση"
+      : "Επιλογή προορισμού στον χάρτη — μετακίνηση με τα βελάκια, Enter ή Space για επιβεβαίωση, Escape για ακύρωση"}
+    onkeydown={onMapPickKeydown}>
+    <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true" fill="none">
+      <circle cx="18" cy="18" r="10" stroke="#fff" stroke-width="4" />
+      <path d="M18 3v6M18 27v6M3 18h6M27 18h6" stroke="#fff" stroke-width="4" stroke-linecap="round" />
+      <circle cx="18" cy="18" r="10" stroke="var(--accent)" stroke-width="2" />
+      <path d="M18 3v6M18 27v6M3 18h6M27 18h6" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" />
+      <circle cx="18" cy="18" r="2.5" fill="var(--accent)" stroke="#fff" stroke-width="1.2" />
+    </svg>
+  </div>
+{/if}
 {#if app.speedOn}<SpeedLegend meta={speedData?.meta ?? null} mode={speedMode} features={speedData?.features ?? []}
   onmode={(mode) => (speedMode = mode)} onfocus={focusSpeed} onclose={() => app.setSpeedOn(false)} />{/if}
 {#if Info}<Info bind:open={infoOpen} bind:tab={infoTab} motion={app.motion} {ended} />{/if}
@@ -2247,6 +2319,10 @@
   /* Picking a trip end: the tap goes to the map, not to a marker over it. */
   .map.picking :global(.maplibregl-marker) { pointer-events: none; }
   .map.picking :global(canvas) { cursor: crosshair !important; }
+  .map-pick-crosshair { position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; pointer-events: none;
+    filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.35)); }
+  .map-pick-crosshair:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   :global(.fix-pin), :global(.address-pin) { cursor: grab; touch-action: none; filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.4)); }
   :global(.stop-pin) { pointer-events: none; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35)); }
   :global(.saved-place-marker) { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 2px solid var(--surface, #fff);

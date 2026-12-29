@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fold, greeklish, greeklishKeys, hasLatin } from "../src/lib/search";
+import { damerauLevenshtein, damerauLevenshteinFolded, fold, greeklish, greeklishKeys, hasLatin } from "../src/lib/search";
 
 // The Greek name and the Greeklish query fold to one key; a query matches the names whose key holds its own.
 const same = (greek: string, ...latin: string[]) => {
@@ -58,5 +58,86 @@ describe("fold", () => {
     expect(fold(undefined as any)).toBe("");
     expect(greeklish(null as any)).toBe("");
     expect(fold("Σύνταγμα")).toBe("συνταγμα");
+  });
+});
+
+// Reference DP implementation of restricted Damerau-Levenshtein (OSA) for parity checks.
+function referenceDL(a: string, b: string): number {
+  const m = a.length, n = b.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        v = Math.min(v, dp[i - 2][j - 2] + 1);
+      }
+      dp[i][j] = v;
+    }
+  }
+  return dp[m][n];
+}
+
+describe("damerauLevenshtein and damerauLevenshteinFolded", () => {
+  it("identifies exact matches, substitutions, insertions, deletions, and transpositions within max = 1", () => {
+    // Exact
+    expect(damerauLevenshteinFolded("συνταγμα", "συνταγμα")).toBe(0);
+    expect(damerauLevenshteinFolded("", "")).toBe(0);
+    // Substitution
+    expect(damerauLevenshteinFolded("συνταγμα", "συντογμα")).toBe(1);
+    expect(damerauLevenshteinFolded("abc", "xbc")).toBe(1);
+    expect(damerauLevenshteinFolded("abc", "abx")).toBe(1);
+    // Deletion / insertion
+    expect(damerauLevenshteinFolded("συνταγμα", "συντγμα")).toBe(1);
+    expect(damerauLevenshteinFolded("συντγμα", "συνταγμα")).toBe(1);
+    expect(damerauLevenshteinFolded("abc", "bc")).toBe(1);
+    expect(damerauLevenshteinFolded("bc", "abc")).toBe(1);
+    expect(damerauLevenshteinFolded("abc", "ab")).toBe(1);
+    expect(damerauLevenshteinFolded("ab", "abc")).toBe(1);
+    expect(damerauLevenshteinFolded("a", "")).toBe(1);
+    expect(damerauLevenshteinFolded("", "a")).toBe(1);
+    // Adjacent transposition
+    expect(damerauLevenshteinFolded("συνταγμα", "συντγαμα")).toBe(1);
+    expect(damerauLevenshteinFolded("ab", "ba")).toBe(1);
+    expect(damerauLevenshteinFolded("abc", "bac")).toBe(1);
+    expect(damerauLevenshteinFolded("abc", "acb")).toBe(1);
+    expect(damerauLevenshteinFolded("aab", "aba")).toBe(1);
+    // More than 1 edit -> returns 2 (max + 1)
+    expect(damerauLevenshteinFolded("συνταγμα", "συντγμ")).toBe(2);
+    expect(damerauLevenshteinFolded("abc", "cab")).toBe(2);
+    expect(damerauLevenshteinFolded("abc", "xyz")).toBe(2);
+    expect(damerauLevenshteinFolded("abc", "a")).toBe(2);
+    expect(damerauLevenshteinFolded("abc", "abcde")).toBe(2);
+    expect(damerauLevenshteinFolded("abc", "bad")).toBe(2);
+  });
+
+  it("folds uppercase Greek, diacritics, and final sigma in damerauLevenshtein", () => {
+    expect(damerauLevenshtein("Σύνταγμα", "ΣΥΝΤΑΓΜΑ")).toBe(0);
+    expect(damerauLevenshtein("Πειραιάς", "πειραιασ")).toBe(0);
+    expect(damerauLevenshtein("Πειραιάς", "ΠΕΙΡΑΙΆ")).toBe(1);
+    expect(damerauLevenshtein("Σύνταγμα", "ΣΎΝΤΓΑΜΑ")).toBe(1);
+    expect(damerauLevenshtein("Ομόνοια", "ΟΜΟΝΟΑ")).toBe(1);
+  });
+
+  it("matches reference DP across max = 0, 1, 2 for a broad corpus of pairs", () => {
+    const words = [
+      "", "a", "b", "ab", "ba", "aa", "abc", "acb", "bac", "cab", "axc", "abx", "abcd",
+      "συνταγμα", "συντγαμα", "συντογμα", "συντγμα", "συνταγμασ", "ομονοια", "ομονοα", "πειραιασ",
+    ];
+    for (const a of words) {
+      for (const b of words) {
+        const ref = referenceDL(a, b);
+        for (const max of [0, 1, 2]) {
+          const got = damerauLevenshteinFolded(a, b, max);
+          if (ref <= max) {
+            expect(got, `(${a}, ${b}, max=${max})`).toBe(ref);
+          } else {
+            expect(got, `(${a}, ${b}, max=${max})`).toBeGreaterThan(max);
+          }
+        }
+      }
+    }
   });
 });

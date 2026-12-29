@@ -181,12 +181,12 @@
   .saved-label { display: inline-flex; align-items: center; min-height: 44px; color: var(--fg); font-size: 14px; font-weight: 600; }
   .save-editor { display: flex; flex-direction: column; gap: 8px; width: 100%; }
   .kind-picker, .emoji-picker, .editor-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .kind-picker button, .emoji-picker button { min-height: 36px; border: 1px solid var(--border); border-radius: 9px; background: var(--control); color: var(--fg); font: inherit; cursor: pointer; }
+  .kind-picker button, .emoji-picker button { min-height: 36px; border: 1px solid var(--border-control); border-radius: 9px; background: var(--control); color: var(--fg); font: inherit; cursor: pointer; }
   .kind-picker button { padding: 0 10px; font-size: 13px; }
   .emoji-picker button { width: 36px; padding: 0; font-size: 20px; }
   .kind-picker button.selected, .emoji-picker button.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--control)); }
   .name-field { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
-  .name-field input { min-height: 38px; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--control); color: var(--fg); font: inherit; font-size: 14px; }
+  .name-field input { min-height: 38px; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border-control); border-radius: 9px; background: var(--control); color: var(--fg); font: inherit; font-size: 14px; }
   .editor-actions .primary, .editor-actions .secondary { min-height: 38px; }
   .near h3 { margin: 4px 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
   .muted { margin: 6px 0 2px; color: var(--muted); font-size: 13px; }

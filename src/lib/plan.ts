@@ -3,6 +3,7 @@
 
 import type { FeatureCollection, LineString } from "geojson";
 import { clock } from "./format";
+import { badgeTextColor } from "./lineColors";
 import { titleCase } from "./nearby";
 import type { V2Line, V2Stop } from "./v2";
 
@@ -346,17 +347,19 @@ function planRide(l: PlanLeg, r: PlanResponse): PlanRide {
     seenAlts.add(altId);
     const altKnown = r.lines[altId];
     const altMode = l.mode ?? altKnown?.mode ?? "";
+    const altBg = altKnown?.color || COLOR;
     altLines.push({
       label: lineLabelFor(altId, altMode, altKnown),
-      bg: altKnown?.color || COLOR,
-      fg: altKnown?.text_color || TEXT,
+      bg: altBg,
+      fg: badgeTextColor(altBg),
     });
   }
+  const rideColor = known?.color || COLOR;
   return {
     line,
     label,
-    color: known?.color || COLOR,
-    text: known?.text_color || TEXT,
+    color: rideColor,
+    text: badgeTextColor(rideColor),
     mode,
     kind: rideKind(mode),
     headsign: titleCase(l.headsign ?? ""),

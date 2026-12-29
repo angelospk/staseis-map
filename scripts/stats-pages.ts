@@ -117,8 +117,10 @@ h3{margin:1rem 0 .25rem;font-size:.9rem;color:var(--dim)}
 .facts span{color:var(--dim);font-size:.8rem}
 #days td:last-child,#days th:last-child{white-space:normal;text-align:left}
 small{color:var(--dim)}
+:root{--warn:#b35c00}
+@media (prefers-color-scheme:dark){:root{--warn:#ffb25c}}
 .note{color:var(--dim);font-size:.85rem;margin:.4rem 0}
-.warn{color:#b35c00}
+.warn{color:var(--warn)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 1rem}
 @media (max-width:30rem){.two{grid-template-columns:1fr}}
 svg.bars{display:block;width:100%;height:auto;margin:.5rem 0;color:var(--fg)}

@@ -171,8 +171,8 @@ describe("groupCorridorPlans", () => {
     const resp: PlanResponse = { ...plan, itineraries: grouped, lines: corridorLines };
     const summary = planSummary(grouped[0], resp, base - 60);
     expect(summary.rides[0].altLines).toEqual([
-      { label: "Ε90", bg: "#00897b", fg: "#ffffff" },
-      { label: "Α2", bg: "#1e88e5", fg: "#ffffff" },
+      { label: "Ε90", bg: "#00897b", fg: "#000000" },
+      { label: "Α2", bg: "#1e88e5", fg: "#000000" },
       { label: "Β2", bg: "#3949ab", fg: "#ffffff" },
     ]);
     expect(summary.altLines).toEqual(summary.rides[0].altLines);
