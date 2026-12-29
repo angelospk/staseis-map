@@ -11,3 +11,20 @@ export function publishDelay(zoom: number, metresPerPx: number, focus: boolean):
   // Close up: about three quarters of a pixel a step at 15 m/s.
   return Math.min(4000, Math.max(33, (0.75 * metresPerPx / 15) * 1000));
 }
+
+export interface CityVehicleWork {
+  readonly step: boolean;
+  readonly geojson: boolean;
+}
+
+const CITY_SKIP: CityVehicleWork = { step: false, geojson: false };
+const CITY_TRAIL_ONLY: CityVehicleWork = { step: true, geojson: false };
+const CITY_PUBLISH: CityVehicleWork = { step: true, geojson: true };
+
+// What a non-DOM city vehicle needs on this animation tick: skip stepping and GeoJSON allocations
+// when the city source is not due to publish, unless an active trail still needs updating.
+export function cityVehicleWork(cityOn: boolean, mapDue: boolean, hasTrail: boolean): CityVehicleWork {
+  if (!cityOn) return CITY_SKIP;
+  if (mapDue) return CITY_PUBLISH;
+  return hasTrail ? CITY_TRAIL_ONLY : CITY_SKIP;
+}

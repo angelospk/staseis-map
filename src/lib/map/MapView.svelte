@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { publishDelay } from "../publish";
+  import { cityVehicleWork, publishDelay } from "../publish";
   import { LngLatBounds, Map as MlMap, Marker, NavigationControl, Popup, setWorkerUrl, type ExpressionSpecification, type FilterSpecification, type GeoJSONSource,
     type MapGeoJSONFeature, type PaddingOptions } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
@@ -951,9 +951,11 @@
       const shown = e.key === selKey || (!isGonePos(now - e.at) && passes(only, e.cls, now - e.at));
       if (!shown && !dom) continue;
       const moved = still && !reduced && e.moved && now - e.moved.at < STILL_TRAIL_S ? e.moved : null;
-      if (!dom && (!app.cityOn || (cull && (still
-        ? !moved && cull(e.pos)
-        : !e.mover.fixing && cull(e.mover.pos) && cull(e.mover.targetPos(now) ?? e.mover.pos))))) continue;
+      const hasTrail = still ? !!moved : e.mover.fixing;
+      const cityWork = dom ? null : cityVehicleWork(app.cityOn, mapDue, hasTrail);
+      if (cityWork && (!cityWork.step || (cull && !hasTrail && (still
+        ? cull(e.pos)
+        : cull(e.mover.pos) && cull(e.mover.targetPos(now) ?? e.mover.pos))))) continue;
       let pos: LngLat, trail: { geom: LngLat[]; alpha: number } | null, alpha = 1;
       if (still) {
         pos = e.pos;
@@ -989,9 +991,9 @@
         const fade = alpha < 1 ? String(Math.round(alpha * 100) / 100) : "";
         if (d.el.style.opacity !== fade) d.el.style.opacity = fade;
       }
-      else {
+      else if (cityWork!.geojson) {
         // The city pointer layer only shows from zoom 13: no need to turn headings it does not draw.
-        const h = dom || z >= 13 ? turners.toward(e.key, headingOf(e, still, now), turnNow) : null;
+        const h = z >= 13 ? turners.toward(e.key, headingOf(e, still, now), turnNow) : null;
         const stale = isStalePos(now - e.at);
         const fade = alpha < 1 ? Math.round(alpha * 100) / 100 : 1;
         features.push({ type: "Feature", geometry: { type: "Point", coordinates: pos },
