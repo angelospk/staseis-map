@@ -387,7 +387,7 @@
     color: var(--bg); font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; cursor: pointer; }
   .main:disabled { opacity: .5; cursor: default; }
   .tg { align-self: center; color: var(--accent); font-size: 13px; font-weight: 600; }
-  select { min-height: 34px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--control);
+  select { min-height: 34px; padding: 0 6px; border: 1px solid var(--border-control); border-radius: 8px; background: var(--control);
     color: var(--fg); font-size: 16px; }
   .note { display: block; margin: 0; color: var(--muted); font-size: 12px; }
   .warn { margin: 0; color: var(--late-text); }

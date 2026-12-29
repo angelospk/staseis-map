@@ -244,7 +244,7 @@
     border-radius: 10px; background: var(--surface); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .alight { padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--late-text) 55%, transparent); border-radius: 10px;
     background: color-mix(in srgb, var(--late-text) 12%, transparent); color: var(--late-text); font-size: 13px; font-weight: 700; }
-  .alight.now { border-color: var(--bad-text); background: var(--bad-text); color: #fff; }
+  .alight.now { border-color: var(--bad-text); background: var(--bad-text); color: var(--on-bad); }
   .fpill { align-self: flex-start; min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--accent);
     color: var(--on-accent); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
   .fnext { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
@@ -275,7 +275,7 @@
   .ftxt b { font-size: 12.5px; }
   .ftxt small { color: var(--muted); font-size: 11.5px; }
   .tog { appearance: none; flex: none; position: relative; width: 44px; height: 26px; margin: 0; border-radius: 13px;
-    background: var(--border); cursor: pointer; transition: background .15s; }
+    background: var(--border-control); cursor: pointer; transition: background .15s; }
   .tog::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
     background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s; }
   .tog:checked { background: var(--accent); }

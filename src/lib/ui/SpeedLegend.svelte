@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { badgeTextColor } from "../lineColors";
   import { SPEED_STOPS, speedNote, type SpeedMeta } from "../speed";
 
   // The speed layer's legend: colours, where the numbers come from, and a × that turns the layer off.
@@ -22,7 +23,7 @@
   <header>
     <b>Ταχύτητα λεωφορείων</b>
     <span class="scale" aria-label="από αργά (κόκκινο) σε γρήγορα (μπλε), km/h">
-      {#each SPEED_STOPS as [v, c] (v)}<i style:background={c}>{v}</i>{/each}<small>km/h</small>
+      {#each SPEED_STOPS as [v, c] (v)}<i style:background={c} style:color={badgeTextColor(c)}>{v}</i>{/each}<small>km/h</small>
     </span>
     <button type="button" class="close" aria-label="Κλείσιμο ταχυτήτων" title="Κλείσιμο ταχυτήτων" onclick={onclose}>×</button>
   </header>
@@ -56,16 +57,16 @@
   header { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   b { font-size: 12px; }
   .scale { display: inline-flex; align-items: center; gap: 2px; }
-  .scale i { min-width: 22px; padding: 1px 0; border-radius: 3px; color: #fff; font: 600 11px/14px system-ui, sans-serif;
-    font-style: normal; text-align: center; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+  .scale i { min-width: 22px; padding: 1px 0; border-radius: 3px; font: 600 11px/14px system-ui, sans-serif;
+    font-style: normal; text-align: center; }
   .scale small { margin-left: 3px; color: var(--muted); }
   .close { width: 32px; height: 32px; margin: -6px -8px -6px auto; border: 0; border-radius: 8px; background: none; color: var(--muted);
     font-size: 20px; cursor: pointer; }
   .close:hover { background: var(--control); color: var(--fg); }
   .modes { display: flex; gap: 4px; margin: 4px 0 2px; }
-  .modes button, .slow button { border: 1px solid var(--border); border-radius: 6px; background: var(--control); color: var(--fg); font: inherit; cursor: pointer; }
+  .modes button, .slow button { border: 1px solid var(--border-control); border-radius: 6px; background: var(--control); color: var(--fg); font: inherit; cursor: pointer; }
   .modes button { padding: 3px 6px; font-size: 11px; }
-  .modes button.chosen { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .modes button.chosen { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .slow { margin-top: 5px; border-top: 1px solid var(--border); padding-top: 4px; }
   .slow > b { display: block; color: var(--muted); font-size: 11px; margin-bottom: 2px; }
   .slow button { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 3px 5px; margin-top: 2px; text-align: left; font-size: 11px; }

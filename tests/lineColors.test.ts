@@ -1,16 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { assignSlots, colorOf, PALETTE } from "../src/lib/lineColors";
+import { assignSlots, badgeTextColor, colorOf, contrastRatio, PALETTE, relativeLuminance } from "../src/lib/lineColors";
+import { SPEED_STOPS } from "../src/lib/speed";
 
-// WCAG relative luminance and contrast ratio.
-const lum = (hex: string) => {
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-const contrast = (a: string, b: string) => {
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
-  return (x + 0.05) / (y + 0.05);
-};
+const contrast = (a: string, b: string) => contrastRatio(a, b)!;
 
 describe("PALETTE", () => {
   it("has a distinct colour for 5 picks and the line shown from the city layer", () => {
@@ -53,5 +45,28 @@ describe("colorOf", () => {
   });
   it("is undefined for a line without a slot", () => {
     expect(colorOf(new Map(), "040")).toBeUndefined();
+  });
+});
+
+describe("badgeTextColor", () => {
+  it("picks dark ink on bright STASY and Proastiakos fills and white ink on dark ones", () => {
+    expect(badgeTextColor("#00a651")).toBe("#000000"); // M1
+    expect(badgeTextColor("#f39200")).toBe("#000000"); // T6 / T7
+    expect(badgeTextColor("#D9822B")).toBe("#000000"); // Kiato
+    expect(badgeTextColor("#00897B")).toBe("#000000"); // Chalkida
+    expect(badgeTextColor("#e30613")).toBe("#ffffff"); // M2
+    expect(badgeTextColor("#0072bc")).toBe("#ffffff"); // M3
+    expect(badgeTextColor("#7E57C2")).toBe("#ffffff"); // Pirair
+  });
+  it("achieves at least 4.5:1 contrast for all SPEED_STOPS", () => {
+    for (const [, bg] of SPEED_STOPS) {
+      expect(contrast(badgeTextColor(bg), bg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it("handles 3-digit hex and falls back to white for invalid values", () => {
+    expect(badgeTextColor("#fff")).toBe("#000000");
+    expect(badgeTextColor("#000")).toBe("#ffffff");
+    expect(relativeLuminance("not-a-color")).toBeNull();
+    expect(badgeTextColor("not-a-color")).toBe("#ffffff");
   });
 });
