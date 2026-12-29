@@ -161,7 +161,8 @@
     {#if board?.lines.length}
       <div class="lines" role="group" aria-label="Οι γραμμές του σταθμού">
         {#each board.lines as l (l.id)}
-          <button type="button" class="pill" style:--c={l.color} style:--t={badgeTextColor(l.color)} aria-label="Γραμμή {l.label ?? l.name}"
+          {@const bg = l.color ?? "#3b5bdb"}
+          <button type="button" class="pill" style:--c={bg} style:--t={badgeTextColor(bg)} aria-label="Γραμμή {l.label ?? l.name}"
             onclick={() => app.push({ kind: "line", id: l.id, title: l.label ?? l.name })}>{l.label ?? l.name}</button>
         {/each}
       </div>

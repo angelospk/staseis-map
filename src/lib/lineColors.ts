@@ -33,7 +33,8 @@ export const colorOf = (slots: ReadonlyMap<string, number>, id: string): LineCol
 };
 
 // WCAG 2.2 relative luminance of a #RGB or #RRGGBB colour, or null if invalid.
-export function relativeLuminance(hex: string): number | null {
+export function relativeLuminance(hex: string | null | undefined): number | null {
+  if (typeof hex !== "string") return null;
   const raw = hex.trim().replace(/^#/, "");
   const full = raw.length === 3 && /^[0-9a-f]{3}$/i.test(raw)
     ? raw[0] + raw[0] + raw[1] + raw[1] + raw[2] + raw[2]
@@ -49,7 +50,7 @@ export function relativeLuminance(hex: string): number | null {
 }
 
 // WCAG 2.2 contrast ratio between two hex colours, or null if either is invalid.
-export function contrastRatio(a: string, b: string): number | null {
+export function contrastRatio(a: string | null | undefined, b: string | null | undefined): number | null {
   const la = relativeLuminance(a), lb = relativeLuminance(b);
   if (la == null || lb == null) return null;
   const hi = Math.max(la, lb), lo = Math.min(la, lb);
@@ -57,7 +58,7 @@ export function contrastRatio(a: string, b: string): number | null {
 }
 
 // Pick #000000 or #ffffff text for a badge background to maximise WCAG contrast.
-export function badgeTextColor(bg: string): "#000000" | "#ffffff" {
+export function badgeTextColor(bg: string | null | undefined): "#000000" | "#ffffff" {
   const l = relativeLuminance(bg);
   if (l == null) return "#ffffff";
   const onBlack = (l + 0.05) / 0.05;

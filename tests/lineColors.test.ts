@@ -63,10 +63,14 @@ describe("badgeTextColor", () => {
       expect(contrast(badgeTextColor(bg), bg)).toBeGreaterThanOrEqual(4.5);
     }
   });
-  it("handles 3-digit hex and falls back to white for invalid values", () => {
+  it("handles 3-digit hex and falls back to white for invalid or missing values", () => {
     expect(badgeTextColor("#fff")).toBe("#000000");
     expect(badgeTextColor("#000")).toBe("#ffffff");
     expect(relativeLuminance("not-a-color")).toBeNull();
+    expect(relativeLuminance(undefined)).toBeNull();
+    expect(relativeLuminance(null)).toBeNull();
     expect(badgeTextColor("not-a-color")).toBe("#ffffff");
+    expect(badgeTextColor(undefined)).toBe("#ffffff");
+    expect(badgeTextColor(null)).toBe("#ffffff");
   });
 });
