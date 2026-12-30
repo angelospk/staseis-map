@@ -86,9 +86,9 @@ const dateEl = (date: string) =>
   new Intl.DateTimeFormat("el-GR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
     .format(new Date(`${date}T12:00:00Z`));
 
-const table = (id: string, head: string[], rows: string[][]) =>
-  `<div class="scroll"><table id="${id}">\n<tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>\n${
-    rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("\n")}\n</table></div>`;
+const table = (id: string, caption: string, head: string[], rows: string[][], rowHeader = false) =>
+  `<div class="scroll" tabindex="0" role="region" aria-label="${escape(caption)}"><table id="${id}">\n<caption class="sr">${escape(caption)}</caption>\n<thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead>\n<tbody>\n${
+    rows.map(r => `<tr>${r.map((c, i) => (rowHeader && i === 0 ? `<th scope="row">${c}</th>` : `<td>${c}</td>`)).join("")}</tr>`).join("\n")}\n</tbody>\n</table></div>`;
 
 // 24 bars, one per hour; the table under it holds the numbers, so the chart is hidden from readers.
 function bars(values: (number | null)[], label: string): string {
@@ -105,17 +105,21 @@ function bars(values: (number | null)[], label: string): string {
 
 const STYLE = `<style>
 main{max-width:46rem}
+footer{max-width:46rem}
 .scroll{overflow-x:auto;margin:.5rem 0}
+.scroll:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:.35rem}
 table{border-collapse:collapse;width:100%;font-size:.9rem;font-variant-numeric:tabular-nums}
 th,td{padding:.3rem .45rem;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}
-th{color:var(--dim);font-weight:600;font-size:.75rem;white-space:normal;vertical-align:bottom}
+thead th{color:var(--dim);font-weight:600;font-size:.75rem;white-space:normal;vertical-align:bottom}
+tbody th{color:var(--fg);font-weight:600;text-align:left;vertical-align:top}
 h3{margin:1rem 0 .25rem;font-size:.9rem;color:var(--dim)}
 .facts{display:grid;grid-template-columns:repeat(2,1fr);gap:.5rem;margin:.75rem 0;padding:0;list-style:none}
 .facts li{padding:.6rem .75rem;border-radius:.6rem;background:var(--card);border:1px solid var(--line)}
 .facts b{display:block;font-size:1.25rem}
 .facts span{color:var(--dim);font-size:.8rem}
 #days td:last-child,#days th:last-child{white-space:normal;text-align:left}
+#days td:last-child a{display:inline-flex;align-items:center;min-height:24px;min-width:24px;padding:.15rem .25rem}
 small{color:var(--dim)}
 :root{--warn:#b35c00}
 @media (prefers-color-scheme:dark){:root{--warn:#ffb25c}}
@@ -169,8 +173,8 @@ function newestDay(c: StatsCity, d: DayStats): string {
     [n(d.vehicles), "οχήματα"], [n(d.lines), "γραμμές"], [dec(kmh(all.dist, all.time)), "km/h μέση ταχύτητα"],
     trips ? [pct(trips.share), `δρομολόγια έγιναν (${n(trips.run)} από ${n(trips.measured)})`] : [n(d.fixes), "θέσεις GPS"],
   ];
-  const rankTable = (id: string, list: typeof rank.slow) =>
-    table(id, ["Γραμμή", "km/h", "km", "ώρες"], list.map(r => [escape(r.line), dec(r.kmh), n(r.km), n(r.hours)]));
+  const rankTable = (id: string, caption: string, list: typeof rank.slow) =>
+    table(id, caption, ["Γραμμή", "km/h", "km", "ώρες"], list.map(r => [escape(r.line), dec(r.kmh), n(r.km), n(r.hours)]));
   return `<section>
 <h2>${escape(dateEl(d.date))}</h2>
 ${missing.length ? `<p class="note warn">Η μέρα είναι μερική: δεν υπάρχουν θέσεις για τις ώρες ${missing.map(hh).join(", ")}.</p>\n` : ""}<ul class="facts">
@@ -180,18 +184,18 @@ ${trips ? planNote(trips, c) : ""}</section>
 <section>
 <h2>Ανά ώρα</h2>
 ${bars(rows.map(r => r.vehicles), "Οχήματα ανά ώρα")}
-${table("hours", ["Ώρα", "Οχήματα", "km/h"], rows.map(r => [hh(r.h), n(r.vehicles), dec(r.kmh)]))}
+${table("hours", "Στατιστικά ανά ώρα", ["Ώρα", "Οχήματα", "km/h"], rows.map(r => [hh(r.h), n(r.vehicles), dec(r.kmh)]))}
 <p class="note">km/h μαζί με στάσεις και φανάρια, από διαδοχικές θέσεις GPS κάθε οχήματος.</p>
 </section>
 ${rank.eligible ? `<section>
 <h2>Οι πιο αργές και οι πιο γρήγορες γραμμές</h2>
 <div class="two"><div><h3>Πιο αργές</h3>
-${rankTable("slow", rank.slow)}</div><div><h3>Πιο γρήγορες</h3>
-${rankTable("fast", rank.fast)}</div></div>
+${rankTable("slow", "Πιο αργές γραμμές", rank.slow)}</div><div><h3>Πιο γρήγορες</h3>
+${rankTable("fast", "Πιο γρήγορες γραμμές", rank.fast)}</div></div>
 <p class="note">Μέση ταχύτητα όλης της μέρας. Μόνο γραμμές με τουλάχιστον ${MIN_LINE_HOURS} ώρες κίνησης οχημάτων (${rank.eligible} γραμμές).</p>
 </section>\n` : ""}${trips?.worst.length ? `<section>
 <h2>Γραμμές με τα περισσότερα χαμένα δρομολόγια</h2>
-${table("missed", ["Γραμμή", "Χάθηκαν", "Μετρήθηκαν", "%"], trips.worst.map(l => [escape(l.line), n(l.missed), n(l.measured), pct(l.missed / l.measured)]))}
+${table("missed", "Γραμμές με τα περισσότερα χαμένα δρομολόγια", ["Γραμμή", "Χάθηκαν", "Μετρήθηκαν", "%"], trips.worst.map(l => [escape(l.line), n(l.missed), n(l.measured), pct(l.missed / l.measured)]))}
 ${trips.unseen ? `<p class="note">Άλλες ${n(trips.unseen)} γραμμές του προγράμματος δεν φάνηκαν καθόλου.</p>` : ""}
 </section>\n` : ""}`;
 }
@@ -202,7 +206,7 @@ function compared(all: DayStats[], citybus = false): string {
   const delays = hasDelays(recent) ? slowLines(recent, 7, 10) : null;
   const delayHtml = delays?.rows.length ? `<section>
 <h2>Καθυστέρηση εκκίνησης, 7 μέρες</h2>
-${table("delay", ["Γραμμή", "Μέση", "9 στις 10 κάτω από", "Δρομολόγια"],
+${table("delay", "Καθυστέρηση εκκίνησης, 7 μέρες", ["Γραμμή", "Μέση", "9 στις 10 κάτω από", "Δρομολόγια"],
     delays.rows.map(r => [escape(r.line), `${dec(r.mean_s / 60)}′`, `${n(r.p90_min)}′`, n(r.runs)]))}
 <p class="note">Πόσο αργά ξεκίνησαν από την αφετηρία τα δρομολόγια του προγράμματος. Μόνο γραμμές με τουλάχιστον ${MIN_DELAY_RUNS} δρομολόγια.</p>
 </section>\n` : "";
@@ -215,17 +219,17 @@ ${table("delay", ["Γραμμή", "Μέση", "9 στις 10 κάτω από", "
   return `<section>
 <h2>${n(days.length)} πλήρεις μέρες (${days[0].date} έως ${days.at(-1)!.date})</h2>
 <h3>Ταχύτητα ανά ώρα</h3>
-${table("band", ["Ώρα", "km/h", "Πιο αργή μέρα", "Πιο γρήγορη"], band.map(b => [hh(b.h), dec(b.kmh), dec(b.min), dec(b.max)]))}
+${table("band", "Ταχύτητα ανά ώρα", ["Ώρα", "km/h", "Πιο αργή μέρα", "Πιο γρήγορη"], band.map(b => [hh(b.h), dec(b.kmh), dec(b.min), dec(b.max)]))}
 <h3>Καθημερινές (${n(types.weekday.days)}) και Σαββατοκύριακα (${n(types.weekend.days)})</h3>
-${table("daytype", ["Ώρα", "Οχήματα καθ.", "Οχήματα Σ/Κ", "km/h καθ.", "km/h Σ/Κ"],
+${table("daytype", "Καθημερινές και Σαββατοκύριακα ανά ώρα", ["Ώρα", "Οχήματα καθ.", "Οχήματα Σ/Κ", "km/h καθ.", "km/h Σ/Κ"],
     types.weekday.hours.map((w, h) => { const e = types.weekend.hours[h]; return [hh(h), n(w.vehicles), n(e.vehicles), dec(w.kmh), dec(e.kmh)]; }))}
 </section>
 ${trends && (trends.slower.length || trends.faster.length) ? `<section>
 <h2>Γραμμές που άλλαξαν στις ${trends.date}</h2>
 <p class="note">Ταχύτητα της μέρας απέναντι σε ${n(trends.baseDays)} προηγούμενες ${trends.weekend ? "μέρες Σαββατοκύριακου" : "καθημερινές"}.</p>
 <div class="two"><div><h3>Πιο αργές</h3>
-${table("slower", ["Γραμμή", "Πριν", "Τώρα", "Αλλαγή"], trendRows(trends.slower))}</div><div><h3>Πιο γρήγορες</h3>
-${table("faster", ["Γραμμή", "Πριν", "Τώρα", "Αλλαγή"], trendRows(trends.faster))}</div></div>
+${table("slower", "Γραμμές που έγιναν πιο αργές", ["Γραμμή", "Πριν", "Τώρα", "Αλλαγή"], trendRows(trends.slower))}</div><div><h3>Πιο γρήγορες</h3>
+${table("faster", "Γραμμές που έγιναν πιο γρήγορες", ["Γραμμή", "Πριν", "Τώρα", "Αλλαγή"], trendRows(trends.faster))}</div></div>
 </section>\n` : ""}${delayHtml}`;
 }
 
@@ -248,8 +252,9 @@ export function cityStatsPage(c: StatsCity, days: DayStats[], cities: StatsCity[
   const citybus = c.agency === "ΚΤΕΛ";
   const archive = [...days].reverse().map(d => {
     const all = d.hours.reduce((a, h) => ({ dist: a.dist + h.dist_m, time: a.time + h.time_s }), { dist: 0, time: 0 });
-    return [d.date + (complete(d, citybus) ? "" : "<br><small>μερική</small>"), n(d.vehicles), dec(kmh(all.dist, all.time)),
-      `<a href="${escape(csvPath(c, d.date, "hours"))}">ώρες</a> · <a href="${escape(csvPath(c, d.date, "lines"))}">γραμμές</a> · <a href="${escape(rawDayUrl(c, d.date))}">JSON</a>`];
+    const date = escape(d.date);
+    return [date + (complete(d, citybus) ? "" : "<br><small>μερική</small>"), n(d.vehicles), dec(kmh(all.dist, all.time)),
+      `<a href="${escape(csvPath(c, d.date, "hours"))}" aria-label="ώρες CSV (${date})">ώρες</a> · <a href="${escape(csvPath(c, d.date, "lines"))}" aria-label="γραμμές CSV (${date})">γραμμές</a> · <a href="${escape(rawDayUrl(c, d.date))}" aria-label="JSON (${date})">JSON</a>`];
   });
   const body = `<p class="kicker">Στατιστικά δικτύου</p>
 <h1>Λεωφορεία ${escape(c.agency)} · ${escape(c.name)}</h1>
@@ -257,7 +262,7 @@ export function cityStatsPage(c: StatsCity, days: DayStats[], cities: StatsCity[
 <a class="cta" href="${escape(mapHref(c))}">Δες ζωντανά στον χάρτη ›</a>
 ${newestDay(c, latest)}${compared(days, citybus)}<section>
 <h2>Όλες οι μέρες</h2>
-${table("days", ["Μέρα", "Οχήματα", "km/h", "Αρχεία"], archive)}
+${table("days", "Όλες οι μέρες", ["Μέρα", "Οχήματα", "km/h", "Αρχεία"], archive, true)}
 <p class="note">Ελεύθερη χρήση με αναφορά στο «Στάσεις» (<a href="${LICENSE_URL}">CC BY 4.0</a>). Δεδομένα: θέσεις GPS ${escape(c.agency)}, με δικούς μας υπολογισμούς (<a href="${METHOD_URL}">μέθοδος</a>, <a href="${BRANCH_URL}">όλα τα αρχεία</a>).</p>
 </section>`;
   return layout({

@@ -69,7 +69,7 @@
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow);
     backdrop-filter: blur(8px); }
   .top { touch-action: none; }
-  .grab { display: none; width: 100%; height: 14px; margin: -8px 0 2px; padding: 0; border: 0; background: none; cursor: grab; }
+  .grab { display: none; width: 100%; height: 24px; margin: -12px 0 0; padding: 0; border: 0; background: none; cursor: grab; }
   .grab span { display: block; width: 40px; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--border-control); }
   .grab:focus-visible { outline: 2px solid var(--accent); border-radius: 6px; }
   .body { max-height: min(55dvh, 420px); overflow-y: auto; overscroll-behavior: contain; transition: opacity .15s; }
