@@ -704,3 +704,67 @@ test("13. size: buttons ≥48×48; no side scroll at 390, 320 and 320 at 200%; d
   await fits(page);
   await shot(page, "step3-desktop");
 });
+
+test("14. Simple: a place from search closes with Πίσω and with Στάσεις", async ({ page, net }) => {
+  await initMode(page, "simple");
+  await net.replay("athens-search");
+  await stopIndex(page);
+  net.answer(geocoder, {
+    type: "FeatureCollection",
+    features: [{
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [23.7414, 37.9773] },
+      properties: { name: "Πλατεία Κολωνακίου", city: "Αθήνα", osm_key: "place", osm_value: "square" },
+    }],
+  });
+  await page.goto("/athens/");
+  await expect(page.getByRole("heading", { name: "Ποια στάση θέλεις;" })).toBeVisible();
+  await page.getByRole("button", { name: "Γράψε όνομα στάσης" }).click();
+  await expect(page.getByRole("heading", { name: "Γράψε όνομα στάσης" })).toBeVisible();
+
+  const openPlace = async () => {
+    await page.getByRole("button", { name: /Μετρό, τραμ και γραμμές/ }).click();
+    const modal = page.getByRole("dialog", { name: "Αναζήτηση" });
+    await expect(modal).toBeVisible();
+    await modal.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Κολωνάκι");
+    await modal.getByRole("button", { name: /Πλατεία Κολωνακίου/ }).first().click();
+    await expect(page.getByRole("heading", { name: "Πλατεία Κολωνακίου" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toBeVisible();
+    await expect(page.locator(".simple-home")).toBeHidden();
+  };
+
+  // «Πίσω» on the place page closes it, back to the Simple page.
+  await openPlace();
+  await page.locator(".sback").click();
+  await expect(page.getByRole("heading", { name: "Πλατεία Κολωνακίου" })).toHaveCount(0);
+  await expect(page.locator(".simple-home")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Γράψε όνομα στάσης" })).toBeVisible();
+
+  // The «Στάσεις» tab also closes an open place page.
+  await openPlace();
+  await page.getByRole("navigation", { name: "Κύρια" }).getByRole("button", { name: "Στάσεις", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Πλατεία Κολωνακίου" })).toHaveCount(0);
+  await expect(page.locator(".simple-home")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Γράψε όνομα στάσης" })).toBeVisible();
+});
+
+test("15. Simple planner: an empty plan with no local routes still offers Περισσότερα and its controls", async ({ page, net }) => {
+  await initMode(page, "simple");
+  await net.replay("athens-trip");
+  await emptyIndex(page);
+  net.answer(geocoder, { type: "FeatureCollection", features: [] });
+  net.answer(/\/v2\/plan\?/, { itineraries: [], lines: {}, stops: {} });
+  const tripUrl = `/athens/?from=37.97625,23.73625&to=38.07375,23.80875&fn=${encodeURIComponent("Σύνταγμα")}&tn=${encodeURIComponent("Κηφισιά")}`;
+  await page.goto(tripUrl);
+  await expect(page.locator("#trip-h")).toBeVisible();
+  await expect(page.getByText(/Δοκίμασε περισσότερο περπάτημα/)).toBeVisible();
+  await expect(page.locator(".cards .card")).toHaveCount(0);
+  await expect(page.locator(".when")).toHaveCount(0);
+  const more = page.getByRole("button", { name: "Περισσότερα", exact: true });
+  await expect(more).toBeVisible();
+  await more.click();
+  await expect(page.locator(".when")).toBeVisible();
+  await expect(page.locator(".when .depart-seg")).toBeVisible();
+  await expect(page.locator(".when .radius select")).toBeVisible();
+  await bigButtons(page);
+});

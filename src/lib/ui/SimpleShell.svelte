@@ -66,6 +66,7 @@
     app.simpleMap = false;
     app.closePlanner();
     app.closeCards();
+    app.selectedPlace = null;
   }
   function goTrip() {
     app.simpleMap = false;

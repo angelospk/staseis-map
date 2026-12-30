@@ -59,7 +59,7 @@
     {/if}
     <header>
       {#if app.simple && simplePage}
-        <button type="button" class="sback" onclick={() => app.back()}>
+        <button type="button" class="sback" onclick={() => { if (app.stack.length > 1) app.back(); else close(); }}>
           <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5l-5 5 5 5" /></svg>
           Πίσω
         </button>

@@ -5,6 +5,7 @@
   import type { AppState } from "../state.svelte";
   import type { View } from "../tiles";
   import { AREA_MAX, areaStops, areaVehicles, nearestStopName, stableTop, type AreaBus, type AreaStop, type AreaVehicle } from "../area";
+  import { ageLabel, isStalePos } from "../format";
   import { distText, nearKindLabel, rowNote, titleCase } from "../nearby";
   import { toward } from "../stops";
   import { towardsOfId } from "../towards";
@@ -137,7 +138,9 @@
     {:else}
       <ul aria-labelledby="area-vehicles">
         {#each vehicles as r (r.key)}
-          {@const note = rowNote({ live: true, delay_s: r.delay_s })}
+          {@const note = isStalePos(r.age_s)
+            ? { text: `Θέση πριν ${ageLabel(r.age_s)}`, tone: "muted" as const }
+            : rowNote({ live: true, delay_s: r.delay_s })}
           <li>
             <button type="button" class="row" class:has-ico={r.kind === "suburban"} data-key={r.key} onclick={() => openRow(r)}>
               {#if r.kind === "suburban"}

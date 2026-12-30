@@ -44,6 +44,7 @@ export interface AreaVehicle {
   lon: number;
   m: number;
   delay_s: number | null;
+  age_s: number;        // seconds since the GPS fix
   to: string;
   card: Card;
 }
@@ -108,7 +109,7 @@ export function areaVehicles(view: View, o: {
     const d = between(centre, [b.lat, b.lon]);
     out.push({ d, order: order++, row: {
       key, kind: "bus", line: b.line, id: b.id, lat: b.lat, lon: b.lon, m: Math.round(d), delay_s: b.delay_s,
-      to: b.to ?? "", card: busVehicleCard(b.line, b.id),
+      age_s: age, to: b.to ?? "", card: busVehicleCard(b.line, b.id),
     } });
   }
   for (const t of o.trains) {
@@ -122,7 +123,7 @@ export function areaVehicles(view: View, o: {
     const d = between(centre, [t.lat, t.lon]);
     out.push({ d, order: order++, row: {
       key, kind: "suburban", line: `proastiakos:${t.corridor}`, id: t.train, lat: t.lat, lon: t.lon,
-      m: Math.round(d), delay_s, to: t.to, card: trainCard({ kind: "suburban", id: t.train }, t.corridor, `Προαστιακός ${t.train}`),
+      m: Math.round(d), delay_s, age_s: age, to: t.to, card: trainCard({ kind: "suburban", id: t.train }, t.corridor, `Προαστιακός ${t.train}`),
     } });
   }
   out.sort((a, b) => a.d - b.d || a.order - b.order);

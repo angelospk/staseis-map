@@ -529,6 +529,13 @@
   // The lines from the stop index are all buses.
   const others = $derived(planState === "ok" && trips ? otherRoutes(planRows, trips, xfers) : null);
   const fallback = $derived(planState === "off" || planState === "none");
+  // Simple with no route to show (empty or failed): the full controls (time, modes, radius) stay one tap away.
+  const moreRecovery = $derived(
+    !!from && !!to && !walkFirst && !full && !samePoint
+    && planState !== "loading" && planState !== "ok"
+    && (!!data || failed)
+    && !(trips && (trips.length > 0 || xfers.length > 0)),
+  );
 
   // The key of the timed trip on the map; null once a line replaced it (app.showTrip clears app.tripPlan).
   const planOn = $derived(app.tripPlan && planSel && planSel.key === planKey ? planSel.at : null);
@@ -1391,6 +1398,10 @@
       {/if}
     {:else if !from || !to}
       <p class="note">Διάλεξε από πού και προς τα πού: οι διαδρομές φαίνονται εδώ και στον χάρτη.</p>
+    {/if}
+
+    {#if moreRecovery}
+      <button type="button" class="morebtn" aria-expanded={more} onclick={() => (more = true)}>Περισσότερα</button>
     {/if}
 
     {#if data?.stale && fallback && relation !== "close"}<p class="note">Στάσεις από {data.stale.slice(0, 10).split("-").reverse().join("/")}· μπορεί να έχουν αλλάξει.</p>{/if}

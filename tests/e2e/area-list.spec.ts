@@ -246,3 +246,32 @@ test("7. the area list fits 320 px at 200% text, with a first row at least 44 px
   expect((await first.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await shot(page, "9-area-320-200");
 });
+
+test("8. a stale vehicle shows its position age instead of «στην ώρα του»", async ({ page, net }) => {
+  await net.replay("athens-search");
+  await denyGps(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  await page.addInitScript(() => {
+    // The same no-WebGL proxy as test 6.
+    HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
+      apply: (get, canvas, args) => args[0] === "webgl2" ? null : Reflect.apply(get, canvas, args),
+    });
+  });
+  net.answer(/\/v1\/vehicles\/tiles\/13\//, {
+    updated_at: now, next_update_at: now + 10,
+    vehicles: [{ line: "040", id: "bus-stale", lat: 37.9760, lon: 23.7350, bearing: 90, position_at: now - 210,
+      variant: null, delay_s: 0, speed: null, path: null }],
+  });
+  await page.goto("/athens/");
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".area-skip")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(heading(page)).toBeFocused();
+  await expect.poll(() => vehiclesList(page).count(), { timeout: 10_000 }).toBe(1);
+  const row = vehiclesList(page).first();
+  await expect(row).toContainText("040");
+  await expect(row).toContainText("Θέση πριν 3′");
+  await expect(row).not.toContainText("στην ώρα του");
+  await expect(row.locator("small span.muted")).toHaveText("Θέση πριν 3′");
+});

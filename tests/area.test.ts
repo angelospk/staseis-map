@@ -106,7 +106,7 @@ describe("areaVehicles", () => {
     ];
     const rows = areaVehicles(view, { buses, trains: [], nowS, only: { fresh: false, onTime: false } });
     expect(rows.map(r => r.key)).toEqual(["v:040/1"]);
-    expect(rows[0]).toMatchObject({ kind: "bus", line: "040", id: "1", delay_s: 0, to: "Σύνταγμα", card: { kind: "vehicle", id: "oasa:1", line: "oasa:040" } });
+    expect(rows[0]).toMatchObject({ kind: "bus", line: "040", id: "1", delay_s: 0, age_s: 10, to: "Σύνταγμα", card: { kind: "vehicle", id: "oasa:1", line: "oasa:040" } });
   });
 
   it("only.onTime drops a vehicle with delay 400 s", () => {
@@ -127,6 +127,17 @@ describe("areaVehicles", () => {
     ];
     expect(areaVehicles(view, { buses, trains: [], nowS, only: { fresh: true, onTime: false } }).map(r => r.key)).toEqual(["v:041/2"]);
     expect(areaVehicles(view, { buses, trains: [], nowS, only: { fresh: false, onTime: false } }).map(r => r.key)).toEqual(["v:040/1", "v:041/2"]);
+  });
+
+  it("keeps stale positions with their age_s for buses and suburban trains", () => {
+    const buses: AreaBus[] = [bus("040", "1", 37.995, 23.740, nowS - 180, 0)];
+    const trains: SuburbanTrain[] = [
+      { train: "1230", corridor: "PIRAIR", service: "Suburban", lat: 37.9955, lon: 23.7405, course: 90, speed_kmh: 60,
+        delay_min: 2, from: "", to: "Αεροδρόμιο", next_station: "", position_at: nowS - 210 },
+    ];
+    const rows = areaVehicles(view, { buses, trains, nowS, only: { fresh: false, onTime: false } });
+    expect(rows.find(r => r.key === "v:040/1")).toMatchObject({ age_s: 180 });
+    expect(rows.find(r => r.key === "t:1230")).toMatchObject({ age_s: 210 });
   });
 
   it("the same line/id twice gives one row and the first wins", () => {
@@ -160,7 +171,7 @@ describe("areaVehicles", () => {
     const rows = areaVehicles(view, { buses: [], trains, nowS, only: { fresh: false, onTime: false } });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      key: "t:1230", kind: "suburban", line: "proastiakos:PIRAIR", id: "1230", delay_s: 120, to: "Αεροδρόμιο",
+      key: "t:1230", kind: "suburban", line: "proastiakos:PIRAIR", id: "1230", delay_s: 120, age_s: 20, to: "Αεροδρόμιο",
       card: { kind: "vehicle", id: "proastiakos:1230", line: "proastiakos:PIRAIR" },
     });
   });
