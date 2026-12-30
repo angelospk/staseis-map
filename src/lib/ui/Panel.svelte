@@ -17,6 +17,7 @@
   import StatusBanner from "./StatusBanner.svelte";
   import Tooltip from "./Tooltip.svelte";
   import { strikes } from "../disruptions";
+  import type { DisplayMode } from "../simple";
 
   let { app }: { app: AppState } = $props();
 
@@ -44,7 +45,11 @@
   // While the planner page is open, a tap on the bare map closes it (and clears its route via its unmount cleanup).
   $effect(() => {
     app.closePlanner = () => { if (pop !== "trip") return; pop = null; void refocus("trip"); };
-    return () => { app.closePlanner = () => {}; };
+    app.openPanel = (p) => {
+      pop = p;
+      if (p === "layers") { app.loadMetro(); app.loadMunicipal(); }
+    };
+    return () => { app.closePlanner = () => {}; app.openPanel = () => {}; };
   });
   $effect(() => { app.plannerOpen = pop === "trip"; });
   // Closing the planner ends its wait for a point on the map.
@@ -125,14 +130,37 @@
     const ts = app.selected.flatMap(l => (app.live[l] ? [app.live[l].updated_at] : []));
     return ts.length ? Math.min(...ts) : null;
   });
+
+  // «Προβολή» in the settings: close the page and focus where the mode now lives (header radio in
+  // Simple, the settings button on the map in Advanced).
+  async function setDisplayMode(m: DisplayMode) {
+    if (m === app.displayMode) return;
+    app.setDisplayMode(m);
+    pop = null;
+    await tick();
+    if (m === "simple") document.querySelector<HTMLButtonElement>(".simple-shell .mode-seg [role=\"radio\"][aria-checked=\"true\"]")?.focus();
+    else layersButton?.focus();
+  }
+  // Rows of «Σχετικά» that only a mounted MapView hears (its ⓘ sheet). In Simple the map is mounted first.
+  async function openInfo(kind: "news" | "sources") {
+    pop = null;
+    if (app.simple) { app.simpleMap = true; await tick(); }
+    dispatchEvent(new CustomEvent("openinfo", { detail: kind }));
+  }
+  async function openFeedback() {
+    pop = null;
+    if (app.simple) { app.simpleMap = true; await tick(); }
+    dispatchEvent(new Event("openfeedback"));
+  }
 </script>
 
 <!-- Escape is handled in capture, before the info card's handler. The trip planner stays open while the map is
      used; it closes itself (×, Escape). -->
 <svelte:document onpointerdown={dismiss} />
-<svelte:window onclick={e => { if (pop && pop !== "trip" && !(e.target as Element).closest?.(".pop, .tool")) pop = null; }}
+<svelte:window onclick={e => { if (pop && pop !== "trip" && !(e.target as Element).closest?.(".pop, .tool, .settings-btn")) pop = null; }}
   onkeydowncapture={onEscape} />
 
+{#if !app.simple}
 <section class="panel" class:compact aria-label="Πίνακας ελέγχου">
   <!-- Always shown: the picked lines, the search, and the chevron. The map buttons are on the right (.rail). -->
   <div class="bar">
@@ -276,11 +304,12 @@
     </button>
   {/snippet}
 </section>
+{/if}
 
 
 <!-- The popover of a map button opens on the right, beside the buttons (on a phone over the panel). -->
 {#if pop}
-  <div class="popwrap" class:raised={pop === "layers" || pop === "help"} class:planner={pop === "trip"} class:page={narrow.current} class:away={narrow.current && !!app.mapPick}>
+  <div class="popwrap" class:simple={app.simple} class:raised={pop === "layers" || pop === "help"} class:planner={pop === "trip"} class:page={narrow.current} class:away={!!app.mapPick && (narrow.current || app.simple)}>
     {#if pop === "trip"}
       {#if !app.cityInfo.plan}
         <div class="pop"><p class="hint">Οι οδηγίες (από εδώ ως εκεί) έρχονται σύντομα {app.cityInfo.inName}. Ως τότε, δες τις γραμμές και τις στάσεις στον χάρτη.</p></div>
@@ -325,6 +354,18 @@
 
         <h3>Εμφάνιση</h3>
         <div class="group">
+          <div class="row col">
+            <span class="txt"><span class="name">Προβολή</span><small>Απλή: μεγάλα γράμματα, πρώτα η στάση σου</small></span>
+            <RadioGroup
+              label="Προβολή"
+              value={app.displayMode}
+              options={[
+                { value: "simple", label: "Απλή" },
+                { value: "advanced", label: "Πλήρης" },
+              ]}
+              onchange={v => void setDisplayMode(v as DisplayMode)}
+            />
+          </div>
           <button type="button" class="row link" onclick={() => { pop = null; app.openCityPicker(); }}>
             <span class="txt"><span class="name">Πόλη</span></span><span class="val">{app.cityInfo.name}</span><span class="chev" aria-hidden="true">›</span>
           </button>
@@ -343,6 +384,7 @@
           </div>
         </div>
 
+        {#if !app.simple}
         <h3>Τι δείχνει ο χάρτης</h3>
         <div class="group">
           <label class="row">
@@ -415,16 +457,17 @@
           </div>
           </details>
         </div>
+        {/if}
 
         <h3>Σχετικά</h3>
         <div class="group">
           <button type="button" class="row link" onclick={() => { pop = null; app.alertsTodayOpen = true; }}>
             <span class="txt"><span class="name">Ενημερώσεις σήμερα</span></span><span class="chev" aria-hidden="true">›</span>
           </button>
-          <button type="button" class="row link" onclick={() => { pop = null; dispatchEvent(new CustomEvent("openinfo", { detail: "news" })); }}>
+          <button type="button" class="row link" onclick={() => void openInfo("news")}>
             <span class="txt"><span class="name">Τι νέο</span></span><span class="val">v{__APP_VERSION__}</span><span class="chev" aria-hidden="true">›</span>
           </button>
-          <button type="button" class="row link" onclick={() => { pop = null; dispatchEvent(new CustomEvent("openinfo", { detail: "sources" })); }}>
+          <button type="button" class="row link" onclick={() => void openInfo("sources")}>
             <span class="txt"><span class="name">Από πού έρχονται τα δεδομένα</span></span>
             {#if cityAge != null && app.cityOn}<span class="val" title="Ώρα δεδομένων {clock(app.city!.updated_at)}">πριν {duration(cityAge)}</span>{/if}<span class="chev" aria-hidden="true">›</span>
           </button>
@@ -436,7 +479,7 @@
               και ξαναφαίνεται στη σωστή θέση. Αχνό όχημα: δεν έστειλε θέση για πάνω από 1½ λεπτό, άρα μπορεί να είναι αλλού.
               {#if oldest != null}<br /><span title="Ώρα δεδομένων {clock(oldest)}">Ενημέρωση γραμμών πριν {duration(Math.max(0, app.serverTick / 1000 - oldest))}.</span>{/if}</p>
           </details>
-          <button type="button" class="row link" onclick={() => { pop = null; dispatchEvent(new Event("openfeedback")); }}>
+          <button type="button" class="row link" onclick={() => void openFeedback()}>
             <span class="txt"><span class="name">Γράψε μας</span></span><span class="chev" aria-hidden="true">›</span>
           </button>
         </div>
@@ -447,7 +490,7 @@
 {/if}
 
 <!-- The bar at the map's foot, over the bare map and the home sheets only. -->
-{#if !pop && !app.stack.length && !app.selectedPlace && !app.finder && !app.tripFollow}<BottomBar {app} />{/if}
+{#if !app.simple && !pop && !app.stack.length && !app.selectedPlace && !app.finder && !app.tripFollow}<BottomBar {app} />{/if}
 <!-- A drawn route has one way out that is always at hand. A followed trip has «Σταμάτα» instead. -->
 {#if app.mapPick}
   <div class="mappick" role="status">
@@ -455,12 +498,13 @@
     <span class="sr">Με πληκτρολόγιο: κούνησε τον χάρτη με τα βελάκια, πάτα Enter ή Space για επιβεβαίωση ή Escape για ακύρωση.</span>
     <button type="button" onclick={() => (app.mapPick = null)}>Άκυρο</button>
   </div>
-{:else if (app.tripPlan || app.tripEnds) && !app.tripFollow && !app.finder}
+{:else if (!app.simple || app.mapNeeded) && (app.tripPlan || app.tripEnds) && !app.tripFollow && !app.finder}
   <button type="button" class="trip-clear" class:low={app.stack.length > 0 || !!app.selectedPlace} onclick={() => app.deleteTrip()}>
     <Icon name="close" size={16} /> Διαγραφή διαδρομής
   </button>
 {/if}
 
+{#if !app.simple}
 <div class="rail" role="toolbar" aria-label="Εργαλεία χάρτη">
   <!-- Automatic camera framing: a switch, locked when the map goes to each selection. -->
   <Tooltip text={app.autoFrame ? "Αυτόματο ζουμ: ενεργό — πάτα για να το κλείσεις" : "Αυτόματο ζουμ: κλειστό — πάτα για να το ανοίξεις"}>
@@ -513,6 +557,7 @@
     {/snippet}
   </Tooltip>
 </div>
+{/if}
 
 <style>
   .panel { position: absolute; z-index: 5; top: calc(12px + env(safe-area-inset-top)); left: 12px; width: 344px;
@@ -715,4 +760,30 @@
     .favpill span { white-space: normal; line-height: 1.25; padding-block: 6px; }
     .trip-clear { max-width: calc(100% - 16px); padding-block: 8px; white-space: normal; text-align: center; }
   }
+
+  /* Simple: the planner is a page between the shell's header and foot, at most 40rem on a computer. */
+  .popwrap.simple.planner { top: var(--simple-top, 0px); bottom: var(--simple-bottom, 0px); left: 0; right: 0; width: auto;
+    max-width: none; max-height: none; z-index: 7; flex-direction: column; align-items: center; pointer-events: none; }
+  .popwrap.simple.planner > :global(.modal-sheet) { flex: 1 1 auto; min-height: 0; width: min(40rem, 100%); height: 100%;
+    pointer-events: auto; }
+  .popwrap.simple.planner > :global(.modal-sheet) :global(.pop) { flex: 1; min-height: 0; border: 0; border-radius: 0; box-shadow: none;
+    background: var(--bg); padding: 1rem 1.125rem 1.5rem; }
+  @media (max-width: 719px) {
+    .popwrap.page.planner { inset: var(--simple-top, 0px) 0 var(--simple-bottom, 0px) !important; z-index: 7; }
+    .popwrap.page.planner > :global(.modal-sheet) { width: 100%; }
+  }
+
+  /* Simple settings: the same page with larger type and touch-sized rows. */
+  :global(:root[data-mode="simple"]) .set .sethead h2, :global(:root[data-mode="simple"]) .pop .sethead h2 { font-size: 1.375rem; }
+  :global(:root[data-mode="simple"]) .set h3 { font-size: .8125rem; margin: 1rem .25rem .35rem; }
+  :global(:root[data-mode="simple"]) .set .row, :global(:root[data-mode="simple"]) .set summary { min-height: 2.8rem; font-size: 1rem; }
+  :global(:root[data-mode="simple"]) .set .txt > small { font-size: .8125rem; }
+  :global(:root[data-mode="simple"]) .set .name small { font-size: .8125rem; }
+  :global(:root[data-mode="simple"]) .set .val { font-size: .8125rem; }
+  :global(:root[data-mode="simple"]) .set .setback { width: 2.4rem; height: 2.4rem; font-size: 1.75rem; }
+  :global(:root[data-mode="simple"]) .set .row > :global(.seg) { min-height: 2.4rem; border-radius: .6rem; }
+  :global(:root[data-mode="simple"]) .set .row > :global(.seg button) { min-height: 2.4rem; font-size: .8125rem; }
+  :global(:root[data-mode="simple"]) .set .row.col :global(.seg) { width: 100%; }
+  :global(:root[data-mode="simple"]) .set .row.col :global(.seg button) { min-height: 2.4rem; padding: 0 .5rem; }
+  :global(:root[data-mode="simple"]) .set details p { font-size: .8125rem; }
 </style>

@@ -39,6 +39,8 @@
   const narrow = new MediaQuery("(max-width: 719px)");
   let place = $state<Place>("half");
   const peek = $derived(narrow.current && place === "peek");
+  const simplePage = $derived(app.simplePage);
+  const simpleStop = $derived(app.simple && app.stack.at(-1)?.kind === "stop" && !!onstar);
 </script>
 
 <svelte:window onkeydown={e => {
@@ -46,24 +48,42 @@
   if (app.stack.length > 1) app.back(); else close();
 }} />
 
-<section class="card" class:peek class:bar aria-label={label}
-  use:bottomSheet={{ handle: ".top", scroll: ".body", on: narrow.current, key, onplace: p => (place = p) }}
+<section class="card" class:peek class:bar class:simple={app.simple} class:simple-page={simplePage} aria-label={label}
+  use:bottomSheet={{ handle: ".top", scroll: ".body", on: narrow.current && !simplePage, key, onplace: p => (place = p) }}
   use:cardFocus={app}>
   <div class="top">
     <!-- Taps and drags are the sheet's (sheetDrag.ts); a click with no pointer (Enter, Space) steps it too. -->
-    <SheetHandle expanded={!peek} controls="card-body"
-      label={narrow.current && place === "full" ? "Σύμπτυξη λεπτομερειών" : "Ανάπτυξη λεπτομερειών"} />
+    {#if !simplePage}
+      <SheetHandle expanded={!peek} controls="card-body"
+        label={narrow.current && place === "full" ? "Σύμπτυξη λεπτομερειών" : "Ανάπτυξη λεπτομερειών"} />
+    {/if}
     <header>
-      <Back {app} />
+      {#if app.simple && simplePage}
+        <button type="button" class="sback" onclick={() => app.back()}>
+          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5l-5 5 5 5" /></svg>
+          Πίσω
+        </button>
+      {:else}
+        <Back {app} />
+      {/if}
       <div class="hd">{@render header()}</div>
-      {#if onstar}
+      {#if onstar && !simpleStop}
         <button type="button" class="star" class:on={starred} aria-pressed={starred} title={starLabel} aria-label={starLabel} onclick={onstar}><Icon name={starred ? "star-filled" : "star"} size={20} /></button>
       {/if}
-      <button type="button" class="close" aria-label="Κλείσιμο" onclick={close}><Icon name="close" size={18} /></button>
+      {#if !(app.simple && simplePage)}
+        <button type="button" class="close" aria-label="Κλείσιμο" onclick={close}><Icon name="close" size={18} /></button>
+      {/if}
     </header>
   </div>
 
   <div class="body" id="card-body" inert={peek}>
+    {#if simpleStop && onstar}
+      {#if starred}
+        <p class="kept" role="status"><Icon name="star-filled" size={20} /><span>Στις στάσεις μου</span><button type="button" class="remove" onclick={onstar}>Αφαίρεση</button></p>
+      {:else}
+        <button type="button" class="cta" onclick={onstar}>Κράτα αυτή τη στάση</button>
+      {/if}
+    {/if}
     {@render children()}
   </div>
 </section>
@@ -126,5 +146,27 @@
     header, .hd { align-items: flex-start; }
     .hd { flex-wrap: wrap; }
     header :global(h2), header :global(h2.wrap) { flex-basis: 8rem; white-space: normal; overflow-wrap: anywhere; -webkit-line-clamp: none; line-clamp: none; }
+  }
+  /* Simple: the same page layout as the stop card, between the shell's header and foot. */
+  .sback { display: inline-flex; align-items: center; gap: .3rem; min-height: 2.4rem; margin: -.35rem 0 .35rem -.35rem;
+    padding: 0 .6rem 0 .3rem; border: 0; border-radius: .6rem; background: none; color: var(--accent); font: inherit;
+    font-size: .8125rem; font-weight: 600; cursor: pointer; }
+  .sback :global(svg) { flex: none; }
+  .card.simple button { min-height: 2.4rem; min-width: 2.4rem; }
+  .card.simple-page { position: absolute; top: var(--simple-top, 0px); bottom: var(--simple-bottom, 0px); left: 50%; translate: -50% 0;
+    width: min(40rem, 100%); max-height: none; padding: 1rem .9rem 1.2rem; border: 0; border-radius: 0; box-shadow: none;
+    background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; display: flex; flex-direction: column; overflow: hidden; }
+  .card.simple-page .top { flex: none; }
+  .card.simple-page .body { flex: 1 1 auto; min-height: 0; max-height: none; padding-bottom: 0; }
+  .card.simple:not(.simple-page) { bottom: calc(var(--simple-bottom, 0px) + .4rem);
+    max-height: calc(100dvh - var(--simple-top, 0px) - var(--simple-bottom, 0px) - 1rem); }
+  .body > .cta { display: block; width: 100%; margin: 0 0 .8rem; padding: 0 .7rem; border: 0; border-radius: .6rem;
+    background: var(--accent); color: var(--on-accent); font: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; }
+  .body > .kept { display: flex; align-items: center; gap: .4rem; min-height: 2.8rem; margin: 0 0 .8rem; font-size: .8125rem; font-weight: 600; }
+  .body > .kept :global(svg) { color: var(--star); }
+  .body > .kept .remove { margin-left: auto; padding: 0 .4rem; border: 0; background: none; color: var(--accent); font: inherit;
+    font-size: .8125rem; font-weight: 600; cursor: pointer; }
+  @media (prefers-reduced-motion: reduce) {
+    .sback, .body > .cta { transition: none; }
   }
 </style>

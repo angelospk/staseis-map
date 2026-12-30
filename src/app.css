@@ -60,9 +60,12 @@
 }
 * { box-sizing: border-box; }
 html { font-size: 100%; }
+:root[data-mode="simple"] { font-size: 125%; }
 html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); -webkit-text-size-adjust: 100%; }
 body { font: .875rem/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
 main.app-main { position: relative; width: 100%; height: 100%; overflow: hidden; container: app / inline-size; }
+/* Simple: the map fills the space between the shell's header and foot (SimpleShell sets both on main). */
+:root[data-mode="simple"] .map { inset: var(--simple-top, 0px) 0 var(--simple-bottom, 0px); }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 button, input { font: inherit; color: inherit; }
 /* The area list's way in: hidden as .sr, a real button over the map while it has keyboard focus. */
