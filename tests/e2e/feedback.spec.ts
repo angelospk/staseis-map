@@ -20,7 +20,7 @@ test('a searched address saves as home, survives reload and stays in its city', 
   await expect(page.getByRole('button', { name: 'Αφαίρεση αποθηκευμένου μέρους' })).toBeVisible();
   await page.reload();
   await search(page);
-  await expect(page.getByRole('heading', { name: 'Αποθηκευμένα μέρη' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Αποθηκευμένα μέρη' })).toBeVisible();
   await page.getByRole('button', { name: /^Πλατεία Κολωνακίου.*Σπίτι/ }).click();
   await page.getByRole('button', { name: 'Αφαίρεση αποθηκευμένου μέρους' }).click();
   await page.getByRole('button', { name: 'Αποθήκευση μέρους' }).click();
@@ -31,7 +31,7 @@ test('a searched address saves as home, survives reload and stays in its city', 
   await expect(page.getByRole('combobox', { name: 'Προς' })).toHaveValue('Πλατεία Κολωνακίου');
   await page.goto('/volos/');
   await search(page);
-  await expect(page.getByRole('heading', { name: 'Αποθηκευμένα μέρη' })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: 'Αποθηκευμένα μέρη' })).toHaveCount(0);
 });
 
 test('rail tracks start hidden and work with trains off after reload', async ({ page, net }) => {

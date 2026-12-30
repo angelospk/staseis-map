@@ -69,7 +69,7 @@
   <div class="save-editor">
     <div class="kind-picker" role="group" aria-label="Κατηγορία αποθηκευμένου μέρους">
       {#each ["home", "work", "other"] as kind}
-        <button type="button" class:selected={draftKind === kind} onclick={() => (draftKind = kind as PlaceKind)}>{placeKindLabel(kind as PlaceKind)}</button>
+        <button type="button" class:selected={draftKind === kind} aria-pressed={draftKind === kind} onclick={() => (draftKind = kind as PlaceKind)}>{placeKindLabel(kind as PlaceKind)}</button>
       {/each}
     </div>
     <label class="name-field">Όνομα
