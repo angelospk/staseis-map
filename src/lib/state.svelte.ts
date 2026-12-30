@@ -203,6 +203,7 @@ export class AppState {
     this.selectedPlace = null;
     this.closeCards();
     this.favsOpen = this.choosingCity = false;
+    this.areaOpen = false;
     this.nearPin = { at, label };
     this.nearOpen = true;
   }
@@ -413,6 +414,24 @@ export class AppState {
   // card pushes, and the browser's Back pops one. Today's cards still read /v1 data: show() sets the
   // field each one reads (legacy.ts) from the top card.
   stack = $state.raw<Card[]>([]);
+  // «Στάσεις και οχήματα στην περιοχή» (AreaPanel): the stops and live vehicles of the map view, as a list
+  // alongside the map. Hidden while a card or a place is open; kept, so closing the card brings the list back.
+  areaOpen = $state(false);
+  areaShown = $derived(this.areaOpen && this.stack.length === 0 && !this.selectedPlace);
+  // The last view the map reported (tiles.View); also set by AreaPanel around the city centre when there is no
+  // map (no WebGL, or still loading), so the list works without one.
+  mapView = $state.raw<View | null>(null);
+  // The row pressed in the area list (focused again when the list returns) and whether the next card takes the
+  // keyboard focus (cardFocus.ts). Both are one-shot plain fields.
+  areaRow: string | null = null;
+  focusCard = false;
+  openArea() {
+    this.closeCards();
+    this.selectedPlace = null;
+    this.favsOpen = this.nearOpen = false;
+    this.areaRow = null;
+    this.areaOpen = true;
+  }
   // Focus set by a card is temporary. Keep the previous focus so a trip's focus survives
   // while a card is open and is restored when the card closes.
   private cardFocus = new Map<string, string[] | null>();
@@ -856,6 +875,7 @@ export class AppState {
   // ★ shows the panel: over an open card it closes the cards (the panel shows when none is open), else it toggles.
   toggleFavs() {
     this.nearOpen = false;
+    this.areaOpen = false;
     this.selectedPlace = null;
     this.addressPin = null;
     if (this.stack.length) { this.closeCards(); this.favsOpen = true; return; }
@@ -897,12 +917,14 @@ export class AppState {
     this.selectedPlace = null;
     this.finder = null;
     this.favsOpen = false;
+    this.areaOpen = false;
     this.nearOpen = true;
     this.choosingCity = true;
   }
   // «Κοντά σου» opens over the bare map only: an open card stays as it is.
   showNear(chooseCity = false) {
     this.choosingCity = chooseCity;
+    this.areaOpen = false;
     if (this.stack.length) return;
     this.favsOpen = false;
     this.nearOpen = true;
@@ -1564,6 +1586,7 @@ export class AppState {
 
   // The map reports its view when it loads and after every move. No tiles are fetched before the first view.
   setCityView(view: View, zoom: number) {
+    this.mapView = view;
     this.mapMoving = false;
     const missing = this.cityTiles.want(viewTiles(view, zoom));
     const held = [...this.refreshHeld];

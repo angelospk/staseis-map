@@ -331,6 +331,10 @@
           {:else}
             <p class="muted">Βρίσκω τη θέση σου…</p>
           {/if}
+          <button type="button" class="more" onclick={() => app.openArea()}>
+            <span class="lbl">Στάσεις και οχήματα στην περιοχή</span>
+            <span class="chev side" aria-hidden="true"><Icon name="chevron" size={14} /></span>
+          </button>
         {:else}
           {@render arrivals()}
         {/if}
@@ -344,26 +348,26 @@
   .muted { margin: 4px 0; color: var(--muted); font-size: var(--fs-meta); }
   .muted.pad { margin: 6px 0 8px; }
   .use { min-height: 40px; margin: 4px 0 6px; padding: 0 14px; border: 1px solid var(--accent); border-radius: var(--r-md); background: none; color: var(--accent);
-    font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+    font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
   .area-row { display: flex; align-items: center; gap: 4px; }
   .area-row .more { flex: 1; }
   .home-btn { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
   .home-btn:hover { background: var(--control); color: var(--accent); }
   .origin, .use { display: flex; align-items: center; gap: 6px; }
-  .origin { color: var(--fg); font-size: 14px; margin-bottom: 6px; }
+  .origin { color: var(--fg); font-size: .875rem; margin-bottom: 6px; flex-wrap: wrap; }
   .reset { margin-left: auto; flex: none; color: var(--accent); background: none; border: 0; font: inherit; font-weight: 600; min-height: 36px; cursor: pointer; }
   .cities { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 4px; }
   .city { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 52px; padding: 8px 12px;
     border: 1px solid var(--border); border-radius: 12px; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
-  .city b { font-size: 15px; font-weight: 700; }
-  .city small { color: var(--muted); font-size: 11.5px; }
+  .city b { font-size: .9375rem; font-weight: 700; }
+  .city small { color: var(--muted); font-size: .71875rem; }
   .city[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .find { width: 100%; min-height: 44px; margin: 4px 0 12px; padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--r-md);
-    background: var(--surface); color: var(--fg); font: inherit; font-size: 16px; }
+    background: var(--surface); color: var(--fg); font: inherit; font-size: max(16px, 1rem); text-overflow: ellipsis; }
   .picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 4px; }
   .picks .chip { padding: 8px 2px; letter-spacing: -0.01em; border: 1px solid var(--border); border-radius: 9px; background: none; color: var(--fg); font: inherit;
-    font-size: 12.5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-  .picks .tag { display: block; margin-top: 1px; color: var(--muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; }
+    font-size: .78125rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .picks .tag { display: block; margin-top: 1px; color: var(--muted); font-size: .65625rem; overflow: hidden; text-overflow: ellipsis; }
   .picks .chip[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .stop { margin: 0 0 12px; padding: 12px 14px 2px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
   .stop.rail { padding-bottom: 12px; }
@@ -379,7 +383,7 @@
   .go { display: inline-block; margin-left: 2px; color: var(--muted); rotate: -90deg; }
   .rname :global(svg:first-child) { margin-right: 6px; vertical-align: -3px; color: var(--muted); }
   .rname .go :global(svg) { margin: 0; vertical-align: -0.15em; }
-  .tow { font-size: 15px; }
+  .tow { font-size: .9375rem; }
   .meta { color: var(--muted); font-size: var(--fs-meta); }
   .walk { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 28px;
     color: var(--muted); font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -389,7 +393,7 @@
     font: inherit; text-align: left; cursor: pointer; }
   .row:hover { background: var(--control); }
   /* The shared line badge (docs/design-unify-2026-11.md): operator or followed-line colour, radius 8, min 44 × 30. */
-  .pill { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 30px; padding: 0 8px;
+  .pill { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 30px; padding: 0 8px;
     border-radius: var(--r-sm); background: var(--c); color: var(--t); font-size: var(--fs-badge); font-weight: 800;
     font-variant-numeric: tabular-nums; }
   .dest { min-width: 0; display: flex; flex-direction: column; }
@@ -399,17 +403,30 @@
   .late { color: var(--late-text); }
   .dest small.muted { margin: 0; font-weight: 400; }
   .when { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
-  .when small { margin-top: 1px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-  .quiet { margin: 0; padding: 6px 0; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+  .when small { margin-top: 1px; color: var(--muted); font-size: .75rem; white-space: nowrap; }
+  .quiet { margin: 0; padding: 6px 0; border-top: 1px solid var(--border); color: var(--muted); font-size: .75rem; }
   .more { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 0; border: 0; border-top: 1px solid var(--border);
     background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
   .chips { flex: 1; min-width: 0; display: flex; gap: 4px; overflow: hidden; }
-  .chip { flex: none; padding: 3px 8px; border-radius: var(--r-xs); background: var(--control); font-size: 12px; font-weight: 700;
+  .chip { flex: none; padding: 3px 8px; border-radius: var(--r-xs); background: var(--control); font-size: .75rem; font-weight: 700;
     font-variant-numeric: tabular-nums; }
-  .lbl { flex: none; color: var(--accent); font-size: 13px; font-weight: 600; }
+  .lbl { flex: none; color: var(--accent); font-size: .8125rem; font-weight: 600; }
   .chev { flex: none; display: inline-flex; color: var(--accent); transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
   .chev.up { transform: rotate(180deg); }
+  .chev.side { margin-left: auto; rotate: -90deg; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  @media (pointer: coarse) { .name { min-height: 36px; } .more, .use { min-height: 44px; } }
+  @media (pointer: coarse) { .name { min-height: 36px; } .more, .use, .reset { min-height: 44px; } .home-btn { width: 44px; height: 44px; } }
   @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
+  @container app (max-width: 16rem) {
+    .use { text-align: left; }
+    .shead { flex-wrap: wrap; }
+    .who { flex-basis: 100%; }
+    .row { grid-template-columns: auto auto; justify-content: space-between; row-gap: 4px; }
+    .row .dest { grid-column: 1 / -1; grid-row: 2; }
+    .row .dest b { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+    .more { flex-wrap: wrap; padding-block: 8px; }
+    .lbl { flex: 0 1 auto; min-width: 0; }
+    .chips { flex: 1 0 100%; flex-wrap: wrap; }
+    .cities, .picks { grid-template-columns: 1fr; }
+  }
 </style>

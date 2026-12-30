@@ -53,6 +53,7 @@
   let RailStopCard = $state.raw<AppComp | null>(null);
   let FavsPanel = $state.raw<AppComp | null>(null);
   let NearbyPanel = $state.raw<AppComp | null>(null);
+  let AreaPanel = $state.raw<AppComp | null>(null);
   let PlaceCard = $state.raw<AppComp | null>(null);
   let SearchModal = $state.raw<AppComp | null>(null);
   let MuniReport = $state.raw<AppComp | null>(null);
@@ -75,6 +76,7 @@
   $effect(() => { if (wantRailStop && !RailStopCard) void import("./lib/ui/RailStopCard.svelte").then(m => (RailStopCard = m.default)); });
   $effect(() => { if (app.favsOpen && !FavsPanel) void import("./lib/ui/FavsPanel.svelte").then(m => (FavsPanel = m.default)); });
   $effect(() => { if (app.nearShown && !NearbyPanel) void import("./lib/ui/NearbyPanel.svelte").then(m => (NearbyPanel = m.default)); });
+  $effect(() => { if (app.areaShown && !AreaPanel) void import("./lib/ui/AreaPanel.svelte").then(m => (AreaPanel = m.default)); });
   $effect(() => { if (app.selectedPlace && !PlaceCard) void import("./lib/ui/PlaceCard.svelte").then(m => (PlaceCard = m.default)); });
   $effect(() => { if (app.finder && !SearchModal) void import("./lib/ui/SearchModal.svelte").then(m => (SearchModal = m.default)); });
   $effect(() => { if (app.muniReport && !MuniReport) void import("./lib/ui/MuniReport.svelte").then(m => (MuniReport = m.default)); });
@@ -84,6 +86,9 @@
 
 <main class="app-main">
   <h1 class="sr">Στάσεις: συγκοινωνίες live</h1>
+  {#if !app.mapPick && !app.tripFollow && !app.stopFix && !app.addressPin}
+    <button type="button" class="area-skip" onclick={() => app.openArea()}>Στάσεις και οχήματα στην περιοχή</button>
+  {/if}
   <MapView {app} />
   <Panel {app} />
   {#if StopCard && wantStop}<StopCard {app} />{/if}
@@ -94,6 +99,7 @@
   {#if RailStopCard && wantRailStop}<RailStopCard {app} />{/if}
   {#if FavsPanel && app.favsOpen}<FavsPanel {app} />{/if}
   {#if NearbyPanel && app.nearShown}<NearbyPanel {app} />{/if}
+  {#if AreaPanel && app.areaShown}<AreaPanel {app} />{/if}
   {#if PlaceCard && app.selectedPlace}<PlaceCard {app} />{/if}
   {#if SearchModal && app.finder}<SearchModal {app} />{/if}
   {#if MuniReport && app.muniReport}<MuniReport {app} />{/if}

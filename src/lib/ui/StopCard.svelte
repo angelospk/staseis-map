@@ -27,6 +27,7 @@
   import Loading from "./Loading.svelte";
   import Eta from "./Eta.svelte";
   import SheetHandle from "./SheetHandle.svelte";
+  import { cardFocus } from "./cardFocus";
   // On a phone the card is a bottom sheet with three places (its header, half the screen, all of it): sheetDrag.ts.
   const narrowSheet = new MediaQuery("(max-width: 719px)");
   let sheetPlace = $state<Place>("half");
@@ -227,7 +228,8 @@
   <StopFixBar {app} ondone={() => (sent = !!id && reportedStops().includes(id))} />
 {:else if stop || early}
   <section class="card" class:peek={narrowSheet.current && sheetPlace === "peek"} aria-label="Στάση {name}"
-    use:bottomSheet={{ handle: "header", on: narrowSheet.current, key: id ?? name, onplace: p => (sheetPlace = p) }}>
+    use:bottomSheet={{ handle: "header", on: narrowSheet.current, key: id ?? name, onplace: p => (sheetPlace = p) }}
+    use:cardFocus={app}>
     <SheetHandle expanded={!(narrowSheet.current && sheetPlace === "peek")}
       label={narrowSheet.current && sheetPlace !== "full" ? "Ανάπτυξη στάσης" : "Σύμπτυξη στάσης"} />
     <header>
@@ -375,20 +377,21 @@
 {/if}
 
 <style>
-  .card { position: absolute; z-index: 6; left: 12px; bottom: 28px; width: 360px; padding: 12px 16px;
+  .card { position: absolute; z-index: 6; left: 12px; bottom: 28px; width: clamp(360px, 22.5rem, 40vw); padding: 12px 16px;
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow);
     backdrop-filter: blur(8px); max-height: calc(100dvh - 140px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
+  .card:focus { outline: none; }
   header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
   .t { flex: 1; min-width: 0; }
   /* The stop title and its actions share one compact header row. */
   header:has(> :global(.back)) > :global(.back) { margin-right: auto; }
   h2 { margin: 0; font-size: var(--fs-title-lg); font-weight: 700; letter-spacing: -0.015em; line-height: 1.2; overflow: hidden; overflow-wrap: break-word;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-  p { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
-  .sub { margin: 2px 0 0; font-size: 13px; }
+  p { margin: 0 0 10px; color: var(--muted); font-size: .75rem; }
+  .sub { margin: 2px 0 0; font-size: .8125rem; }
   .dirline { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
   .dirline p { margin: 0; }
-  .dir { font-size: 16px; }
+  .dir { font-size: 1rem; }
   .across { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; text-underline-offset: 3px; }
   .back { font-weight: 500; color: var(--muted); }
   .across:hover { text-decoration: underline; }
@@ -396,14 +399,14 @@
   .across { position: relative; }
   .across::after { content: ""; position: absolute; inset: -10px -4px; }
   .seg { display: flex; margin: 0 0 4px; border: 1px solid var(--border); border-radius: 20px; overflow: hidden; }
-  .seg button { flex: 1; min-height: 38px; padding: 0 8px; border: 0; background: none; color: var(--fg); font: inherit; font-size: 13px;
+  .seg button { flex: 1; min-height: 38px; padding: 0 8px; border: 0; background: none; color: var(--fg); font: inherit; font-size: .8125rem;
     font-weight: 600; cursor: pointer; white-space: nowrap; }
   .seg button + button { border-left: 1px solid var(--border); }
   .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
   ul { list-style: none; margin: 0; padding: 0; }
   .arr li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
   .arr .row { min-height: 56px; gap: 8px; }
-  .arr .row .when :global(.eta.xl.wide) { font-size: 25px; padding-inline: 6px; }
+  .arr .row .when :global(.eta.xl.wide) { font-size: 1.5625rem; padding-inline: 6px; }
   .arr .row.wide .mid small { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
   .row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 0; border: 0; background: none;
     color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -416,7 +419,7 @@
   .late { color: var(--late-text); }
   .muted { color: var(--muted); }
   .when { flex: none; display: flex; flex-direction: column; align-items: flex-end; }
-  .when small { margin-top: 1px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .when small { margin-top: 1px; color: var(--muted); font-size: .75rem; white-space: nowrap; }
   .bell { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: var(--r-md);
     background: none; color: var(--muted); cursor: pointer; }
   .bell:hover { background: var(--control); color: var(--fg); }
@@ -425,44 +428,44 @@
   h3 { margin: 10px 0 2px; color: var(--muted); font-size: var(--fs-eyebrow); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
   .also .row { width: 100%; min-height: 40px; padding: 3px 0; }
   .also .to { flex: 1; color: var(--muted); font-weight: 400; }
-  .also .w { flex: none; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .also .w { flex: none; font-size: 1rem; font-variant-numeric: tabular-nums; }
   .also .all { justify-content: center; border-top: 1px solid var(--border); color: var(--accent); font-weight: 600; }
   .tick { margin-right: 4px; vertical-align: -1px; }
   .usual { margin-top: 8px; }
   .usual li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
   .usual .row { min-height: 48px; }
   .usual .to { color: var(--muted); font-weight: 500; }
-  .usual small { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.3; white-space: normal; }
+  .usual small { color: var(--muted); font-size: .75rem; font-weight: 500; line-height: 1.3; white-space: normal; }
   /* The lines with no bus near: compact badges in columns, so the arrivals above keep the attention. */
   .quiet { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 4px 12px; margin: 16px 0 0; }
   .quiet:not(:has(.qto)) { grid-template-columns: repeat(auto-fill, minmax(48px, max-content)); gap: 4px 8px; }
-  .quiet h4 { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
-  .quiet .q :global(.chip) { min-width: 40px; height: 24px; padding: 0 6px; border-radius: var(--r-xs); font-size: 13px; }
+  .quiet h4 { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .75rem; font-weight: 600; }
+  .quiet .q :global(.chip) { min-width: 40px; min-height: 24px; padding: 0 6px; border-radius: var(--r-xs); font-size: .8125rem; }
   .quiet .q { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 0; border: 0; background: none;
-    color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+    color: var(--muted); font: inherit; font-size: .75rem; cursor: pointer; text-align: left; }
   .quiet .qto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .quiet .q:hover .qto { color: var(--fg); }
-  .empty { margin: 12px 0; font-size: 13px; }
-  .cache-note { margin: 4px 0 6px; font-size: 12px; color: var(--muted); }
+  .empty { margin: 12px 0; font-size: .8125rem; }
+  .cache-note { margin: 4px 0 6px; font-size: .75rem; color: var(--muted); }
   .on { margin-bottom: 8px; color: var(--accent); }
   .link { display: inline-flex; align-items: center; min-width: var(--target-min); min-height: var(--target-min); padding: 0 4px; border: 0; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
-  .src { margin: 12px 0 0; font-size: 12px; }
+  .src { margin: 12px 0 0; font-size: .75rem; }
   .foot { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; }
-  .fix { margin: 0; font-size: 12px; }
-  .code { margin: 0 0 0 auto; font-size: 12px; color: var(--muted); user-select: all; }
+  .fix { margin: 0; font-size: .75rem; }
+  .code { margin: 0 0 0 auto; font-size: .75rem; color: var(--muted); user-select: all; }
   .code b { font-weight: 600; font-variant-numeric: tabular-nums; }
   .fixbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid var(--border);
-    border-radius: 17px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    border-radius: 17px; background: none; color: var(--muted); font: inherit; font-size: .75rem; font-weight: 600; cursor: pointer; }
   .fixbtn:hover { background: var(--control); color: var(--fg); }
   .acts { display: flex; gap: 8px; min-height: 40px; margin: 0 0 8px; }
   .acts button { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px;
-    padding: 0 10px; border: 0; border-radius: var(--r-md); background: var(--control); color: var(--fg); font: inherit; font-size: 13px;
+    padding: 0 10px; border: 0; border-radius: var(--r-md); background: var(--control); color: var(--fg); font: inherit; font-size: .8125rem;
     font-weight: 600; cursor: pointer; white-space: nowrap; }
   .acts button:hover { background: var(--control-hover); }
   .src.stale { color: var(--late-text); }
   /* Bell, star and close: one row of equal, quiet buttons on the title's line. */
   header .bell { width: 36px; height: 36px; margin: -4px -4px 0 0; }
-  .starbtn { flex: none; width: 36px; height: 36px; margin: -4px -4px 0 0; border: 0; background: none; color: var(--muted); font-size: 20px;
+  .starbtn { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: -4px -4px 0 0; border: 0; background: none; color: var(--muted); font-size: 1.25rem;
     cursor: pointer; border-radius: 8px; }
   .starbtn:hover { background: var(--control); }
   .starbtn.starred { color: var(--star); }
@@ -470,6 +473,12 @@
     color: var(--muted); cursor: pointer; border-radius: 8px; }
   .close:hover { background: var(--control); }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (pointer: coarse) {
+    header .bell, .starbtn, .close { width: 44px; height: 44px; margin: -8px 0 0 -8px; }
+    .close { margin-right: -10px; }
+    .arr .bell { width: 44px; height: 44px; }
+    .acts button, .fixbtn { min-height: 44px; }
+  }
   @media (max-width: 719px) {
     /* GreekCaptain's fork: it floats 8 px in, rounded all round; as tall as its content, at most the screen. */
     .card { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; border-radius: var(--r-xl);
@@ -477,5 +486,26 @@
       max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
     header { touch-action: none; }
     .card.peek > :not(header, :global(.grab)) { visibility: hidden; }
+  }
+  @container app (max-width: 16rem) {
+    header { justify-content: flex-end; }
+    .t { order: 1; flex: 1 0 100%; }
+    h2 { -webkit-line-clamp: none; line-clamp: none; }
+    .across { white-space: normal; text-align: left; }
+    .acts { flex-direction: column; }
+    .acts button { white-space: normal; text-align: left; justify-content: flex-start; padding-block: 8px; }
+    .seg { flex-direction: column; border-radius: var(--r-md); }
+    .seg button { min-height: 44px; }
+    .seg button + button { border-left: 0; border-top: 1px solid var(--border); }
+    .arr li { align-items: flex-start; }
+    .row { flex-wrap: wrap; justify-content: space-between; padding-block: 10px; }
+    .row .mid, .also .row .to { order: 1; flex: 1 0 100%; }
+    .to, .mid small, .when small { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+    .when { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0 8px; min-width: 0; }
+    .quiet, .quiet:not(:has(.qto)) { grid-template-columns: 1fr; }
+    .quiet .q { min-height: 44px; }
+    .quiet .qto { white-space: normal; overflow-wrap: anywhere; }
+    .foot { flex-wrap: wrap; }
+    .code { margin-left: 0; }
   }
 </style>

@@ -17,8 +17,8 @@
   --target-min: 24px;
   /* The board plate of a live time (docs/design-unify-2026-11.md, ETA style): dark in both themes, amber digits. */
   --board: #16181B; --board-edge: transparent; --board-digit: #FFB000;
-  --fs-eta-xl: 28px; --fs-eta: 24px; --fs-eta-now: 17px; --fs-title-lg: 22px; --fs-title: 17px;
-  --fs-body: 15px; --fs-meta: 13px; --fs-note: 12.5px; --fs-eyebrow: 11.5px; --fs-badge: 14px;
+  --fs-eta-xl: 1.75rem; --fs-eta: 1.5rem; --fs-eta-now: 1.0625rem; --fs-title-lg: 1.375rem; --fs-title: 1.0625rem;
+  --fs-body: .9375rem; --fs-meta: .8125rem; --fs-note: .78125rem; --fs-eyebrow: .71875rem; --fs-badge: .875rem;
   color-scheme: light dark;
 }
 /* Dark: the device's setting, unless the page is marked light; or the page is marked dark (lib/theme.ts).
@@ -59,11 +59,18 @@
   .switch input, .tog { border: 1px solid ButtonBorder; }
 }
 * { box-sizing: border-box; }
-html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg);
-  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
-main.app-main { position: relative; width: 100%; height: 100%; overflow: hidden; }
+html { font-size: 100%; }
+html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); -webkit-text-size-adjust: 100%; }
+body { font: .875rem/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+main.app-main { position: relative; width: 100%; height: 100%; overflow: hidden; container: app / inline-size; }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 button, input { font: inherit; color: inherit; }
+/* The area list's way in: hidden as .sr, a real button over the map while it has keyboard focus. */
+.area-skip { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.area-skip:focus-visible { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: 8px; z-index: 10; max-width: calc(100% - 16px); min-height: 44px;
+  width: auto; height: auto; margin: 0; padding: 8px 16px; overflow: visible; clip-path: none; white-space: normal; border: 0; border-radius: var(--r-md);
+  background: var(--accent); color: var(--on-accent); font-size: var(--fs-body); font-weight: 600; line-height: 1.3; text-align: left;
+  outline: 3px solid var(--fg); cursor: pointer; }
 
 /* Vehicle markers are MapLibre DOM markers, outside any component scope. The marker element is a
    plain wrapper (MapLibre owns its transform); .bus inside it is the visible pill. */
@@ -200,7 +207,7 @@ button, input { font: inherit; color: inherit; }
 .eta.now { font-size: var(--fs-eta-now); letter-spacing: 0; line-height: 1.4; }
 .eta.now.sched { color: var(--accent); }
 .eta.xl { font-size: var(--fs-eta-xl); }
-.eta.xl.now { font-size: 19px; }
+.eta.xl.now { font-size: 1.1875rem; }
 /* Skeleton rows while arrivals load. */
 .skel { display: grid; grid-template-columns: 44px minmax(0, 1fr) 40px; align-items: center; gap: 10px; min-height: 52px;
   border-top: 1px solid var(--border); }
