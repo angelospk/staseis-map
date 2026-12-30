@@ -52,6 +52,28 @@ test.describe("desktop accessibility (1280x800)", () => {
     expect(await page.locator("#trip-h").evaluate(el => el.tagName)).toBe("H2");
   });
 
+  test("a mouse click leaves no sticky rail tooltip; Tab focus shows it and Escape closes it", async ({ page, net }) => {
+    await net.replay("athens-search");
+    net.answer(/\/v2\/municipal/, { lines: [] });
+    await page.goto("/athens/");
+    const autoZoom = page.locator(".rail button.auto-zoom");
+    const tooltip = page.getByRole("tooltip");
+
+    await autoZoom.click();
+    await expect(autoZoom).toBeFocused();
+    await page.mouse.move(300, 400);
+    await expect(tooltip).toHaveCount(0);
+
+    // Keyboard: away to the next tool, then Shift+Tab back.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(autoZoom).toBeFocused();
+    await expect(tooltip).toContainText("Αυτόματο ζουμ");
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toHaveCount(0);
+    await expect(autoZoom).toBeFocused();
+  });
+
   test("LineCard never mounts an empty h2 while line details are loading", async ({ page, net }) => {
     await net.replay("athens-line");
     await page.route(/transit\.haroldpoi\.dev\/v2\/lines\/oasa%3A040$/, async route => {
@@ -95,6 +117,18 @@ test.describe("desktop accessibility (1280x800)", () => {
 
 test.describe("mobile target sizes (320x640)", () => {
   test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+
+  test("a tap on a rail button leaves no tooltip open", async ({ page, net }) => {
+    await net.replay("athens-search");
+    net.answer(/\/v2\/municipal/, { lines: [] });
+    await page.goto("/athens/");
+    const autoZoom = page.locator(".rail button.auto-zoom");
+    const before = await autoZoom.getAttribute("aria-pressed");
+    await autoZoom.tap();
+    await expect(autoZoom).not.toHaveAttribute("aria-pressed", before!);
+    await expect(autoZoom).toBeFocused();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+  });
 
   test("CardSheet and StopCard mobile grab handles measure at least 24x24px", async ({ page, net }) => {
     await net.replay("athens-line");

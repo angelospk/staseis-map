@@ -72,9 +72,10 @@
     scheduleClose();
   }
 
-  function onFocusIn() {
-    focused = true;
-    if (!disabled && !dismissed) showNow();
+  function onFocusIn(e: FocusEvent) {
+    // Only keyboard focus holds a tooltip open: a tap or click also focuses, and would leave it stuck.
+    focused = !!(e.target as Element | null)?.matches?.(":focus-visible");
+    if (focused && !disabled && !dismissed) showNow();
   }
 
   function onFocusOut(e: FocusEvent) {
