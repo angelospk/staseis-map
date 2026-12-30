@@ -18,6 +18,7 @@
   import type { AppState } from "../state.svelte";
   import Back from "./Back.svelte";
   import Icon from "./Icon.svelte";
+  import SheetHandle from "./SheetHandle.svelte";
 
   let { app, key, header, children, starred, onstar, starLabel, closeOnEscape = true, onclose, bar = false }: {
     app: AppState;
@@ -47,8 +48,8 @@
   use:bottomSheet={{ handle: ".top", scroll: ".body", on: narrow.current, key, onplace: p => (place = p) }}>
   <div class="top">
     <!-- Taps and drags are the sheet's (sheetDrag.ts); a click with no pointer (Enter, Space) steps it too. -->
-    <button type="button" class="grab" aria-expanded={!peek} aria-controls="card-body"
-      aria-label={narrow.current && place === "full" ? "Σύμπτυξη λεπτομερειών" : "Ανάπτυξη λεπτομερειών"}><span></span></button>
+    <SheetHandle expanded={!peek} controls="card-body"
+      label={narrow.current && place === "full" ? "Σύμπτυξη λεπτομερειών" : "Ανάπτυξη λεπτομερειών"} />
     <header>
       <Back {app} />
       <div class="hd">{@render header()}</div>
@@ -69,9 +70,6 @@
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow);
     backdrop-filter: blur(8px); }
   .top { touch-action: none; }
-  .grab { display: none; width: 100%; height: 24px; margin: -12px 0 0; padding: 0; border: 0; background: none; cursor: grab; }
-  .grab span { display: block; width: 40px; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--border-control); }
-  .grab:focus-visible { outline: 2px solid var(--accent); border-radius: 6px; }
   .body { max-height: min(55dvh, 420px); overflow-y: auto; overscroll-behavior: contain; transition: opacity .15s; }
   .card.peek .body { opacity: 0; }   /* no sliver of it under the header */
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -101,7 +99,6 @@
       max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
     .top { flex: none; }
     .body { flex: 1 1 auto; min-height: 0; max-height: none; padding-bottom: var(--sheet-room, 0px); }
-    .grab { display: block; }
     /* Above the bar: its foot (16 px), its height (66) and 8 px of air. */
     .card.bar { bottom: calc(90px + env(safe-area-inset-bottom));
       max-height: calc(100dvh - 98px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }

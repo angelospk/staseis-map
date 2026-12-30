@@ -15,6 +15,7 @@
   import ModalSheet from "./ModalSheet.svelte";
   import RadioGroup from "./RadioGroup.svelte";
   import StatusBanner from "./StatusBanner.svelte";
+  import Tooltip from "./Tooltip.svelte";
   import { strikes } from "../disruptions";
 
   let { app }: { app: AppState } = $props();
@@ -297,7 +298,7 @@
         <div class="pop">
           <div class="sethead">
             {#if narrow.current}<button type="button" class="setback" aria-label="Πίσω στον χάρτη" onclick={() => { pop = null; void refocus("help"); }}>‹</button>{/if}
-            <h3>Τι σημαίνει κάθε σύμβολο</h3>
+            <h2>Τι σημαίνει κάθε σύμβολο</h2>
           </div>
           <button type="button" class="feedback" onclick={() => { toggle("help"); dispatchEvent(new Event("openfeedback")); }}>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
@@ -319,10 +320,10 @@
         <div class="pop set">
           <div class="sethead">
             {#if narrow.current}<button type="button" class="setback" aria-label="Πίσω στον χάρτη" onclick={() => { pop = null; void refocus("layers"); }}>‹</button>{/if}
-            <h3>Ρυθμίσεις</h3>
+            <h2>Ρυθμίσεις</h2>
           </div>
 
-        <h4>Εμφάνιση</h4>
+        <h3>Εμφάνιση</h3>
         <div class="group">
           <button type="button" class="row link" onclick={() => { pop = null; app.openCityPicker(); }}>
             <span class="txt"><span class="name">Πόλη</span></span><span class="val">{app.cityInfo.name}</span><span class="chev" aria-hidden="true">›</span>
@@ -342,7 +343,7 @@
           </div>
         </div>
 
-        <h4>Τι δείχνει ο χάρτης</h4>
+        <h3>Τι δείχνει ο χάρτης</h3>
         <div class="group">
           <label class="row">
             <span class="txt"><span class="name">Λεωφορεία {#if cityMissing}<small>· όχι ακόμα διαθέσιμο</small>{:else if app.city}<small>· {app.city.vehicles.length} τώρα</small>{/if}</span>
@@ -415,7 +416,7 @@
           </details>
         </div>
 
-        <h4>Σχετικά</h4>
+        <h3>Σχετικά</h3>
         <div class="group">
           <button type="button" class="row link" onclick={() => { pop = null; app.alertsTodayOpen = true; }}>
             <span class="txt"><span class="name">Ενημερώσεις σήμερα</span></span><span class="chev" aria-hidden="true">›</span>
@@ -462,35 +463,55 @@
 
 <div class="rail" role="toolbar" aria-label="Εργαλεία χάρτη">
   <!-- Automatic camera framing: a switch, locked when the map goes to each selection. -->
-  <button type="button" class="tool auto-zoom" class:on={app.autoFrame} aria-pressed={app.autoFrame}
-    aria-label={app.autoFrame ? "Αυτόματο ζουμ ενεργό. Πάτα για να το κλείσεις" : "Αυτόματο ζουμ κλειστό. Πάτα για να το ανοίξεις"}
-    data-tip={app.autoFrame ? "Αυτόματο ζουμ: ενεργό — πάτα για να το κλείσεις" : "Αυτόματο ζουμ: κλειστό — πάτα για να το ανοίξεις"}
-    onclick={() => app.setAutoFrame(!app.autoFrame)}>
-    <Icon name={app.autoFrame ? "lock" : "lock-open"} size={18} />
-  </button>
-  <button type="button" class="tool" class:on={pop === "layers"} class:filtering={app.only.fresh || app.only.onTime} aria-expanded={pop === "layers"} aria-controls="pop-layers"
-    bind:this={layersButton} aria-label="Ρυθμίσεις" data-tip="Ρυθμίσεις: τι δείχνει ο χάρτης, θέμα, φίλτρα, ταχύτητα" onclick={() => toggle("layers")}>
-    <Icon name="sliders" size={18} />
-  </button>
-  <button type="button" class="tool" class:on={pop === "trip"} class:pinned={!!app.tripEnds && pop !== "trip"} aria-expanded={pop === "trip"} bind:this={tripButton}
-    aria-label="Διαδρομή: ποιες γραμμές με πάνε" data-tip="Διαδρομή: διάλεξε Α και Β και δες ποιες γραμμές σε πάνε" onclick={() => toggle("trip")}>
-    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-      <circle cx="10" cy="10" r="8" /><path d="M12.8 7.2l-1.6 4-4 1.6 1.6-4z" />
-    </svg>
-  </button>
-  <button type="button" class="tool" class:on={pop === "help"} aria-expanded={pop === "help"} aria-controls="pop-help"
-    aria-label="Τι σημαίνει κάθε σύμβολο" data-tip="Τι σημαίνει κάθε σύμβολο και χρώμα στον χάρτη" onclick={() => toggle("help")} bind:this={helpButton}>
-    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="10" cy="10" r="8" /><path d="M7.8 7.9a2.3 2.3 0 1 1 3.3 2.1c-.7.4-1.1.8-1.1 1.6" /><circle cx="10" cy="14.2" r=".5" fill="currentColor" />
-    </svg>
-  </button>
+  <Tooltip text={app.autoFrame ? "Αυτόματο ζουμ: ενεργό — πάτα για να το κλείσεις" : "Αυτόματο ζουμ: κλειστό — πάτα για να το ανοίξεις"}>
+    {#snippet children(tipId)}
+      <button type="button" class="tool auto-zoom" class:on={app.autoFrame} aria-pressed={app.autoFrame}
+        aria-label={app.autoFrame ? "Αυτόματο ζουμ ενεργό. Πάτα για να το κλείσεις" : "Αυτόματο ζουμ κλειστό. Πάτα για να το ανοίξεις"}
+        aria-describedby={tipId}
+        onclick={() => app.setAutoFrame(!app.autoFrame)}>
+        <Icon name={app.autoFrame ? "lock" : "lock-open"} size={18} />
+      </button>
+    {/snippet}
+  </Tooltip>
+  <Tooltip text="Ρυθμίσεις: τι δείχνει ο χάρτης, θέμα, φίλτρα, ταχύτητα" disabled={pop === "layers"}>
+    {#snippet children(tipId)}
+      <button type="button" class="tool" class:on={pop === "layers"} class:filtering={app.only.fresh || app.only.onTime} aria-expanded={pop === "layers"} aria-controls="pop-layers"
+        bind:this={layersButton} aria-label="Ρυθμίσεις" aria-describedby={tipId} onclick={() => toggle("layers")}>
+        <Icon name="sliders" size={18} />
+      </button>
+    {/snippet}
+  </Tooltip>
+  <Tooltip text="Διαδρομή: διάλεξε Α και Β και δες ποιες γραμμές σε πάνε" disabled={pop === "trip"}>
+    {#snippet children(tipId)}
+      <button type="button" class="tool" class:on={pop === "trip"} class:pinned={!!app.tripEnds && pop !== "trip"} aria-expanded={pop === "trip"} bind:this={tripButton}
+        aria-label="Διαδρομή: ποιες γραμμές με πάνε" aria-describedby={tipId} onclick={() => toggle("trip")}>
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+          <circle cx="10" cy="10" r="8" /><path d="M12.8 7.2l-1.6 4-4 1.6 1.6-4z" />
+        </svg>
+      </button>
+    {/snippet}
+  </Tooltip>
+  <Tooltip text="Τι σημαίνει κάθε σύμβολο και χρώμα στον χάρτη" disabled={pop === "help"}>
+    {#snippet children(tipId)}
+      <button type="button" class="tool" class:on={pop === "help"} aria-expanded={pop === "help"} aria-controls="pop-help"
+        aria-label="Τι σημαίνει κάθε σύμβολο" aria-describedby={tipId} onclick={() => toggle("help")} bind:this={helpButton}>
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="10" cy="10" r="8" /><path d="M7.8 7.9a2.3 2.3 0 1 1 3.3 2.1c-.7.4-1.1.8-1.1 1.6" /><circle cx="10" cy="14.2" r=".5" fill="currentColor" />
+        </svg>
+      </button>
+    {/snippet}
+  </Tooltip>
   <!-- The ⓘ sheet (sources, stats, news, feedback, terms). The map's credits have their own © mark, bottom right. -->
-  <button type="button" class="tool" aria-haspopup="dialog" aria-label="Λεπτομέρειες και πληροφορίες"
-    data-tip="Λεπτομέρειες: πηγές, στατιστικά, τι νέο, όροι" onclick={() => { pop = null; dispatchEvent(new CustomEvent("openinfo")); }}>
-    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="10" cy="10" r="8" /><path d="M10 9v5" /><circle cx="10" cy="6.2" r=".5" fill="currentColor" />
-    </svg>
-  </button>
+  <Tooltip text="Λεπτομέρειες: πηγές, στατιστικά, τι νέο, όροι">
+    {#snippet children(tipId)}
+      <button type="button" class="tool" aria-haspopup="dialog" aria-label="Λεπτομέρειες και πληροφορίες"
+        aria-describedby={tipId} onclick={() => { pop = null; dispatchEvent(new CustomEvent("openinfo")); }}>
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="10" cy="10" r="8" /><path d="M10 9v5" /><circle cx="10" cy="6.2" r=".5" fill="currentColor" />
+        </svg>
+      </button>
+    {/snippet}
+  </Tooltip>
 </div>
 
 <style>
@@ -535,19 +556,12 @@
   .rail { position: absolute; z-index: 5; top: calc(138px + env(safe-area-inset-top)); right: 10px; width: 36px; display: flex;
     flex-direction: column; background: var(--panel); border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--border), var(--shadow); }
   .rail .tool { width: 36px; height: 36px; border-radius: 0; color: var(--fg); }
-  .rail .tool + .tool { border-top: 1px solid var(--border); }
-  .rail .tool:first-child { border-radius: var(--r-md) var(--r-md) 0 0; }
-  .rail .tool:last-child { border-radius: 0 0 var(--r-md) var(--r-md); }
+  .rail > :global(.tip-wrap + .tip-wrap .tool) { border-top: 1px solid var(--border); }
+  .rail > :global(.tip-wrap:first-child .tool) { border-radius: var(--r-md) var(--r-md) 0 0; }
+  .rail > :global(.tip-wrap:last-child .tool) { border-radius: 0 0 var(--r-md) var(--r-md); }
   .rail .tool:hover, .rail .tool.on { background: var(--control); color: var(--fg); }
   .rail .tool.on { color: var(--accent); }
   .rail .tool.filtering::after, .rail .tool.pinned::after, .rail .tool.auto-zoom[aria-pressed="true"]::after { top: 3px; right: 3px; }
-  /* What a button does: beside it, on hover or keyboard focus (no tooltip on a touch screen; the popover itself opens). */
-  .rail .tool::before { content: attr(data-tip); position: absolute; right: calc(100% + 10px); top: 50%; translate: 0 -50%; width: max-content;
-    max-width: 220px; padding: 6px 9px; border-radius: 8px; background: var(--panel); color: var(--fg); border: 1px solid var(--border);
-    box-shadow: var(--shadow); font-size: 12px; line-height: 1.35; white-space: normal; text-align: left; pointer-events: none;
-    opacity: 0; transition: opacity .12s; }
-  @media (hover: hover) { .rail .tool:not(.on):hover::before { opacity: 1; transition-delay: .35s; } }
-  .rail .tool:not(.on):focus-visible::before { opacity: 1; }
   .popwrap { position: absolute; z-index: 5; top: calc(138px + env(safe-area-inset-top)); right: 56px; width: 344px; max-width: calc(100% - 68px);
     max-height: calc(100dvh - 150px - env(safe-area-inset-top)); display: flex; flex-direction: column; }
   .popwrap.raised { z-index: 8; }   /* the map menu over the info card */
@@ -558,8 +572,8 @@
   .pop .feedback { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px;
     margin: 0 0 12px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px;
     font-weight: 600; cursor: pointer; }
-  .pop h3 { margin: 0 0 10px; font-size: 15px; }
-  .pop h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .pop h2 { margin: 0 0 10px; font-size: 15px; }
+  .pop h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   .pop .age { margin-right: 4px; padding: 0 4px; border-radius: 6px; background: var(--control); font-size: 11px;
     font-variant-numeric: tabular-nums; }
   .hint { color: var(--muted); font-size: 12px; }
@@ -635,10 +649,10 @@
       -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
       box-shadow: 0 6px 14px rgba(16, 24, 40, .16), inset 1px 0 var(--border), inset -1px 0 var(--border), inset 0 -1px var(--border);
       clip-path: inset(0 -20px -20px -20px); }
-    .rail .tool, .rail .tool:first-child, .rail .tool:last-child { border-radius: 0; color: var(--fg); background: none; }
-    .rail .tool:first-child { border-top: 1px solid var(--border); }
-    .rail .tool + .tool { border-top: 1px solid var(--border); }
-    .rail .tool:last-child { border-radius: 0 0 22px 22px; }
+    .rail .tool, .rail > :global(.tip-wrap:first-child .tool), .rail > :global(.tip-wrap:last-child .tool) { border-radius: 0; color: var(--fg); background: none; }
+    .rail > :global(.tip-wrap:first-child .tool) { border-top: 1px solid var(--border); }
+    .rail > :global(.tip-wrap + .tip-wrap .tool) { border-top: 1px solid var(--border); }
+    .rail > :global(.tip-wrap:last-child .tool) { border-radius: 0 0 22px 22px; }
     .rail .tool:hover, .rail .tool.on { background: none; color: var(--accent); }
     .rail .tool.filtering::after, .rail .tool.pinned::after { top: 7px; right: 7px; }
     .panel, .popwrap { right: 64px; }
@@ -648,11 +662,11 @@
   /* «Ρυθμίσεις» (pop-layers): grouped rows as the fork's MapSettings. */
   .set { padding: 12px; }
   .set .sethead, .pop .sethead { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
-  .set .sethead h3, .pop .sethead h3 { margin: 0; font-size: 17px; }
+  .set .sethead h2, .pop .sethead h2 { margin: 0; font-size: 17px; }
   .setback { flex: none; width: 36px; height: 36px; margin-left: -6px; border: 0; border-radius: 10px; background: none; color: var(--fg);
     font-size: 28px; line-height: 1; cursor: pointer; }
   .setback:hover { background: var(--control); }
-  .set h4 { margin: 14px 4px 6px; text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; }
+  .set h3 { margin: 14px 4px 6px; text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; }
   .set .group { border-radius: 12px; background: var(--control); overflow: hidden; }
   .set .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin: 0; padding: 8px 12px;
     border: 0; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; box-sizing: border-box; cursor: pointer; }

@@ -175,7 +175,11 @@
     {#snippet header()}
       {#if isBus}<LineChip {label} bg={color.bg} fg={color.fg} />
       {:else}<span class="pill" style:--c={color.bg} style:--t={color.fg}>{label}</span>{/if}
-      <h2 title={tc(detail?.line.name)}>{tc(detail?.line.name)}</h2>
+      {#if detail?.line.name}
+        <h2 title={tc(detail.line.name)}>{tc(detail.line.name)}</h2>
+      {:else}
+        <h2>{label ? `Γραμμή ${label}` : "Φόρτωση…"}</h2>
+      {/if}
     {/snippet}
     <DisruptionRows alerts={disruptions} />
     {#if missing}

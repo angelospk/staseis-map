@@ -26,6 +26,7 @@
   import LineChip from "./LineChip.svelte";
   import Loading from "./Loading.svelte";
   import Eta from "./Eta.svelte";
+  import SheetHandle from "./SheetHandle.svelte";
   // On a phone the card is a bottom sheet with three places (its header, half the screen, all of it): sheetDrag.ts.
   const narrowSheet = new MediaQuery("(max-width: 719px)");
   let sheetPlace = $state<Place>("half");
@@ -227,8 +228,8 @@
 {:else if stop || early}
   <section class="card" class:peek={narrowSheet.current && sheetPlace === "peek"} aria-label="Στάση {name}"
     use:bottomSheet={{ handle: "header", on: narrowSheet.current, key: id ?? name, onplace: p => (sheetPlace = p) }}>
-    <button type="button" class="grab" aria-expanded={!(narrowSheet.current && sheetPlace === "peek")}
-      aria-label={narrowSheet.current && sheetPlace !== "full" ? "Ανάπτυξη στάσης" : "Σύμπτυξη στάσης"}><span></span></button>
+    <SheetHandle expanded={!(narrowSheet.current && sheetPlace === "peek")}
+      label={narrowSheet.current && sheetPlace !== "full" ? "Ανάπτυξη στάσης" : "Σύμπτυξη στάσης"} />
     <header>
       <Back {app} />
       <div class="t">
@@ -372,8 +373,6 @@
   .card { position: absolute; z-index: 6; left: 12px; bottom: 28px; width: 360px; padding: 12px 16px;
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow);
     backdrop-filter: blur(8px); max-height: calc(100dvh - 140px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
-  .grab { display: none; width: 100%; height: 24px; margin: -12px 0 0; padding: 0; border: 0; background: none; cursor: grab; }
-  .grab span { display: block; width: 40px; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--border); }
   header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
   .t { flex: 1; min-width: 0; }
   /* The stop title and its actions share one compact header row. */
@@ -441,7 +440,7 @@
   .empty { margin: 12px 0; font-size: 13px; }
   .cache-note { margin: 4px 0 6px; font-size: 12px; color: var(--muted); }
   .on { margin-bottom: 8px; color: var(--accent); }
-  .link { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
+  .link { display: inline-flex; align-items: center; min-width: var(--target-min); min-height: var(--target-min); padding: 0 4px; border: 0; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
   .src { margin: 12px 0 0; font-size: 12px; }
   .foot { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; }
   .fix { margin: 0; font-size: 12px; }
@@ -471,8 +470,7 @@
     .card { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; border-radius: var(--r-xl);
       padding: 14px 16px calc(14px + var(--sheet-room, 0px));
       max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
-    .grab { display: block; }
     header { touch-action: none; }
-    .card.peek > :not(header, .grab) { visibility: hidden; }
+    .card.peek > :not(header, :global(.grab)) { visibility: hidden; }
   }
 </style>

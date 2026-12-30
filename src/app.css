@@ -14,6 +14,7 @@
   --qbar-normal: #3b8c52; --qbar-worse: #99761c; --qbar-much: #c84b4b;
   /* Radius, type and spacing (same numbers as the app). */
   --r-xs: 6px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 24px;
+  --target-min: 24px;
   /* The board plate of a live time (docs/design-unify-2026-11.md, ETA style): dark in both themes, amber digits. */
   --board: #16181B; --board-edge: transparent; --board-digit: #FFB000;
   --fs-eta-xl: 28px; --fs-eta: 24px; --fs-eta-now: 17px; --fs-title-lg: 22px; --fs-title: 17px;
@@ -181,6 +182,9 @@ button, input { font: inherit; color: inherit; }
 .locate[data-state="follow"] .core { fill: currentColor; }
 .locate[data-state="denied"] { color: var(--muted) !important; opacity: .6; }
 @keyframes locating { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .locate[data-state="searching"] { animation: none; color: var(--accent) !important; opacity: .7; }
+}
 /* MapLibre draws its zoom signs as dark images: light ones on the dark surface. */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); } }
 :root[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }

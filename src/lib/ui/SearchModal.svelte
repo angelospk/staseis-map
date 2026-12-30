@@ -636,7 +636,7 @@
   .star.on { color: var(--star); }
   .star:hover { background: var(--control); }
   .more, .link { min-height: 40px; padding: 0 8px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-  .link { min-height: 0; padding: 0; }
+  .link { display: inline-flex; align-items: center; min-width: var(--target-min); min-height: var(--target-min); padding: 0 4px; }
   .muted { margin: 8px; color: var(--muted); font-size: 13px; }
   .save-prompt { margin: 8px 2px 0; color: var(--muted); font-size: 13px; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

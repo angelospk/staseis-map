@@ -973,7 +973,7 @@
     {@const leave = leaveText(s.leaveIn)}
     <div class="row">
       <button type="button" class="back" onclick={backToList}><span aria-hidden="true">←</span> Όλες οι διαδρομές</button>
-      <h3 id="trip-h" class="sr">Η διαδρομή βήμα βήμα</h3>
+      <h2 id="trip-h" class="sr">Η διαδρομή βήμα βήμα</h2>
       <button type="button" class="icon" aria-label="Σύμπτυξη" title="Σύμπτυξη" onclick={() => (folded = true)}>
         <svg viewBox="0 0 12 8" width="14" height="10" aria-hidden="true"><path d="M1 6.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
       </button>
@@ -1112,7 +1112,7 @@
   {:else}
     <div class="row">
       {#if narrow.current}<button type="button" class="tripback" aria-label="Πίσω στον χάρτη" title="Πίσω στον χάρτη" onclick={close}>‹</button>{/if}
-      <h3 id="trip-h">Διαδρομή</h3>
+      <h2 id="trip-h">Διαδρομή</h2>
       {#if ends.from.text || ends.to.text}<button type="button" class="wipe" onclick={() => app.deleteTrip()}>Καθαρισμός</button>{/if}
       {#if canFold}
         <button type="button" class="icon" aria-label="Σύμπτυξη" title="Σύμπτυξη" onclick={() => (folded = true)}>
@@ -1205,12 +1205,12 @@
     {#if byMetro && modes.includes(byMetro.line.startsWith("T") ? "tram" : "metro") && !hasRail(planRows) && planState !== "loading"}<p class="metro"><Icon name="metro" /> Με {byMetro.line}: {byMetro.from} → {byMetro.to}{#if byMetro.walk >= 50} · περπάτημα {metres(byMetro.walk)}{/if}. Συνήθως πιο γρήγορα από το λεωφορείο.</p>{/if}
 
     {#if planState === "loading"}
-      <h4 class="sub">Επόμενες διαδρομές</h4>
+      <h3 class="sub">Επόμενες διαδρομές</h3>
       <ol class="cards" aria-busy="true" aria-label="Αναζήτηση διαδρομών">
         {#each [0, 1, 2] as k (k)}<li class="skel"><i></i><i></i><i></i></li>{/each}
       </ol>
     {:else if planState === "ok"}
-      <h4 class="sub">Επόμενες διαδρομές</h4>
+      <h3 class="sub">Επόμενες διαδρομές</h3>
       <ol class="cards">
         {#each planRows as p (p.at)}
           {@const board = boardInfo[p.at]}
@@ -1252,7 +1252,7 @@
         <button type="button" class="later" disabled={later.busy} onclick={loadLater}>{later.busy ? "Αναζήτηση…" : later.failed ? "Αργότερα · δοκίμασε ξανά" : "Αργότερα"}</button>
       {/if}
       {#if others && (others.trips.length || others.xfers.length)}
-        <h4 class="sub">Άλλες διαδρομές</h4>
+        <h3 class="sub">Άλλες διαδρομές</h3>
         <ol class="results other">
           {#each others.trips as t (t.line)}{@render tripRow(t, 0)}{/each}
           {#each others.xfers as x (xkey(x))}{@render xferRow(x)}{/each}
@@ -1275,7 +1275,7 @@
         {#each trips as t, k (t.line)}{@render tripRow(t, k)}{/each}
       </ol>
       {#if xfers.length}
-        <h4 class="sub">Με μία αλλαγή</h4>
+        <h3 class="sub">Με μία αλλαγή</h3>
         <ol class="results">
           {#each xfers as x (xkey(x))}{@render xferRow(x)}{/each}
         </ol>
@@ -1340,7 +1340,7 @@
   .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .tnum { font-variant-numeric: tabular-nums; }
   .row { display: flex; align-items: center; gap: 4px; }
-  h3 { flex: 1; margin: 0; font-size: var(--fs-title); }
+  h2 { flex: 1; margin: 0; font-size: var(--fs-title); }
   .wipe { flex: none; min-height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--accent);
     font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
   .wipe:hover { background: var(--control); }
@@ -1614,5 +1614,5 @@
     background: var(--control); color: var(--fg); font-size: 16px; }
   .note { display: block; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
   .warn { margin: 8px 0 0; color: var(--late-text); }
-  .link { border: 0; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: inherit; }
+  .link { display: inline-flex; align-items: center; min-width: var(--target-min); min-height: var(--target-min); padding: 0 4px; border: 0; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: inherit; }
 </style>
