@@ -44,10 +44,10 @@
     const b = body && typeof body === "object" ? body as StopBoard : null;
     if (!b || typeof b.stop !== "object" || !b.stop || !Array.isArray(b.arrivals)) return false;
     rows = stopRows(b.arrivals
+      .filter(a => a.source !== "schedule")
       .map((a): V2Arrival => ({
-        line: busId(a.line), stop: v2Id, headsign: a.headsign, at: a.at,
-        scheduled_at: a.source === "schedule" ? a.at : null,
-        delay_s: a.delay_s ?? null, source: a.source === "schedule" ? "timetable" : "live", run: a.trip_id ?? null,
+        line: busId(a.line), stop: v2Id, headsign: a.headsign, at: a.at, scheduled_at: null,
+        delay_s: a.delay_s ?? null, source: "live", run: a.trip_id ?? null,
         vehicle: a.vehicle || null, vehicle_label: null, platform: null, status: "",
       })), nowMs / 1000);
     lineNames = Array.isArray(b.lines) ? b.lines.filter((l): l is string => typeof l === "string") : [];

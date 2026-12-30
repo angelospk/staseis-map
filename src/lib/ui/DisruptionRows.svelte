@@ -20,7 +20,7 @@
         <span class="src" aria-hidden="true">›</span></summary>
         <p>{a.title}{#if href} <a href={href} target="_blank" rel="noopener">{a.source === "oasa" ? "ΟΑΣΑ" : "Πηγή"} ›</a>{/if}</p>
         {#if impact === "diversion"}
-          <p class="hint">Ο χάρτης δείχνει την κανονική διαδρομή — ο ΟΑΣΑ δεν παρέχει γεωμετρία εκτροπής.</p>
+          <small class="hint">Ο χάρτης δείχνει την κανονική διαδρομή — ο ΟΑΣΑ δεν παρέχει γεωμετρία εκτροπής.</small>
         {/if}
       </details></li>
     {/each}
@@ -34,7 +34,7 @@
   summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; cursor: pointer; }
   .tag { font-weight: 700; }
   details p { margin: 0; padding: 0 10px 9px 31px; color: var(--muted); font-size: 12px; }
-  details p + p { padding-top: 0; margin-top: -4px; }
+  details .hint { display: block; margin: -4px 0 0; padding: 0 10px 9px 31px; color: var(--muted); font-size: 12px; }
   details p a { color: var(--accent); }
   a { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: 8px; background: var(--warn-bg);
     color: var(--fg); font-size: 13px; text-decoration: none; }
