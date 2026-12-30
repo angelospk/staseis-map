@@ -77,6 +77,7 @@ export function shortTitle(a: Disruption): string {
   const t = fold(a.title);
   if (t.includes("απεργ")) return "Απεργία";
   if (/σταση εργασιασ|στασεισ εργασιασ/.test(t)) return "Στάση εργασίας";
+  if (alertImpact(a) === "stopSkipped") return t.includes("μεταφορ") ? "Μεταφορά στάσης" : "Στάση εκτός";
   if (t.includes("τροποποιησ") || t.includes("εκτροπ")) return "Εκτροπή";
   return a.title;
 }

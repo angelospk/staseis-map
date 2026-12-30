@@ -60,6 +60,28 @@ describe("rankPlans", () => {
     const transfer = { ...plan.itineraries[0], duration_s: 23 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
     expect(rankPlans([transfer, direct], it => it.transfers ? -10_000 : 0).map(x => x.transfers)).toEqual([0, 1]);
   });
+  it("does not demote a transfer below a direct bus that leaves much later", () => {
+    const base = plan.itineraries[0];
+    // Direct leaves in 50 min and rides 40 min; transfer leaves now and rides 35 min.
+    const direct = { ...base, depart_at: base.depart_at + 50 * 60, arrive_at: base.depart_at + 90 * 60, duration_s: 40 * 60, transfers: 0 };
+    const transfer = { ...base, depart_at: base.depart_at, arrive_at: base.depart_at + 35 * 60, duration_s: 35 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
+    expect(rankPlans([direct, transfer])[0]).toBe(transfer);
+  });
+  it("demotes a transfer that saves exactly eight minutes, but keeps one that saves nine", () => {
+    const base = plan.itineraries[0];
+    const direct = { ...base, duration_s: 30 * 60, transfers: 0 };
+    const exact = { ...base, duration_s: 22 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
+    const better = { ...base, duration_s: 21 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
+    expect(rankPlans([exact, direct], it => it.transfers ? -10_000 : 0).map(x => x.transfers)).toEqual([0, 1]);
+    expect(rankPlans([better, direct], it => it.transfers ? -10_000 : 0)[0]).toBe(better);
+  });
+  it("does not treat a zero-hop first ride as a short bus leg", () => {
+    const base = plan.itineraries[0];
+    const direct = { ...base, duration_s: 40 * 60, transfers: 0 };
+    const zeroHops = { ...base, duration_s: 25 * 60, transfers: 1, legs: [leg("bus", 0), leg("bus", 5)] };
+    expect(riderScore(zeroHops, direct.duration_s)).toBe(25 * 60 + 8 * 60);
+    expect(rankPlans([direct, zeroHops])[0]).toBe(zeroHops);
+  });
   it("charges the wait for a later departure", () => {
     const base = plan.itineraries[0];
     const early = { ...base, depart_at: 1000, arrive_at: 2200, duration_s: 1200, transfers: 0 };
@@ -216,6 +238,12 @@ describe("parsePlan", () => {
   it("accepts a plan body", () => {
     expect(parsePlan(fixture)?.itineraries).toHaveLength(2);
   });
+  it("keeps an optional planner name and ignores a non-string one", () => {
+    expect(parsePlan({ ...plan, planner: "motis" })?.planner).toBe("motis");
+    expect(parsePlan({ ...plan, planner: "raptor" })?.planner).toBe("raptor");
+    expect(parsePlan({ ...plan, planner: 42 })?.planner).toBeUndefined();
+    expect(parsePlan(fixture)?.planner).toBeUndefined();
+  });
   it("rejects bodies without an itineraries array or lines/stops maps", () => {
     expect(parsePlan(null)).toBeNull();
     expect(parsePlan({ error: "busy" })).toBeNull();
@@ -364,6 +392,20 @@ describe("the chain of a row", () => {
 
 describe("planSteps", () => {
   const steps = planSteps(twoRides.itineraries[0], twoRides);
+  const stationWalk = (planner?: string): PlanResponse => ({
+    ...twoRides,
+    ...(planner ? { planner } : {}),
+    itineraries: [{
+      depart_at: 1000, arrive_at: 2136, duration_s: 1136, transfers: 0, walk_m: 600, modes: ["metro"],
+      legs: [
+        { kind: "walk", from: { stop: null, lat: 37.9, lon: 23.7 }, to: { stop: "stasy:ell", lat: 37.8926, lon: 23.7471 },
+          depart_at: 1000, arrive_at: 1536, distance_m: 600, shape: [] },
+        { kind: "ride", line: "stasy:M2", mode: "metro", headsign: "Σύνταγμα",
+          from: { stop: "stasy:ell", lat: 37.8926, lon: 23.7471 }, to: { stop: "stasy:syn", lat: 37.97527, lon: 23.73552 },
+          depart_at: 1536, arrive_at: 2136, hops: 5, shape: [] },
+      ],
+    }],
+  });
   it("lists the walks and rides to follow, with times, stops and the change", () => {
     expect(steps.map(s => s.kind)).toEqual(["ride", "station", "walk", "ride", "walk"]);
     expect(steps[0]).toMatchObject({ kind: "ride", depart: "10:30", arrive: "10:46", hops: 10, min: 17, change: false,
@@ -388,25 +430,23 @@ describe("planSteps", () => {
     expect(st[1]).toMatchObject({ change: true, wait: 5 });
   });
   it("subtracts station entry seconds before rounding the street walk", () => {
-    // 600 m at 1.33 m/s = 451 s + 85 s station entry = 536 s -> 8′ walk, 1′ entry (not 11′ walk).
-    const r: PlanResponse = {
-      ...twoRides,
-      itineraries: [{
-        depart_at: 1000, arrive_at: 2136, duration_s: 1136, transfers: 0, walk_m: 600, modes: ["metro"],
-        legs: [
-          { kind: "walk", from: { stop: null, lat: 37.9, lon: 23.7 }, to: { stop: "stasy:ell", lat: 37.8926, lon: 23.7471 },
-            depart_at: 1000, arrive_at: 1536, distance_m: 600, shape: [] },
-          { kind: "ride", line: "stasy:M2", mode: "metro", headsign: "Σύνταγμα",
-            from: { stop: "stasy:ell", lat: 37.8926, lon: 23.7471 }, to: { stop: "stasy:syn", lat: 37.97527, lon: 23.73552 },
-            depart_at: 1536, arrive_at: 2136, hops: 5, shape: [] },
-        ],
-      }],
-    };
+    // MOTIS: 600 m at 1.33 m/s = 451 s + 85 s station entry = 536 s -> 8′ walk, 1′ entry (not 11′ walk).
+    const r = stationWalk("motis");
     const st = planSteps(r.itineraries[0], r);
     expect(st).toHaveLength(3);
     expect(st[0]).toMatchObject({ kind: "walk", m: 600, min: 8 });
     expect(st[1]).toMatchObject({ kind: "station", entry: true, min: 1 });
     expect(st[2]).toMatchObject({ kind: "ride", min: 10 });
+  });
+  it("uses RAPTOR's 1.2 m/s (also when planner is omitted) for the station walk split", () => {
+    // 600 m at 1.2 m/s = 500 s + 36 s = 536 s: under a minute of station time, so one 9′ walk and no station step.
+    for (const planner of [undefined, "raptor"]) {
+      const r = stationWalk(planner);
+      const st = planSteps(r.itineraries[0], r);
+      expect(st).toHaveLength(2);
+      expect(st[0]).toMatchObject({ kind: "walk", m: 600, min: 9 });
+      expect(st[1]).toMatchObject({ kind: "ride", min: 10 });
+    }
   });
 });
 
@@ -514,6 +554,14 @@ describe("planner departure clarity", () => {
     expect(plannerBoardInfo(plan.itineraries[1], plan, 1791185350, [{
       line: first.line!, at: 1791185415, source: "live", run: first.run,
     }])?.kind).toBe("scheduled");
+  });
+  it("matches a live arrival that runs the same corridor on an alt line", () => {
+    const it = structuredClone(plan.itineraries[0]);
+    const leg = it.legs.find(l => l.kind === "ride")!;
+    leg.run = "primary-run";
+    leg.alt_lines = ["oasa:ALT"];
+    const info = plannerBoardInfo(it, plan, 1791185350, [{ line: "oasa:ALT", at: 1791185415, source: "live", run: "alt-run" }]);
+    expect(info).toMatchObject({ kind: "live", arrivalAt: 1791185415 });
   });
 });
 

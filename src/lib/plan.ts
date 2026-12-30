@@ -47,6 +47,7 @@ export interface PlanResponse {
   to: { lat: number; lon: number };
   after: number;
   last: boolean;
+  planner?: string;   // rev 26: "raptor" or "motis"; older responses omit it (treat as raptor)
   itineraries: Itinerary[];
   walk_only: { distance_m: number; duration_s: number } | null;
   lines: Record<string, V2Line>;
@@ -120,19 +121,21 @@ export function plannerBoardInfo(it: Itinerary, r: PlanResponse, nowS: number, a
   }
   // A leg liveFirst.ts has already moved to a tracked bus: that is its time, whatever the run ids say.
   const moved = leg.source === "live";
+  const lines = new Set([leg.line, ...(leg.alt_lines ?? [])].filter((x): x is string => !!x));
   const liveArrivals = arrivals.filter(a => {
-    if (a.source !== "live" || a.line !== leg.line || a.at < nowS - 60) return false;
+    if (a.source !== "live" || !lines.has(a.line) || a.at < nowS - 60) return false;
     // A run id is the strongest match. Older boards can omit it, so use the
     // planned boarding time as a bounded fallback instead of sharing a later
     // arrival with every itinerary at this stop and line.
-    return leg.run && a.run ? leg.run === a.run : Math.abs(a.at - leg.depart_at) <= BOARD_MATCH_WINDOW_S;
+    const sameRun = leg.run && a.run && a.line === leg.line;
+    return sameRun ? leg.run === a.run : Math.abs(a.at - leg.depart_at) <= BOARD_MATCH_WINDOW_S;
   }).sort((a, b) => a.at - b.at);
   if (!moved && !liveArrivals.length) return { kind: "scheduled" };
   const walk = it.legs.find(l => l.kind === "walk" && l.to.stop === leg.from.stop);
   const walkS = walk ? Math.max(0, walk.arrive_at - walk.depart_at) : 0;
   // Keep the first bus that can be reached. If the first live run is too tight, retain its
   // short warning while showing the later catchable run on the card.
-  const near = moved ? arrivals.filter(a => a.source === "live" && a.line === leg.line && a.at >= nowS - 60 && a.at <= leg.depart_at).sort((a, b) => a.at - b.at) : liveArrivals;
+  const near = moved ? arrivals.filter(a => a.source === "live" && lines.has(a.line) && a.at >= nowS - 60 && a.at <= leg.depart_at).sort((a, b) => a.at - b.at) : liveArrivals;
   const live = moved ? leg.depart_at : (liveArrivals.find(a => !walkS || a.at - nowS >= walkS) ?? liveArrivals[0]).at;
   const missed = near.find(a => walkS > 0 && a.at - nowS < walkS && a.at - nowS >= walkS - 180);
   const warning = missed ? justMissedWalkingWarning(nowS, walkS, missed.at) : undefined;
@@ -263,11 +266,16 @@ export function groupCorridorPlans<T extends Itinerary>(plans: readonly T[]): T[
 }
 
 /** Rider-score ordering for alternatives. Transfers cost eight minutes. A short non-rail first ride
- * is penalized when a direct option exists, and transfers that save less than eight minutes are demoted below direct. */
-export function riderScore(it: Itinerary, directDurationS?: number): number {
+ * is penalized when a direct option exists, and transfers that save eight minutes or less over the
+ * fastest direct option are penalized. `directDepartAt` lets the saving include departure wait. */
+export function riderScore(it: Itinerary, directDurationS?: number, directDepartAt?: number): number {
   const first = firstRideLeg(it);
-  const shortFirst = !!first && (first.hops ?? 0) <= 2 && !RAIL_MODES.has(first.mode ?? "");
-  const smallSaving = directDurationS != null && it.transfers > 0 && it.duration_s >= directDurationS - 8 * 60;
+  const hops = first?.hops ?? 0;
+  const shortFirst = !!first && hops > 0 && hops <= 2 && !RAIL_MODES.has(first.mode ?? "");
+  const directEffectiveS = directDurationS != null && directDepartAt != null
+    ? directDurationS + (directDepartAt - it.depart_at)
+    : directDurationS;
+  const smallSaving = directEffectiveS != null && it.transfers > 0 && directEffectiveS - it.duration_s <= 8 * 60;
   return it.duration_s + it.transfers * 8 * 60
     + Math.max(0, it.walk_m - COMFORTABLE_WALK_M)
     + (directDurationS != null && it.transfers > 0 && shortFirst ? 10 * 60 : 0)
@@ -276,18 +284,18 @@ export function riderScore(it: Itinerary, directDurationS?: number): number {
 
 /** Orders by Rider Score plus the wait since the earliest departure; then groups corridors. */
 export function rankPlans<T extends Itinerary>(plans: readonly T[], extra: (p: T) => number = () => 0): T[] {
-  const direct = plans.filter(p => p.transfers === 0).sort((a, b) => a.duration_s - b.duration_s)[0];
-  const directDuration = direct?.duration_s;
-  const bestDirectMin = directDuration == null ? 0 : directDuration / 60;
-  // The clock starts at the earliest departure: waiting for a later option is cost too.
   const firstDepart = plans.length ? Math.min(...plans.map(p => p.depart_at)) : 0;
+  const effectiveS = (p: Itinerary) => p.duration_s + p.depart_at - firstDepart;
+  const direct = plans.filter(p => p.transfers === 0).sort((a, b) => effectiveS(a) - effectiveS(b) || a.arrive_at - b.arrive_at)[0];
+  const directDuration = direct?.duration_s;
+  const directEffectiveS = direct ? effectiveS(direct) : undefined;
   const ranked = plans.map((plan, index) => ({
     plan,
     index,
-    // Keep a transfer that saves less than eight minutes below a direct route,
+    // Keep a transfer that saves eight minutes or less (including any departure wait) below a direct route,
     // even when a secondary live-data adjustment would otherwise move it up.
-    demoted: directDuration != null && plan.transfers > 0 && (bestDirectMin - plan.duration_s / 60) < 8,
-    score: riderScore(plan, directDuration) + plan.depart_at - firstDepart + extra(plan),
+    demoted: directEffectiveS != null && plan.transfers > 0 && directEffectiveS - effectiveS(plan) <= 8 * 60,
+    score: riderScore(plan, directDuration, direct?.depart_at) + plan.depart_at - firstDepart + extra(plan),
   }))
     .sort((a, b) => (a.demoted === b.demoted ? 0 : a.demoted ? 1 : -1)
       || a.score - b.score || a.plan.arrive_at - b.plan.arrive_at || a.plan.transfers - b.plan.transfers || a.index - b.index);
@@ -300,7 +308,9 @@ export function parsePlan(body: unknown): PlanResponse | null {
   const valid = body.itineraries.filter(it => isRec(it) && Array.isArray(it.legs) && it.legs.length > 0 && Number.isFinite(it.depart_at) && Number.isFinite(it.arrive_at)) as unknown as Itinerary[];
   // last=true (EveningCard / last-ride queries) must keep every unmerged departure intact.
   const itineraries = body.last === true ? valid : rankPlans(valid);
-  return { ...body, itineraries } as unknown as PlanResponse;
+  const parsed: Record<string, unknown> = { ...body, itineraries };
+  if (typeof body.planner !== "string") delete parsed.planner;
+  return parsed as unknown as PlanResponse;
 }
 
 // A failed plan request is asked again (tries: retries so far) when offline, busy or a server error;
@@ -445,7 +455,8 @@ export const timeBreakdownText = (times: TimeBreakdown, totalMin = Math.round((t
 
 const RAIL_MODES = new Set(["metro", "tram", "suburban", "rail"]);
 export const isRailMode = (mode: string) => RAIL_MODES.has(mode);
-const WALK_MPS = 1.33;   // the planner's walking speed (staseis-rt #216)
+// RAPTOR plans walks at 1.2 m/s (and older responses omit `planner`); MOTIS walks at 1.33 m/s (rev 26).
+const walkMps = (planner?: string) => (planner === "motis" ? 1.33 : 1.2);
 
 // The route view of one trip, as on the app: walk to the stop, the ride, the change, … the walk to the end. The
 // planner counts a station's own minutes into the walks (staseis-rt #207, 120 s a metro end): the part above
@@ -453,6 +464,7 @@ const WALK_MPS = 1.33;   // the planner's walking speed (staseis-rt #216)
 // inside it from train to train.
 export function planSteps(it: Itinerary, r: PlanResponse): PlanStep[] {
   const out: PlanStep[] = [];
+  const mps = walkMps(r.planner);
   let rode = false;
   let afterRail = false;   // the last ride was a train: a walk from its station starts with the way out
   let prevEnd = it.depart_at;
@@ -479,7 +491,7 @@ export function planSteps(it: Itinerary, r: PlanResponse): PlanStep[] {
     const toAt: [number, number] = [l.to.lat, l.to.lon];
     const dur = Math.max(0, l.arrive_at - l.depart_at);
     const dist = l.distance_m ?? 0;
-    const extra = l.distance_m == null ? 0 : Math.max(0, dur - Math.round(l.distance_m / WALK_MPS));   // the station's seconds in this walk
+    const extra = l.distance_m == null ? 0 : Math.max(0, dur - Math.round(l.distance_m / mps));   // the station's seconds in this walk
     const totalMin = dur === 0 ? 0 : Math.max(1, Math.round(dur / 60));
     // A change from train to train inside one station: its minutes are the station's.
     if (afterRail && railRide(next) && l.from.stop != null && dist < WALK_MIN_M) {

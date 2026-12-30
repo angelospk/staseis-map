@@ -346,8 +346,8 @@ const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", hour
 // The usual service of the lines with no bus on its way (groups: the live ones), one row per line and headsign
 // (map#24, wording 2): the server's usual time while it is ahead, else the usual gap at this hour; rows with
 // neither are left out. Nothing from a server before rev 18.
-export function usualRows(usual: Usual[] | undefined, groups: ArrivalGroup[], nowMs: number): { line: string; headsign: string; text: string }[] {
-  const out: { line: string; headsign: string; text: string }[] = [];
+export function usualRows(usual: Usual[] | undefined, groups: ArrivalGroup[], nowMs: number): { line: string; headsign: string; variant?: string; text: string }[] {
+  const out: { line: string; headsign: string; variant?: string; text: string }[] = [];
   for (const u of usual ?? []) {
     if (groups.some(g => g.line === u.line)) continue;
     const text = u.next_at != null && u.next_at * 1000 > nowMs
@@ -359,8 +359,8 @@ export function usualRows(usual: Usual[] | undefined, groups: ArrivalGroup[], no
 }
 
 // The timetable runs of the lines with no bus on its way (groups: the live ones), one row per line and
-// headsign with its next two times and its first variant (for headTo on a loop): citybus.gr cities, where no "usual" comes from the server and a
-// board row with no GPS is a timetable run (rt#124). A time already past is left out.
+// headsign with its next two times and its first variant (for headTo on a loop): all cities, including
+// OASA's daily-schedule rows (`source: "schedule"`) when no bus is live. A time already past is left out.
 export function scheduleRows(arrivals: StopArrival[], groups: ArrivalGroup[], nowMs: number): { line: string; headsign: string; variant: string; text: string }[] {
   const rows = new Map<string, { line: string; headsign: string; variant: string; times: number[] }>();
   for (const a of [...arrivals].sort((x, y) => x.at - y.at)) {
@@ -374,10 +374,15 @@ export function scheduleRows(arrivals: StopArrival[], groups: ArrivalGroup[], no
     text: `Κατά πρόγραμμα ${r.times.map(t => clock.format(new Date(t * 1000))).join(", ")} · όχι live` }));
 }
 
-// The same fallback in the stop card and favourites: scheduled departures stay explicitly non-live.
+// The same fallback in the stop card and favourites: upcoming scheduled departures for every city,
+// then the usual headway/time only for lines that have neither a live bus nor a scheduled run.
 export function boardFallback(board: StopBoard, citybus: boolean, nowMs: number) {
+  void citybus;   // kept for call-site compatibility: scheduled departures now show in every city
   const groups = arrivalGroups(board.arrivals, nowMs);
-  return citybus ? scheduleRows(board.arrivals, groups, nowMs) : usualRows(board.usual, groups, nowMs);
+  const scheduled = scheduleRows(board.arrivals, groups, nowMs);
+  const scheduledLines = new Set(scheduled.map(r => r.line));
+  const usual = usualRows(board.usual, groups, nowMs).filter(u => !scheduledLines.has(u.line));
+  return [...scheduled, ...usual];
 }
 
 // The code on the stop sign, so a rider can find the stop: OASA's stop_code from the server (rev 21;

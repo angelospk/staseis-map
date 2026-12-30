@@ -86,6 +86,12 @@ describe("shortTitle", () => {
     expect(shortTitle(alert("a", { title: "Hellenic Train: ΑΠΕΡΓΙΑ στο σιδηρόδρομο" }))).toBe("Απεργία");
     expect(shortTitle(alert("a", { title: "Στάση εργασίας στα λεωφορεία" }))).toBe("Στάση εργασίας");
   });
+  it("does not call a stop relocation or skip a diversion", () => {
+    expect(shortTitle(alert("a", { title: "Μεταφορά στάσης 400012 λόγω έργων" }))).toBe("Μεταφορά στάσης");
+    expect(shortTitle(alert("a", { title: "Μη εξυπηρετούμενη στάση λόγω τροποποίησης" }))).toBe("Στάση εκτός");
+    expect(shortTitle(alert("a", { title: "Δεν σταματά εδώ η στάση 400012" }))).toBe("Στάση εκτός");
+    expect(shortTitle(alert("a", { title: "Stop skipped" }))).toBe("Στάση εκτός");
+  });
   it("keeps any other title as it is", () => {
     expect(shortTitle(alert("a", { title: "Νέα γραμμή 899" }))).toBe("Νέα γραμμή 899");
   });

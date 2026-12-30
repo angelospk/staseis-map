@@ -513,12 +513,13 @@ describe("Bot APNs alerts: everyBus and until", () => {
       expect((await t.post({ p: payload, apns: apns(), ...x })).status).toBe(400);
   });
 
-  it("keeps a one-off alert's own end between 1 minute and 4 hours away", async () => {
+  it("keeps a one-off alert's own end between 1 minute and 12 hours away", async () => {
     const t = setup(), nowS = T0 / 1000;
     const until = async (u: number) => { t.advance(3000); return ((await t.post({ p: payload, apns: apns(), until: u + (t.now() - T0) / 1000 })).body as { until: number }).until - (t.now() - T0) / 1000; };
     expect(await until(nowS + 30)).toBe(nowS + 60);
     expect(await until(nowS + 1800)).toBe(nowS + 1800);
-    expect(await until(nowS + 10 * 3600)).toBe(nowS + 4 * 3600);
+    expect(await until(nowS + 10 * 3600)).toBe(nowS + 10 * 3600);
+    expect(await until(nowS + 20 * 3600)).toBe(nowS + 12 * 3600);
     expect(await until(nowS - 500)).toBe(nowS + 60);
   });
 

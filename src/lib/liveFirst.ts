@@ -62,7 +62,14 @@ function adjust(it: Itinerary, boards: Record<string, readonly Arrival[]>, nowS:
     // The first boarding keeps its planned time without a live bus: the walk can start later.
     const depart = live ? live.at : n === first ? l.depart_at : planned;
     if (live) taken.set(slot, live.at);
-    const swap = live && live.line !== l.line ? { line: live.line, alt_lines: lines.filter((x): x is string => !!x && x !== live.line) } : null;
+    const swap = live && live.line !== l.line
+      ? {
+          line: live.line,
+          alt_lines: lines.filter((x): x is string => !!x && x !== live.line),
+          ...(live.headsign ? { headsign: live.headsign } : {}),
+          ...(live.run ? { run: live.run } : {}),
+        }
+      : null;
     // A later ride with no tracker that has left before the rider gets there: the next one's time is not known.
     // Metro and tram come often enough to take the next one as read; a bus and a suburban train do not.
     const kind = rideKind(l.mode ?? "");
@@ -84,10 +91,23 @@ function adjust(it: Itinerary, boards: Record<string, readonly Arrival[]>, nowS:
   // A first ride the rider can no longer reach keeps its past start, so the list drops it.
   const boarding = legs.find(l => l.kind === "ride")!;
   const gone = boarding.source !== "live" && nowS + walkIn > boarding.depart_at + GRACE_S;
-  const depart_at = gone ? all[0].depart_at : Math.max(nowS, all[0].depart_at), arrive_at = all.at(-1)!.arrive_at;
+  const start = Math.max(nowS, all[0].depart_at);
+  const depart_at = gone ? all[0].depart_at : start;
   // A live bus within the grace window can pull the first leg before now: start it at the clamped departure
-  // so the legs still span depart_at..arrive_at for planSteps and the time breakdown.
-  if (depart_at > all[0].depart_at && depart_at <= all[0].arrive_at) all[0] = { ...all[0], depart_at };
+  // and keep the leg timeline ordered so planSteps and the time breakdown still span depart_at..arrive_at.
+  if (!gone && depart_at > all[0].depart_at) {
+    all[0] = { ...all[0], depart_at, arrive_at: Math.max(depart_at, all[0].arrive_at) };
+    let prev = all[0].arrive_at;
+    for (let n = 1; n < all.length; n++) {
+      const l = all[n];
+      if (l.depart_at < prev) {
+        const dur = Math.max(0, l.arrive_at - l.depart_at);
+        all[n] = { ...l, depart_at: prev, arrive_at: prev + dur };
+      }
+      prev = all[n].arrive_at;
+    }
+  }
+  const arrive_at = all.at(-1)!.arrive_at;
   return { ...it, key, legs: all, depart_at, arrive_at, duration_s: arrive_at - depart_at };
 }
 
