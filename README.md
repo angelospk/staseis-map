@@ -1,5 +1,7 @@
 # staseis-map
 
+<a href="https://deepwiki.com/angelospk/staseis-map"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
+
 **Live map:** https://staseis.gr · **Public API (no key), docs with try-it:**
 [staseis.gr/api](https://staseis.gr/api) (OpenAPI 3.1, base URL `https://transit.haroldpoi.dev`)
 
