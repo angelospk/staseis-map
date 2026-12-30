@@ -201,14 +201,14 @@ describe("homePage and linesPage", () => {
       { id: "proastiakos:PIRAIR", mode: "suburban", label: "Αεροδρόμιο", name: "Πειραιάς - Αεροδρόμιο", color: "#7E57C2", text_color: "#ffffff" },
     ];
     const html = linesPage("athens", rail);
-    expect(html).toContain('style="background:#00a651;color:#000000">M1</a>');
-    expect(html).toContain('style="background:#e30613;color:#ffffff">M2</a>');
-    expect(html).toContain('style="background:#0072bc;color:#ffffff">M3</a>');
-    expect(html).toContain('style="background:#f39200;color:#000000">T6</a>');
-    expect(html).toContain('style="background:#f39200;color:#000000">T7</a>');
-    expect(html).toContain('style="background:#D9822B;color:#000000">Κιάτο</a>');
-    expect(html).toContain('style="background:#00897B;color:#000000">Χαλκίδα</a>');
-    expect(html).toContain('style="background:#7E57C2;color:#ffffff">Αεροδρόμιο</a>');
+    expect(html).toContain('style="background:#00a651;color:#000000">M1</span>');
+    expect(html).toContain('style="background:#e30613;color:#ffffff">M2</span>');
+    expect(html).toContain('style="background:#0072bc;color:#ffffff">M3</span>');
+    expect(html).toContain('style="background:#f39200;color:#000000">T6</span>');
+    expect(html).toContain('style="background:#f39200;color:#000000">T7</span>');
+    expect(html).toContain('style="background:#d9822b;color:#000000">Κιάτο</span>');
+    expect(html).toContain('style="background:#00897b;color:#000000">Χαλκίδα</span>');
+    expect(html).toContain('style="background:#7e57c2;color:#ffffff">Αεροδρόμιο</span>');
   });
 });
 
@@ -503,5 +503,49 @@ describe("the map's own page (index.html)", () => {
     expect(SHELL).toMatch(/<meta property="og:title" content="[^"]+">/);
     expect(SHELL).toMatch(/<meta property="og:description" content="[^"]+">/);
     expect(SHELL).toContain('<meta name="twitter:card" content="summary">');
+  });
+});
+
+describe("static page accessibility & contrast semantics", () => {
+  const m1: SeoLine = { id: "stasy:M1", mode: "metro", label: "M1", name: "Πειραιάς - Κηφισιά", color: "#00a651", text_color: "#ffffff" };
+  const t6: SeoLine = { id: "stasy:T6", mode: "tram", label: "T6", name: "Σύνταγμα - Πικροδάφνη", color: "#f39200", text_color: "#ffffff" };
+
+  it("combines badge and line name into a single anchor and enforces >= 4.5:1 badge contrast", () => {
+    const html = linesPage("athens", [m1, t6, l040]);
+    expect(html.match(/href="\/athens\/line\/stasy-M1"/g)).toHaveLength(1);
+    expect(html.match(/href="\/athens\/line\/stasy-T6"/g)).toHaveLength(1);
+    expect(html).toContain('<a class="line-link" href="/athens/line/stasy-M1"><span class="badge" style="background:#00a651;color:#000000">M1</span><span class="ln">Πειραιάς - Κηφισιά</span></a>');
+    expect(html).toContain('<a class="line-link" href="/athens/line/stasy-T6"><span class="badge" style="background:#f39200;color:#000000">T6</span><span class="ln">Σύνταγμα - Πικροδάφνη</span></a>');
+    expect(html).not.toContain("a{color:inherit}");
+    expect(html).toContain("text-decoration: underline");
+  });
+
+  it("wraps appPage .seo body in <main> with sibling <footer> and combined line links on stopPage", () => {
+    const stop: StopEntry = ["stasy:syntagma", "Σύνταγμα", 37.975, 23.735, ["metro"], ["stasy:M1", "stasy:T6"]];
+    const html = stopPage("athens", stop, [m1, t6], SHELL);
+    expect(html).toContain('<div class="seo"><main>');
+    expect(html).toContain("</main>\n<footer>");
+    expect(html.match(/href="\/athens\/line\/stasy-M1"/g)).toHaveLength(1);
+    expect(html).toContain("background:#00a651;color:#000000");
+  });
+
+  it("preserves feed text_color when it already passes >= 4.5:1 contrast", () => {
+    const customLight: SeoLine = { id: "oasa:901", mode: "bus", label: "901", name: "Δοκιμή Α", color: "#153ce0", text_color: "#fff8dc" };
+    const customDark: SeoLine = { id: "stasy:T9", mode: "tram", label: "T9", name: "Δοκιμή Β", color: "#f39200", text_color: "#112233" };
+    const linesHtml = linesPage("athens", [customLight, customDark]);
+    expect(linesHtml).toContain('style="background:#153ce0;color:#fff8dc">901</span>');
+    expect(linesHtml).toContain('style="background:#f39200;color:#112233">T9</span>');
+    const stop: StopEntry = ["oasa:999", "Δοκιμή", 37.975, 23.735, ["bus", "tram"], ["oasa:901", "stasy:T9"]];
+    const stopHtml = stopPage("athens", stop, [customLight, customDark], SHELL);
+    expect(stopHtml).toContain('style="background:#153ce0;color:#fff8dc">901</span>');
+    expect(stopHtml).toContain('style="background:#f39200;color:#112233">T9</span>');
+  });
+
+  it("legal and support pages link the shared /static-page.css stylesheet", () => {
+    for (const p of ["public/privacy/index.html", "public/terms/index.html", "public/support/index.html"]) {
+      const content = readFileSync(join(__dirname, "..", p), "utf8");
+      expect(content).toContain('<link rel="stylesheet" href="/static-page.css">');
+      expect(content).not.toContain("<style>");
+    }
   });
 });

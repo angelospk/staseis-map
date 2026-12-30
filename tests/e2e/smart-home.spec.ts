@@ -158,7 +158,7 @@ test("without Home and favourites the card asks where home is and opens the plac
   const dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("Πού είναι το σπίτι σου; Διάλεξε ένα αποτέλεσμα για να το αποθηκεύσω.");
-  await expect(dialog.getByRole("searchbox", { name: "Αναζήτηση σπιτιού" })).toBeVisible();
+  await expect(dialog.getByRole("combobox", { name: "Αναζήτηση σπιτιού" })).toBeVisible();
   expect(net.missing.filter(u => PLAN.test(u))).toEqual([]);
   expect(net.errors).toEqual([]);
 });

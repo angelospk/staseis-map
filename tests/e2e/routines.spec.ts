@@ -183,7 +183,7 @@ test("without a saved place each routine offers to set one, and the Work search 
   let dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("Πού είναι το σπίτι σου; Διάλεξε ένα αποτέλεσμα για να το αποθηκεύσω.");
-  await expect(dialog.getByRole("searchbox", { name: "Αναζήτηση σπιτιού" })).toBeVisible();
+  await expect(dialog.getByRole("combobox", { name: "Αναζήτηση σπιτιού" })).toBeVisible();
   await dialog.getByRole("button", { name: "Κλείσιμο" }).click();
   await expect(dialog).toHaveCount(0);
 
@@ -191,7 +191,7 @@ test("without a saved place each routine offers to set one, and the Work search 
   dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("Πού είναι η δουλειά σου; Διάλεξε ένα αποτέλεσμα για να το αποθηκεύσω.");
-  const box = dialog.getByRole("searchbox", { name: "Αναζήτηση δουλειάς" });
+  const box = dialog.getByRole("combobox", { name: "Αναζήτηση δουλειάς" });
   await box.fill("Κολωνάκι");
   await dialog.getByRole("button", { name: /Πλατεία Κολωνακίου/ }).first().click();
   await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem("places.v1.athens") ?? "[]")

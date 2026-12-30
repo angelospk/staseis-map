@@ -75,6 +75,44 @@
   const chipOk = (modes: string[]) => !chips.length || modes.some(m => { const c = chipOf(m); return !!c && chips.includes(c); });
   const empty = $derived(!query.trim());
   const loading = $derived(!failed && (!lines.length || !stops.length));
+  const showSaved = $derived(empty && saved.length > 0 && (kind === "all" || kind === "places" || saveHomeMode) && !chips.length);
+  const favLines = $derived(empty && !saveHomeMode && (kind === "all" || kind === "lines")
+    ? app.favs.lines.filter(l => chipOk([byId.get(l.id)?.mode ?? ""])) : []);
+  const favStops = $derived(empty && !saveHomeMode && (kind === "all" || kind === "stops")
+    ? app.favs.stops.filter(s => chipOk(stopById.get(s.id)?.[4] ?? [])) : []);
+  const rec = $derived(empty && !saveHomeMode
+    ? recent.filter(r => (kind === "all" || kind === (r.kind === "line" ? "lines" : "stops"))
+        && chipOk(r.kind === "line" ? [byId.get(r.id)?.mode ?? ""] : stopById.get(r.id)?.[4] ?? [])) : []);
+  const hasResultsGrid = $derived(
+    cityHits.length > 0 ||
+    showSaved || favLines.length > 0 || favStops.length > 0 || rec.length > 0 ||
+    (!empty && (!loading || saveHomeMode) && (
+      foundLines.length > 0 || foundStops.length > 0 || foundMuniLines.length > 0 || foundMuniStops.length > 0 || foundPlaces.length > 0
+    ))
+  );
+  const totalHits = $derived(
+    Math.min(cityHits.length, 3) +
+    foundLines.length +
+    foundStops.length +
+    foundMuniLines.length +
+    foundMuniStops.length +
+    foundPlaces.length
+  );
+  const statusText = $derived.by(() => {
+    if (!isOpen) return "";
+    if (failed && !saveHomeMode) return "Δεν φόρτωσε η λίστα.";
+    if (!saveHomeMode && loading && !empty) return "Φόρτωση…";
+    if (empty) return "";
+    if (placesBusy && totalHits === 0) return "Αναζήτηση μερών…";
+    if (totalHits === 0) {
+      const short = query.trim().length < (kind === "places" || saveHomeMode ? 3 : 2);
+      if (short && (kind === "all" || kind === "places" || saveHomeMode)) return "Γράψε λίγο ακόμα.";
+      if (kind === "places" && chips.length) return "Τα μέρη δεν έχουν μέσο: πάτα «Όλα».";
+      return `Τίποτα για «${query.trim()}».`;
+    }
+    const base = totalHits === 1 ? "1 αποτέλεσμα" : `${totalHits} αποτελέσματα`;
+    return placesBusy ? `${base} (αναζήτηση μερών…)` : base;
+  });
 
   // Opening (not a change of kind): a native modal dialog (the page behind it is inert), the indexes (once), the
   // recent picks, the focus.
@@ -191,7 +229,7 @@
     const text = l?.label ?? label ?? native(id);
     if (isBusId(id)) { const c = app.lineColor(native(id)); return { text, bg: c.bg, fg: c.fg }; }
     const bg = l?.color ?? "#6b7280";
-    return { text, bg, fg: badgeTextColor(bg) };
+    return { text, bg, fg: badgeTextColor(bg, l?.text_color) };
   }
   // Names as on the cards («Πειραιάς - Σύνταγμα», not the feed's capitals); written again when the accents land with the stops.
   const tc = $derived.by(() => { void app.stopIx; return (x: string) => titleCase(x); });
@@ -273,14 +311,15 @@
     if (activeIdx >= rows.length) activeIdx = -1;
     let nextId: string | undefined;
     rows.forEach((el, i) => {
+      const row = el.closest<HTMLElement>('[role="row"]') ?? el;
       const id = `search-opt-${i}`;
-      if (el.id !== id) el.id = id;
+      if (row.id !== id) row.id = id;
       const on = i === activeIdx;
       el.classList.toggle("active", on);
-      el.setAttribute("aria-selected", on ? "true" : "false");
+      row.setAttribute("aria-selected", on ? "true" : "false");
       if (on) {
         nextId = id;
-        if (scroll) el.scrollIntoView({ block: "nearest" });
+        if (scroll) row.scrollIntoView({ block: "nearest" });
       }
     });
     activeId = nextId;
@@ -311,49 +350,67 @@
 </script>
 
 
+{#snippet secHeader(id: string, title: string)}
+  <div role="row"><div role="columnheader" {id} class="sec-hd">{title}</div></div>
+{/snippet}
+
 {#snippet lineRow(id: string, label: string, name: string | undefined)}
   {@const bd = badge(id, label)}
   {@const on = app.isFavLine(id)}
-  <li class="row">
-    <button type="button" class="pick" onclick={() => openLine(id, bd.text)}>
-      <span class="pill" style:--c={bd.bg} style:--t={bd.fg}>{bd.text}</span>
-      <span class="name">{tc(name ?? "")}</span>
-    </button>
-    <button type="button" class="star" class:on aria-pressed={on} aria-label="{on ? 'Αφαίρεση από' : 'Προσθήκη στα'} αγαπημένα: {bd.text}"
-      onclick={() => app.toggleFavLine({ id, label: bd.text })}><Icon name={on ? "star-filled" : "star"} size={20} /></button>
-  </li>
+  <div class="row" role="row" aria-selected="false">
+    <div class="cell-pick" role="gridcell">
+      <button type="button" class="pick" onclick={() => openLine(id, bd.text)}>
+        <span class="pill" style:--c={bd.bg} style:--t={bd.fg}>{bd.text}</span>
+        <span class="name">{tc(name ?? "")}</span>
+      </button>
+    </div>
+    <div class="cell-act" role="gridcell">
+      <button type="button" class="star" class:on aria-pressed={on} aria-label="{on ? 'Αφαίρεση από' : 'Προσθήκη στα'} αγαπημένα: {bd.text}"
+        onclick={() => app.toggleFavLine({ id, label: bd.text })}><Icon name={on ? "star-filled" : "star"} size={20} /></button>
+    </div>
+  </div>
 {/snippet}
 
 {#snippet more(n: number, k: "lines" | "stops" | "places")}
-  {#if kind === "all"}
-    <button type="button" class="more" onclick={() => (app.finder = k)}>{{ lines: "Όλες οι γραμμές", stops: "Όλες οι στάσεις", places: "Όλα τα μέρη" }[k]} ({n}) ›</button>
-  {:else}
-    <button type="button" class="more" onclick={() => (shown += PAGE)}>Περισσότερα ({n - shown}) ›</button>
-  {/if}
+  <div role="row">
+    <div role="gridcell">
+      {#if kind === "all"}
+        <button type="button" class="more" onclick={() => (app.finder = k)}>{{ lines: "Όλες οι γραμμές", stops: "Όλες οι στάσεις", places: "Όλα τα μέρη" }[k]} ({n}) ›</button>
+      {:else}
+        <button type="button" class="more" onclick={() => (shown += PAGE)}>Περισσότερα ({n - shown}) ›</button>
+      {/if}
+    </div>
+  </div>
 {/snippet}
 
 {#snippet stopRow(s: StopEntry)}
-  <li class="row">
-    <button type="button" class="pick" onclick={() => openStop(s[0], s[1])}>
-      <span class="modes">{#each stopModes(s) as c (c)}<Icon name={c} />{/each}</span>
-      <span class="name">{tc(s[1])}<Toward dir={towardsOfId(app.stopIx, s[0])} sep /><small>{s[5].slice(0, 6).map(id => byId.get(id)?.label ?? native(id)).join(" · ")}{s[5].length > 6 ? " …" : ""}</small></span>
-    </button>
-  </li>
+  <div class="row" role="row" aria-selected="false">
+    <div class="cell-pick" role="gridcell">
+      <button type="button" class="pick" onclick={() => openStop(s[0], s[1])}>
+        <span class="modes">{#each stopModes(s) as c (c)}<Icon name={c} />{/each}</span>
+        <span class="name">{tc(s[1])}<Toward dir={towardsOfId(app.stopIx, s[0])} sep /><small>{s[5].slice(0, 6).map(id => byId.get(id)?.label ?? native(id)).join(" · ")}{s[5].length > 6 ? " …" : ""}</small></span>
+      </button>
+    </div>
+  </div>
 {/snippet}
 
 {#snippet placeRow(p: Place)}
   {@const sp = savedPlaceOf(app.savedPlaces, p)}
-  <li class="row">
-    <button type="button" class="pick" onclick={() => openPlace(p)}>
-      <span class="modes">{#if sp}<span class="emoji" aria-hidden="true">{savedPlaceEmoji(sp)}</span>{:else}<Icon name={p.kind === "area" || p.kind === "street" ? p.kind : "pin"} />{/if}</span>
-      <span class="name">{p.label}{#if p.hint}<small>{p.hint}</small>{/if}</span>
-    </button>
-    {#if !saveHomeMode && (!p.address || p.address === "matched")}
-      <button type="button" class="go-btn" onclick={() => planTo(p)} title="Διαδρομή προς εδώ" aria-label="Διαδρομή προς {p.label}{p.hint ? `, ${p.hint}` : ''}">
-        <Icon name="directions" size={18} />
+  <div class="row" role="row" aria-selected="false">
+    <div class="cell-pick" role="gridcell">
+      <button type="button" class="pick" onclick={() => openPlace(p)}>
+        <span class="modes">{#if sp}<span class="emoji" aria-hidden="true">{savedPlaceEmoji(sp)}</span>{:else}<Icon name={p.kind === "area" || p.kind === "street" ? p.kind : "pin"} />{/if}</span>
+        <span class="name">{p.label}{#if p.hint}<small>{p.hint}</small>{/if}</span>
       </button>
+    </div>
+    {#if !saveHomeMode && (!p.address || p.address === "matched")}
+      <div class="cell-act" role="gridcell">
+        <button type="button" class="go-btn" onclick={() => planTo(p)} title="Διαδρομή προς εδώ" aria-label="Διαδρομή προς {p.label}{p.hint ? `, ${p.hint}` : ''}">
+          <Icon name="directions" size={18} />
+        </button>
+      </div>
     {/if}
-  </li>
+  </div>
 {/snippet}
 
 <!-- A press on the backdrop (the dialog element itself, around .modal) closes it. -->
@@ -366,6 +423,7 @@
       <div class="top">
         <div class="field" class:has-q={!!query}>
           <input bind:this={input} bind:value={query} type="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
+            role="combobox" aria-autocomplete="list" aria-haspopup="grid" aria-expanded={hasResultsGrid} aria-controls={hasResultsGrid ? "search-results" : undefined}
             placeholder={saveHomeMode ? "Γράψε διεύθυνση ή περιοχή" : "Στάση, γραμμή ή μέρος, π.χ. Σύνταγμα, 040"}
             aria-label={savePlaceKind === "work" ? "Αναζήτηση δουλειάς" : savePlaceKind === "home" ? "Αναζήτηση σπιτιού" : "Αναζήτηση γραμμής, στάσης ή μέρους"}
             aria-activedescendant={activeId} />
@@ -391,90 +449,116 @@
         {/each}
       </div>
       {/if}
-      <div class="results" aria-live="polite" bind:this={resultsEl} {@attach bindResultsDrag}>
+      <div class="sr" role="status" aria-live="polite" aria-atomic="true">{statusText}</div>
+      <div class="results" bind:this={resultsEl} {@attach bindResultsDrag}>
         {#if failed && !saveHomeMode}
           <p class="muted">Δεν φόρτωσε η λίστα. <button type="button" class="link" onclick={load}>Δοκίμασε ξανά</button></p>
         {:else if !saveHomeMode && loading && !empty}
           <p class="muted">Φόρτωση…</p>
         {/if}
 
-        {#if cityHits.length}
-          <div class="citysug" role="group" aria-label="Πόλη">
-            {#each cityHits.slice(0, 3) as id (id)}
-              <button type="button" class="cityhit" onclick={() => changeCity(id)} aria-label="Αλλαγή πόλης: {CITIES[id].name}">
-                <span class="cityico"><Icon name="pin" size={22} /></span>
-                <span class="citytxt"><small>Πόλη · πάτα για αλλαγή πόλης</small><b>{CITIES[id].name}</b><span class="caps">{cityCapabilities(CITIES[id]).join(" · ")}</span></span>
-                <span class="chev" aria-hidden="true">›</span>
-              </button>
-            {/each}
+        {#if hasResultsGrid}
+          <div id="search-results" role="grid" aria-label="Αποτελέσματα αναζήτησης">
+            {#if cityHits.length}
+              <div class="citysug" role="rowgroup" aria-label="Πόλη">
+                {#each cityHits.slice(0, 3) as id (id)}
+                  <div class="row" role="row" aria-selected="false">
+                    <div class="cell-pick" role="gridcell">
+                      <button type="button" class="cityhit" onclick={() => changeCity(id)} aria-label="Αλλαγή πόλης: {CITIES[id].name}">
+                        <span class="cityico"><Icon name="pin" size={22} /></span>
+                        <span class="citytxt"><small>Πόλη · πάτα για αλλαγή πόλης</small><b>{CITIES[id].name}</b><span class="caps">{cityCapabilities(CITIES[id]).join(" · ")}</span></span>
+                        <span class="chev" aria-hidden="true">›</span>
+                      </button>
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+
+            {#if empty}
+              {#if showSaved}
+                <div role="rowgroup" aria-labelledby="search-sec-saved">
+                  {@render secHeader("search-sec-saved", savePlaceKind === "work" ? "Αποθηκευμένη δουλειά" : savePlaceKind === "home" ? "Αποθηκευμένο σπίτι" : "Αποθηκευμένα μέρη")}
+                  {#each saved as p}{@render placeRow(p)}{/each}
+                </div>
+              {/if}
+              {#if !saveHomeMode}
+                {#if favLines.length}
+                  <div role="rowgroup" aria-labelledby="search-sec-fav-lines">
+                    {@render secHeader("search-sec-fav-lines", "Αγαπημένες γραμμές")}
+                    {#each favLines as l (l.id)}{@render lineRow(l.id, l.label, byId.get(l.id)?.name)}{/each}
+                  </div>
+                {/if}
+                {#if favStops.length}
+                  <div role="rowgroup" aria-labelledby="search-sec-fav-stops">
+                    {@render secHeader("search-sec-fav-stops", "Αγαπημένες στάσεις")}
+                    {#each favStops as s (s.id)}{@render stopRow(stopById.get(s.id) ?? [s.id, s.name, s.lat, s.lon, [], []])}{/each}
+                  </div>
+                {/if}
+                {#if rec.length}
+                  <div role="rowgroup" aria-labelledby="search-sec-recent">
+                    {@render secHeader("search-sec-recent", "Πρόσφατα")}
+                    {#each rec as r (r.kind + r.id)}
+                      {#if r.kind === "line"}{@render lineRow(r.id, r.label, byId.get(r.id)?.name)}
+                      {:else}{@render stopRow(stopById.get(r.id) ?? [r.id, r.label, 0, 0, [], []])}{/if}
+                    {/each}
+                  </div>
+                {/if}
+              {/if}
+            {:else if !loading || saveHomeMode}
+              {#if foundLines.length}
+                <div role="rowgroup" aria-labelledby="search-sec-lines">
+                  {@render secHeader("search-sec-lines", "Γραμμές")}
+                  {#each foundLines.slice(0, cap) as l (l.id)}{@render lineRow(l.id, lineLabel(l), l.name)}{/each}
+                  {#if foundLines.length > cap}{@render more(foundLines.length, "lines")}{/if}
+                </div>
+              {/if}
+              {#if foundStops.length}
+                <div role="rowgroup" aria-labelledby="search-sec-stops">
+                  {@render secHeader("search-sec-stops", "Στάσεις")}
+                  {#each foundStops.slice(0, cap) as s (s[0])}{@render stopRow(s)}{/each}
+                  {#if foundStops.length > cap}{@render more(foundStops.length, "stops")}{/if}
+                </div>
+              {/if}
+              {#if foundMuniLines.length || foundMuniStops.length}
+                <div role="rowgroup" aria-labelledby="search-sec-muni">
+                  {@render secHeader("search-sec-muni", "Δημοτικά")}
+                  {#each foundMuniLines.slice(0, cap) as c (c.id)}
+                    <div class="row" role="row" aria-selected="false">
+                      <div class="cell-pick" role="gridcell">
+                        <button type="button" class="pick" onclick={() => openMuniLine(c)}>
+                          <span class="pill muni">{c.ref ?? "Δ"}</span>
+                          <span class="name">{c.name}<small>{town(c.municipality)} · πρόγραμμα, όχι live</small></span>
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                  {#each foundMuniStops.slice(0, cap) as h (h.id)}
+                    <div class="row" role="row" aria-selected="false">
+                      <div class="cell-pick" role="gridcell">
+                        <button type="button" class="pick" onclick={() => openMuniStop(h)}>
+                          <span class="modes"><Icon name="bus" /></span>
+                          <span class="name">{h.name}<small>Δημοτική στάση{h.municipality ? ` · ${town(h.municipality)}` : ""}</small></span>
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                  {#if foundMuniLines.length > cap}{@render more(foundMuniLines.length, "lines")}{/if}
+                  {#if foundMuniStops.length > cap}{@render more(foundMuniStops.length, "stops")}{/if}
+                </div>
+              {/if}
+              {#if foundPlaces.length}
+                <div role="rowgroup" aria-labelledby="search-sec-places">
+                  {@render secHeader("search-sec-places", "Μέρη")}
+                  {#each foundPlaces.slice(0, cap) as p (`${p.kind}|${p.label}|${p.pts[0].join()}`)}{@render placeRow(p)}{/each}
+                  {#if foundPlaces.length > cap}{@render more(foundPlaces.length, "places")}{/if}
+                </div>
+              {/if}
+            {/if}
           </div>
         {/if}
 
-        {#if empty}
-          {#if saved.length && (kind === "all" || kind === "places" || saveHomeMode) && !chips.length}
-            <h2>{savePlaceKind === "work" ? "Αποθηκευμένη δουλειά" : savePlaceKind === "home" ? "Αποθηκευμένο σπίτι" : "Αποθηκευμένα μέρη"}</h2>
-            <ul>{#each saved as p}{@render placeRow(p)}{/each}</ul>
-          {/if}
-          {#if !saveHomeMode}
-            {@const favLines = app.favs.lines.filter(l => chipOk([byId.get(l.id)?.mode ?? ""]))}
-            {@const favStops = app.favs.stops.filter(s => chipOk(stopById.get(s.id)?.[4] ?? []))}
-            {#if favLines.length && (kind === "all" || kind === "lines")}
-              <h2>Αγαπημένες γραμμές</h2>
-              <ul>{#each favLines as l (l.id)}{@render lineRow(l.id, l.label, byId.get(l.id)?.name)}{/each}</ul>
-            {/if}
-            {#if favStops.length && (kind === "all" || kind === "stops")}
-              <h2>Αγαπημένες στάσεις</h2>
-              <ul>{#each favStops as s (s.id)}{@render stopRow(stopById.get(s.id) ?? [s.id, s.name, s.lat, s.lon, [], []])}{/each}</ul>
-            {/if}
-            {@const rec = recent.filter(r => (kind === "all" || kind === (r.kind === "line" ? "lines" : "stops"))
-              && chipOk(r.kind === "line" ? [byId.get(r.id)?.mode ?? ""] : stopById.get(r.id)?.[4] ?? []))}
-            {#if rec.length}
-              <h2>Πρόσφατα</h2>
-              <ul>{#each rec as r (r.kind + r.id)}
-                {#if r.kind === "line"}{@render lineRow(r.id, r.label, byId.get(r.id)?.name)}
-                {:else}{@render stopRow(stopById.get(r.id) ?? [r.id, r.label, 0, 0, [], []])}{/if}
-              {/each}</ul>
-            {/if}
-          {/if}
-        {:else if !loading || saveHomeMode}
-          {#if foundLines.length}
-            <h2>Γραμμές</h2>
-            <ul>{#each foundLines.slice(0, cap) as l (l.id)}{@render lineRow(l.id, lineLabel(l), l.name)}{/each}</ul>
-            {#if foundLines.length > cap}{@render more(foundLines.length, "lines")}{/if}
-          {/if}
-          {#if foundStops.length}
-            <h2>Στάσεις</h2>
-            <ul>{#each foundStops.slice(0, cap) as s (s[0])}{@render stopRow(s)}{/each}</ul>
-            {#if foundStops.length > cap}{@render more(foundStops.length, "stops")}{/if}
-          {/if}
-          {#if foundMuniLines.length || foundMuniStops.length}
-            <h2>Δημοτικά</h2>
-            <ul>
-              {#each foundMuniLines.slice(0, cap) as c (c.id)}
-                <li class="row">
-                  <button type="button" class="pick" onclick={() => openMuniLine(c)}>
-                    <span class="pill muni">{c.ref ?? "Δ"}</span>
-                    <span class="name">{c.name}<small>{town(c.municipality)} · πρόγραμμα, όχι live</small></span>
-                  </button>
-                </li>
-              {/each}
-              {#each foundMuniStops.slice(0, cap) as h (h.id)}
-                <li class="row">
-                  <button type="button" class="pick" onclick={() => openMuniStop(h)}>
-                    <span class="modes"><Icon name="bus" /></span>
-                    <span class="name">{h.name}<small>Δημοτική στάση{h.municipality ? ` · ${town(h.municipality)}` : ""}</small></span>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-            {#if foundMuniLines.length > cap}{@render more(foundMuniLines.length, "lines")}{/if}
-            {#if foundMuniStops.length > cap}{@render more(foundMuniStops.length, "stops")}{/if}
-          {/if}
-          {#if foundPlaces.length}
-            <h2>Μέρη</h2>
-            <ul>{#each foundPlaces.slice(0, cap) as p (`${p.kind}|${p.label}|${p.pts[0].join()}`)}{@render placeRow(p)}{/each}</ul>
-            {#if foundPlaces.length > cap}{@render more(foundPlaces.length, "places")}{/if}
-          {/if}
+        {#if !empty && (!loading || saveHomeMode)}
           {#if placesBusy}
             <p class="muted">Αναζήτηση μερών…</p>
           {:else if !foundLines.length && !foundStops.length && !foundPlaces.length && !foundMuniLines.length && !foundMuniStops.length}
@@ -528,9 +612,11 @@
     border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
   .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .results { flex: 1; min-height: 0; margin-top: 8px; overflow-y: auto; overscroll-behavior: contain; }
-  h2 { margin: 12px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
-  ul { margin: 0; padding: 0; list-style: none; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sec-hd { margin: 12px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
   .row { display: flex; align-items: center; }
+  .cell-pick { flex: 1; min-width: 0; display: flex; }
+  .cell-act { flex: none; display: flex; }
   .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 8px; border: 0; border-radius: 8px;
     background: none; color: inherit; font: inherit; font-size: var(--fs-body); line-height: 1.35; text-align: left; cursor: pointer; }
   .pick:hover, .pick:global(.active) { background: var(--control); }
