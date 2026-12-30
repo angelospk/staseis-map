@@ -136,7 +136,7 @@ test.describe("mobile overlays (<= 719px)", () => {
 test.describe("desktop overlays (>= 720px)", () => {
   test.use({ viewport: { width: 1200, height: 780 }, isMobile: false, deviceScaleFactor: 1, hasTouch: false });
 
-  test("#pop-layers and #pop-help move focus inside on open, keep Tab inside, and restore focus on Escape", async ({ page, net }) => {
+  test("#pop-layers and #pop-help move focus inside on open, let Tab leave, and restore focus on Escape", async ({ page, net }) => {
     await net.replay("athens-trip");
     await page.goto("/athens/");
 
@@ -148,7 +148,11 @@ test.describe("desktop overlays (>= 720px)", () => {
     await expect(layers).toHaveAttribute("id", "pop-layers");
     expect(await isNativeModal(layers)).toBe(false);
     expect(await focusInside(layers)).toBe(true);
-    expect(await tabEscapes(page, layers, 25)).toBe(false);
+    // Forward only: Tab from the popover's end reaches the page, it does not wrap round.
+    await layers.locator("button:visible, input:visible, a[href]:visible, summary:visible").last().focus();
+    await page.keyboard.press("Tab");
+    expect(await focusInside(layers)).toBe(false);
+    await layers.focus();
     await page.keyboard.press("Escape");
     await expect(layers).toHaveCount(0);
     await expect(layersBtn).toBeFocused();
@@ -161,7 +165,11 @@ test.describe("desktop overlays (>= 720px)", () => {
     await expect(help).toHaveAttribute("id", "pop-help");
     expect(await isNativeModal(help)).toBe(false);
     expect(await focusInside(help)).toBe(true);
-    expect(await tabEscapes(page, help, 10)).toBe(false);
+    // Forward only: Tab from the popover's end reaches the page, it does not wrap round.
+    await help.locator("button:visible, input:visible, a[href]:visible, summary:visible").last().focus();
+    await page.keyboard.press("Tab");
+    expect(await focusInside(help)).toBe(false);
+    await help.focus();
     await page.keyboard.press("Escape");
     await expect(help).toHaveCount(0);
     await expect(helpBtn).toBeFocused();

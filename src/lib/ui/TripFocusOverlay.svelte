@@ -152,7 +152,7 @@
 </script>
 
 {#if f}
-  <section class="follow-card" aria-label="Ακολουθείς τη διαδρομή" data-camera={f.camera ? "on" : "off"}
+  <section class="follow-card" class:behind={app.stack.length > 0} aria-label="Ακολουθείς τη διαδρομή" data-camera={f.camera ? "on" : "off"}
     data-step={arrived ? "arrived" : String(shown + 1)} data-preview={f.preview == null ? "0" : "1"}>
     {#if reminded && app.tripReminded}
       <div class="reminded" role="alert">
@@ -234,6 +234,7 @@
     color: var(--fg); font-size: 13px; }
   @media (min-width: 720px) { .follow-card { bottom: 24px; } }
   @media (max-width: 719px) { .follow-card { width: calc(100% - 16px); bottom: calc(10px + env(safe-area-inset-bottom)); padding: 8px 10px; } }
+  @media (max-width: 719px) { .follow-card.behind { display: none; } }   /* an open card has the foot of the screen */
   .fhead { display: flex; align-items: center; gap: 8px; }
   .fwhat { display: flex; flex-direction: column; min-width: 0; }
   .fprog { color: var(--accent); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }

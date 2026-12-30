@@ -77,8 +77,9 @@
     <div class="quick">
       <span>Δημοφιλείς:</span>
       {#each quick as id (id)}
-        {@const bg = app.lineInfo.get(id)?.color ?? "#3b5bdb"}
-        <button type="button" class="q" style:--c={bg} style:--t={badgeTextColor(bg)} onclick={() => add(id)}>{id}</button>
+        {@const info = app.lineInfo.get(id)}
+        {@const bg = info?.color ?? "#3b5bdb"}
+        <button type="button" class="q" style:--c={bg} style:--t={badgeTextColor(bg, info?.text_color)} onclick={() => add(id)}>{id}</button>
       {/each}
     </div>
     <div class="tip">Πάτα <Icon name="star" size={12} label="το αστέρι" /> σε μια γραμμή ή στάση για να μπει στα αγαπημένα.</div>

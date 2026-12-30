@@ -1,7 +1,7 @@
 <script lang="ts">
   // Responsive overlay container: a native modal <dialog> (showModal()) on narrow viewports (<= 719px)
   // so the browser handles top-layer stacking, background inertness and Tab trapping; a non-modal
-  // positioned <dialog> (show()) on desktop with explicit focus entry, optional Tab cycling and focus return.
+  // positioned <dialog> (show()) on desktop with explicit focus entry, natural Tab exit and focus return.
   // Keeping a single <dialog> element preserves child DOM and component state across 719px resizes and
   // modal/non-modal transitions (such as TripPlanner folding or map picking).
   import { untrack, type Snippet } from "svelte";
@@ -14,7 +14,6 @@
     open = true,
     modal = true,
     hidden = false,
-    trapTab = true,
     id,
     label,
     labelledby,
@@ -26,7 +25,6 @@
     open?: boolean;
     modal?: boolean;
     hidden?: boolean;
-    trapTab?: boolean;
     id?: string;
     label?: string;
     labelledby?: string;
@@ -149,7 +147,7 @@
       }
       return;
     }
-    if (e.key !== "Tab" || (!isModal && !trapTab)) return;
+    if (e.key !== "Tab" || !isModal) return;   // a popover lets focus leave
     const list = focusables(d);
     if (!list.length) {
       e.preventDefault();

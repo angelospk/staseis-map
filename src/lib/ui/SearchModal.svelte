@@ -191,7 +191,7 @@
     const text = l?.label ?? label ?? native(id);
     if (isBusId(id)) { const c = app.lineColor(native(id)); return { text, bg: c.bg, fg: c.fg }; }
     const bg = l?.color ?? "#6b7280";
-    return { text, bg, fg: badgeTextColor(bg) };
+    return { text, bg, fg: badgeTextColor(bg, l?.text_color) };
   }
   // Names as on the cards («Πειραιάς - Σύνταγμα», not the feed's capitals); written again when the accents land with the stops.
   const tc = $derived.by(() => { void app.stopIx; return (x: string) => titleCase(x); });

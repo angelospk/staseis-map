@@ -111,7 +111,7 @@
     if (isBusId(id)) { const c = app.lineColor(native(id)); return { label: native(id), bg: c.bg, fg: c.fg }; }
     const l = known.get(id);
     const bg = l?.color ?? "#6b7280";
-    return { label: l?.label ?? l?.name ?? native(id), bg, fg: badgeTextColor(bg) };
+    return { label: l?.label ?? l?.name ?? native(id), bg, fg: badgeTextColor(bg, l?.text_color) };
   }
   const label = (id: string) => app.favs.lines.find(l => l.id === id)?.label ?? native(id);
 

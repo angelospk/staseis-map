@@ -49,6 +49,17 @@ describe("colorOf", () => {
 });
 
 describe("badgeTextColor", () => {
+  // The same pair of colours, as a light and as a dark badge: a feed foreground that reads is kept, else black or white.
+  for (const [name, bg, feed, fg] of [
+    ["light badge, readable feed colour", "#ffdd00", "#1a237e", "#1a237e"],
+    ["light badge, unreadable feed colour", "#ffdd00", "#ffffff", "#000000"],
+    ["dark badge, readable feed colour", "#1a237e", "#ffdd00", "#ffdd00"],
+    ["dark badge, unreadable feed colour", "#1a237e", "#000000", "#ffffff"],
+    ["feed colour without #", "#ffdd00", "1a237e", "#1a237e"],
+    ["invalid feed colour", "#ffdd00", "navy", "#000000"],
+    ["empty feed colour", "#1a237e", "", "#ffffff"],
+  ]) it(name, () => expect(badgeTextColor(bg, feed)).toBe(fg));
+
   it("picks dark ink on bright STASY and Proastiakos fills and white ink on dark ones", () => {
     expect(badgeTextColor("#00a651")).toBe("#000000"); // M1
     expect(badgeTextColor("#f39200")).toBe("#000000"); // T6 / T7

@@ -447,6 +447,43 @@ test("«Ακολούθησέ τη» walks a trip step by step with Next", async 
   await expect(page.locator(".trip-end")).toHaveCount(0);
 });
 
+test("while following a trip, a tap on a train opens its card and the trip stays", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  // A Proastiakos train put where the followed step is, so it is under a known point of the screen.
+  let at: number[] | null = null;
+  net.edit(/\/v2\/vehicles\/suburban/, body => {
+    const v = body.vehicles[0];
+    if (at) Object.assign(v, { position: { ...v.position, lat: at[0], lon: at[1] }, motion: { ...v.motion, path: [at], path_beyond: null } });
+    return body;
+  });
+  await plan(page);
+  await page.locator(".cards .card").first().click();
+  await page.getByRole("button", { name: /Ακολούθησέ τη/ }).click();
+  const box = page.locator(".follow-card"), now = page.locator(".trip-now");
+  await expect(box).toContainText("Βήμα 1 από");
+  at = (await now.getAttribute("data-at"))!.split(",").map(Number);
+  await page.clock.fastForward(30_000);   // the next poll of the trains
+
+  const card = page.getByRole("button", { name: "Η γραμμή PIRAIR" });
+  await expect(async () => {
+    const r = (await now.boundingBox())!;
+    await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+    await expect(card).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await expect(box).toBeHidden();   // on a phone the card takes the foot of the screen
+  await page.screenshot({ path: "test-results/follow-train-card.png" });
+  await expect(now).toHaveAttribute("data-step", "1");
+  await expect(now).toHaveAttribute("data-camera", "on");
+  // An empty tap on the map keeps the trip.
+  await page.mouse.click(60, 400);
+  await expect(now).toHaveAttribute("data-step", "1");
+  await page.getByRole("button", { name: "Κλείσιμο", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await expect(box).toContainText("Βήμα 1 από");
+  await expect(box).toBeVisible();
+  await expect(now).toHaveAttribute("data-camera", "on");
+});
+
 function boxOrFollow(page: import("@playwright/test").Page) { return page.locator(".follow-card"); }
 
 test("the start reminder and the Telegram switch: «Πες μου πότε να ξεκινήσω» and the start time in the message", async ({ page, net }) => {

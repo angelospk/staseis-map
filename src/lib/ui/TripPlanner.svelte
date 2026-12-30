@@ -935,7 +935,6 @@
 <ModalSheet
   modal={!isFolded && !app.mapPick}
   hidden={narrow.current && !!app.mapPick}
-  trapTab={false}
   labelledby="trip-h"
   initialFocus={focusTrip}
   onclose={close}
