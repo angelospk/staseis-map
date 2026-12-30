@@ -92,6 +92,29 @@ export function searchPlaces(list: Place[], query: string, max = 6): Place[] {
 
 const walkMin = (m: number) => (m * DETOUR) / WALK_MPM;
 
+export const SAME_M = 30;
+export const CLOSE_M = 300;
+
+// Metres between the nearest pair of points of two places.
+export const endsGapM = (from: Place, to: Place): number =>
+  Math.min(...from.pts.flatMap(a => to.pts.map(b => distM(a, b))));
+
+// "same": the same point (centres within SAME_M, or a pole against a stop of the same name);
+// "close": walkable (under CLOSE_M); "far": the planner asks for transit.
+export function endsRelation(from: Place, to: Place): "same" | "close" | "far" {
+  const gap = endsGapM(from, to);
+  if (from.kind !== "metro-any" && to.kind !== "metro-any") {
+    if (distM(centre(from.pts), centre(to.pts)) < SAME_M) return "same";
+    if (gap < SAME_M && fold(from.label) === fold(to.label)) return "same";
+  }
+  if (gap < CLOSE_M) return "close";
+  return "far";
+}
+
+export function walkEstimate(m: number): { m: number; min: number } {
+  return { m: m * DETOUR, min: Math.max(1, Math.round(walkMin(m))) };
+}
+
 // Metres on the bus up to each stop of a variant (straight lines between stops), cached per index.
 const rides = new WeakMap<TripIndex, Map<string, number[]>>();
 function cumulative(ix: TripIndex, line: string, id: string, seq: number[]): number[] {

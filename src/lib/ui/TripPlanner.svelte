@@ -28,15 +28,14 @@
   import { repText } from "../tglink";
   import { leaveCountdownText } from "../leave";
   import { cachedMetroExits, loadMetroExits, stepExit, type MetroExits, type NamedMetroExit } from "../metroExits";
-  import { alertTargets, anyMetro, boardings, centre, distM, findTransfers, findTrips, geocode, legTrip, loadTripIndex, metroDirect, metroPlaces, nearestStation, places, searchPlaces,
-    staleIndex, suggest, termini, toggleTripLine, type Pt, type TripIndex, type TripLine, type TripTransfer } from "../trip";
+  import { alertTargets, anyMetro, boardings, centre, endsGapM, endsRelation, findTransfers, findTrips, geocode, legTrip, loadTripIndex, metroDirect, metroPlaces, nearestStation, places, searchPlaces,
+    staleIndex, suggest, termini, toggleTripLine, walkEstimate, type Pt, type TripIndex, type TripLine, type TripTransfer } from "../trip";
 
   let { app, onclose }: { app: AppState; onclose: () => void } = $props();
 
   type Field = "from" | "to";
   const FIELDS = ["from", "to"] as const;
   const RADII = [300, 500, 800, 1000, 1500];
-  const TOO_CLOSE_M = 300;
   const ME = "Η θέση μου";
   const phone = () => matchMedia("(max-width: 719px)").matches;
 
@@ -300,8 +299,12 @@
 
   // Both ends set: the lines, applied to the map at once (a new trip replaces the picks).
   const from = $derived(ends.from.place), to = $derived(ends.to.place);
-  const tooClose = $derived(!!from && !!to && Math.min(...from.pts.flatMap(a => to.pts.map(b => distM(a, b)))) < TOO_CLOSE_M);
-  const trips = $derived(busOn && data && from && to && !tooClose ? findTrips(data.ix, from.pts, to.pts, radius, data.known) : null);
+  const relation = $derived(from && to ? endsRelation(from, to) : null);
+  const samePoint = $derived(relation === "same");
+  const pairKey = $derived(from && to ? JSON.stringify([from.pts, to.pts]) : null);
+  let transitFor = $state<string | null>(null);
+  const walkFirst = $derived(relation === "close" && transitFor !== pairKey);
+  const trips = $derived(busOn && data && from && to && relation === "far" ? findTrips(data.ix, from.pts, to.pts, radius, data.known) : null);
   // With one change: when no line goes without, or a change saves 10 minutes.
   const xfers = $derived.by((): TripTransfer[] => {
     if (!data || !from || !to || !trips) return [];
@@ -317,11 +320,12 @@
     return s ? { name: s.name, d: st.d, pt: [s.lat, s.lon] as Pt } : null;
   };
   const anyEnd = $derived(to?.kind === "metro-any");
+  const anyFrom = $derived(from?.kind === "metro-any");
   // Google Maps, on foot to the first stop, from where the phone is.
   const mapsTo = (k: number) => walkUrl(ptOf(k));
   const walkTo = $derived(anyEnd && from ? stationAt(centre(from.pts)) : null);
   // Both ends near one metro or tram line: said before the buses.
-  const byMetro = $derived(app.metro && from && to && !anyEnd && !tooClose ? metroDirect(app.metro, from.pts, to.pts, radius) : null);
+  const byMetro = $derived(app.metro && from && to && !anyEnd && relation === "far" ? metroDirect(app.metro, from.pts, to.pts, radius) : null);
 
   // A and B on the map whenever both ends are set (again after a reopen); "any metro station" is the
   // station of the best trip.
@@ -332,7 +336,7 @@
     const k = x ? x.legs[1].to : t?.variants[0].to ?? xfers[0]?.legs[1].to;
     return k == null || !data ? null : stationAt(ptOf(k))?.pt ?? null;
   });
-  $effect(() => { app.tripEnds = from && toPt ? { from: centre(from.pts), to: toPt } : null; });
+  $effect(() => { app.tripEnds = from && toPt && !samePoint ? { from: centre(from.pts), to: toPt } : null; });
 
   // When to leave: now (null), or «Αναχώρηση στις HH:MM» (/v2/plan?after=).
   let departAt = $state<string | null>(null);
@@ -372,7 +376,7 @@
   // The rider's modes (Athens): the plan is asked, and kept, for them.
   // The trip whose steps show (its key); null: the list.
   let detail = $state<string | null>(null);
-  const planKey = $derived(from && to && !anyEnd && !tooClose ? JSON.stringify([centre(from.pts), centre(to.pts), departure, modesParam(modes), last]) : null);
+  const planKey = $derived(from && to && !anyEnd && !samePoint && !walkFirst ? JSON.stringify([centre(from.pts), centre(to.pts), departure, modesParam(modes), last]) : null);
   // A line instead of the timed trip on the map: planSel stays, so the first trip does not come back as a preview.
   function leavePlan() {
     if (app.tripPlan) { app.tripPlan = null; app.tripStops = []; }
@@ -404,14 +408,15 @@
     }, () => {});
     return () => { ctl.abort(); clearTimeout(retry); };
   });
-  // One end cleared or replaced: the old route leaves the map at once (also a line-built trip).
+  // One end cleared or replaced, or the same point: the old route leaves the map at once (also a line-built trip).
   $effect(() => {
-    if (from && to) return;
+    if (from && to && !samePoint) return;
     untrack(() => {
       picked = null;
       detail = null;
       openInline = null;
       if (planSel) { planSel = null; memo.plan = null; }
+      memo.applied = "";
       app.clearTrip();
     });
   });
@@ -466,7 +471,7 @@
     if (!plan) return [];
     const its = planIts.filter(it => it.depart_at > nowS - 60);
     // «Αργότερα» merges pages sorted by departure; the badge stays on the ranked best trip, not the first card.
-    const bestAt = its.length > 1 ? itKey((live ? rankLive(its) : its)[0]) : null;
+    const bestAt = relation === "far" && its.length > 1 ? itKey((live ? rankLive(its) : its)[0]) : null;
     return its.map(it => {
       const s = planSummary(it, plan!.r, nowS);
       const at = itKey(it);
@@ -499,6 +504,18 @@
   // loading: asked, no answer yet; ok: timed trips to show; none: the backend has none (or failed): the lines show.
   const planState = $derived<"off" | "loading" | "ok" | "none">(
     !planKey ? "off" : plan?.key === planKey ? (!planRows.length ? "none" : ready ? "ok" : "loading") : planFail === planKey ? "none" : "loading");
+  const walkCard = $derived.by((): { m: number; min: number } | null => {
+    if (anyEnd || !from || !to) return null;
+    if (plan?.r.walk_only) {
+      const w = plan.r.walk_only;
+      return { m: w.distance_m, min: Math.max(1, Math.round(w.duration_s / 60)) };
+    }
+    if (relation === "close") {
+      const w = walkEstimate(endsGapM(from, to));
+      return { m: w.m, min: w.min };
+    }
+    return null;
+  });
   // Under the timed trips, the lines that go there too (the stop index), without those a timed trip already rides.
   // The lines from the stop index are all buses.
   const others = $derived(planState === "ok" && trips ? otherRoutes(planRows, trips, xfers) : null);
@@ -1177,7 +1194,13 @@
     {#if locating}<p class="note">Εντοπισμός…</p>{/if}
     {#if err}<p class="warn" role="status">{err}</p>{/if}
 
-    {#if from && to}
+    {#if samePoint}
+      <div class="tightbox same" role="alert">
+        <span>Αφετηρία και προορισμός είναι το ίδιο σημείο.</span>
+        <button type="button" class="altshow" onclick={() => { edit("to", ""); inputs.to?.focus(); }}>Άλλαξε προορισμό</button>
+      </div>
+    {:else}
+    {#if from && to && !walkFirst}
       <div class="when">
         {#snippet departTimeInput()}
           <input type="time" aria-label="Ώρα αναχώρησης" value={departAt ?? soonHHMM()} step="300"
@@ -1204,7 +1227,7 @@
             {#each PLAN_MODES as m (m.id)}<button type="button" aria-pressed={modes.includes(m.id)} onclick={() => setModes(toggleMode(modes, m.id))}>{m.label}</button>{/each}
           </div>
         {/if}
-        {#if fallback}
+        {#if fallback && relation === "far"}
           <label class="radius" title="Πόσο περπάτημα ως τη στάση">Περπάτημα ≤
             <select bind:value={radius}>{#each RADII as r (r)}<option value={r}>{r} μ.</option>{/each}</select>
           </label>
@@ -1215,15 +1238,17 @@
     <!-- A timed trip by metro or tram already holds it (the backend plans it): the estimate shows until one does. -->
     {#if byMetro && modes.includes(byMetro.line.startsWith("T") ? "tram" : "metro") && !hasRail(planRows) && planState !== "loading"}<p class="metro"><Icon name="metro" /> Με {byMetro.line}: {byMetro.from} → {byMetro.to}{#if byMetro.walk >= 50} · περπάτημα {metres(byMetro.walk)}{/if}. Συνήθως πιο γρήγορα από το λεωφορείο.</p>{/if}
 
-    {#if plan?.r.walk_only && to}
-      {@const w = plan.r.walk_only}
-      {@const walkMin = Math.max(1, Math.round(w.duration_s / 60))}
+    {#if walkCard && to}
+      {@const w = walkCard}
       <a class="walkonly" href={walkUrl(centre(to.pts))} target="_blank" rel="noopener"
         aria-label="Με τα πόδια ως {to.label}, στο Google Maps">
         <span class="wl-icon"><Icon name="walk" size={18} /></span>
-        <span class="mid"><b>Με τα πόδια</b><small>{metres(w.distance_m)} · περίπου {walkMin}′</small></span>
-        <span class="when-end"><b class="tnum">{walkMin}′</b></span>
+        <span class="mid"><b>Με τα πόδια</b><small>{metres(w.m)} · περίπου {w.min}′</small></span>
+        <span class="when-end"><b class="tnum">{w.min}′</b></span>
       </a>
+    {/if}
+    {#if walkFirst && !anyEnd && !anyFrom}
+      <button type="button" class="later" onclick={() => { transitFor = pairKey; }}>Δείξε και συγκοινωνία</button>
     {/if}
 
     {#if planState === "loading"}
@@ -1280,12 +1305,16 @@
           {#each others.xfers as x (xkey(x))}{@render xferRow(x)}{/each}
         </ol>
       {/if}
+    {:else if relation === "close"}
+      {#if anyEnd}
+        <p class="note">{#if walkTo}Ο σταθμός {walkTo.name} είναι {metres(walkTo.d)}: καλύτερα με τα πόδια.{:else}Είναι πολύ κοντά: καλύτερα με τα πόδια.{/if}</p>
+      {:else if !walkFirst}
+        <p class="note" role="status">{planFail === planKey ? "Δεν φόρτωσαν τα δρομολόγια αυτή τη στιγμή." : "Δεν βρέθηκε συγκοινωνία για τόσο κοντά."}</p>
+      {/if}
     {:else if failed}
       <p class="warn">Δεν φόρτωσαν οι στάσεις. <button type="button" class="link" onclick={load}>Ξανά</button></p>
     {:else if !data}
       <p class="note">Φόρτωση στάσεων…</p>
-    {:else if tooClose}
-      <p class="note">{#if anyEnd && walkTo}Ο σταθμός {walkTo.name} είναι {metres(walkTo.d)}: καλύτερα με τα πόδια.{:else}Είναι πολύ κοντά: καλύτερα με τα πόδια.{/if}</p>
     {:else if !busOn}
       <p class="note">Καμία διαδρομή με αυτά τα μέσα.</p>
     {:else if trips && !trips.length && !xfers.length}
@@ -1341,7 +1370,8 @@
       <p class="note">Διάλεξε από πού και προς τα πού: οι διαδρομές φαίνονται εδώ και στον χάρτη.</p>
     {/if}
 
-    {#if data?.stale && fallback}<p class="note">Στάσεις από {data.stale.slice(0, 10).split("-").reverse().join("/")}· μπορεί να έχουν αλλάξει.</p>{/if}
+    {#if data?.stale && fallback && relation !== "close"}<p class="note">Στάσεις από {data.stale.slice(0, 10).split("-").reverse().join("/")}· μπορεί να έχουν αλλάξει.</p>{/if}
+    {/if}
   {/if}
   </div>
 </ModalSheet>
@@ -1385,6 +1415,8 @@
   .warnbadge { padding: 2px 8px; border-radius: var(--r-xs); background: var(--late-text); color: var(--on-late); font-size: 11.5px; font-weight: 700; }
   .tightbox { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 8px 10px; border: 1px solid var(--late-text);
     border-radius: 12px; background: var(--warn-bg); font-size: 12.5px; }
+  .tightbox.same { margin-top: 8px; font-size: 13px; }
+  @media (pointer: coarse) { .tightbox.same .altshow { min-height: 44px; } }
   .tightbox span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .tightbox b { color: var(--late-text); }
   .tightbox small { color: var(--muted); }

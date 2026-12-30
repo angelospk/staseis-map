@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MetroData } from "../src/lib/metro";
-import { alertTargets, anyMetro, legTrip, metroDirect, boardings, findTransfers, findTrips, metroPlaces, nearestStation, parsePhoton, places, searchPlaces, staleIndex, suggest, termini, type Place, type Pt, type TripIndex } from "../src/lib/trip";
+import { alertTargets, anyMetro, legTrip, metroDirect, boardings, findTransfers, findTrips, metroPlaces, nearestStation, parsePhoton, places, searchPlaces, staleIndex, suggest, termini, endsRelation, endsGapM, walkEstimate, SAME_M, CLOSE_M, type Place, type Pt, type TripIndex } from "../src/lib/trip";
 
 // ~111 m per 0.001° of latitude: stops on a north-south street, 0.001° apart.
 const at = (k: number): Pt => [38 + k * 0.001, 23.7];
@@ -340,5 +340,65 @@ describe("staleIndex", () => {
   it("cannot tell, so is not stale, when the line list has no version", () => {
     expect(staleIndex("2026-10-27", "")).toBe(false);
     expect(staleIndex("", "")).toBe(false);
+  });
+});
+
+describe("endsRelation", () => {
+  const d = (m: number): Pt => [38 + m / 111320, 23.7];
+  const place = (label: string, pts: Pt[], kind?: Place["kind"]): Place => ({ label, pts, lines: [], kind });
+
+  it("keeps the same limit at 30 m and the close limit at 300 m", () => {
+    expect(SAME_M).toBe(30);
+    expect(CLOSE_M).toBe(300);
+  });
+
+  it("is same under 30 m, close under 300 m, far otherwise", () => {
+    const at = (m: number) => place("B", [d(m)]);
+    const from = place("A", [d(0)]);
+    expect(endsRelation(from, at(0))).toBe("same");
+    expect(endsRelation(from, at(29))).toBe("same");
+    expect(endsRelation(from, at(31))).toBe("close");
+    expect(endsRelation(from, at(299))).toBe("close");
+    expect(endsRelation(from, at(301))).toBe("far");
+  });
+
+  it("gives the same answer for the same place twice and for swapped arguments", () => {
+    const same = place("A", [d(0)]);
+    expect(endsRelation(same, same)).toBe("same");
+    const cases: [Place, Place][] = [
+      [place("A", [d(0)]), place("B", [d(0)])],
+      [place("A", [d(0)]), place("B", [d(29)])],
+      [place("A", [d(0)]), place("B", [d(31)])],
+      [place("A", [d(0)]), place("B", [d(299)])],
+      [place("A", [d(0)]), place("B", [d(301)])],
+      [place("ΟΔΟΣ", [d(0), d(200)]), place("Οδός", [d(0)])],
+      [place("Α", [d(0), d(200)]), place("Β", [d(0), d(-200)])],
+      [place("ΣΤΑΘΜΟΣ", [d(0)], "stop"), place("Κοντινότερος σταθμός μετρό", [d(0), d(5000)], "metro-any")],
+    ];
+    for (const [a, b] of cases) expect(endsRelation(a, b)).toBe(endsRelation(b, a));
+  });
+
+  it("calls a pole against its whole stop the same place even when their centres differ", () => {
+    expect(endsGapM(place("ΟΔΟΣ", [d(0), d(200)]), place("Οδός", [d(0)]))).toBeLessThan(SAME_M);
+    expect(endsRelation(place("ΟΔΟΣ", [d(0), d(200)]), place("Οδός", [d(0)]))).toBe("same");
+  });
+
+  it("does not call two poles with different names the same place", () => {
+    expect(endsRelation(place("Α", [d(0), d(200)]), place("Β", [d(0), d(-200)]))).toBe("close");
+  });
+
+  it("never calls a nearest-metro station the same point; close when a station is at its pole", () => {
+    const station = place("ΣΥΝΤΑΓΜΑ", [d(0)], "stop");
+    const any = place("Κοντινότερος σταθμός μετρό", [d(0), d(5000)], "metro-any");
+    expect(endsRelation(station, any)).toBe("close");
+    expect(endsRelation(any, station)).toBe("close");
+  });
+
+  it("estimates a walk with the street detour, at least one minute", () => {
+    const w = walkEstimate(146);
+    expect(w.m).toBeCloseTo(189.8);
+    expect(w.min).toBe(3);
+    expect(walkEstimate(0).min).toBe(1);
+    expect(walkEstimate(300).min).toBe(5);
   });
 });
