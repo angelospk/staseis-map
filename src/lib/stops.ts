@@ -6,6 +6,7 @@
 import { distanceM } from "./glide";
 import { bearingDeg } from "./heading";
 import { fold } from "./search";
+import { ageLabel, isStalePos } from "./format";
 import type { TripIndex } from "./trip";
 
 export const STOPS_ZOOM = 15;
@@ -241,10 +242,12 @@ const GONE_MS = 60_000;
 
 // here: at the stop (it is the bus's next one, at most HERE_M away); away: stops to go, from 2;
 // est: no trip, a time from speed only; low, high: the range in whole minutes, rounded outwards; waiting: a live
-// bus still at its first stop. Each is left out when not so or not known.
-export interface ArrivalTime { min: number; vehicle: string; late: number; here?: true; away?: number; est?: true; low?: number; high?: number; waiting?: true }
+// bus still at its first stop; age: seconds since its GPS fix. Each is left out when not so or not known.
+export interface ArrivalTime { min: number; vehicle: string; late: number; here?: true; away?: number; est?: true; low?: number; high?: number; waiting?: true; age?: number }
 export interface ArrivalGroup { line: string; headsign: string; variant: string; times: ArrivalTime[] }
 export const HERE_M = 50;
+// An old GPS fix (the map markers' STALE_POS_S, 90 s; the app's freshGpsAgeS): the row says its age.
+export const isAged = (t: ArrivalTime) => t.age != null && isStalePos(t.age);
 
 export const timeText = (t: ArrivalTime) =>
   t.here ? "στη στάση" : `${t.est ? "~" : ""}${t.min === 0 ? "τώρα" : `${t.min}′`}`;
@@ -276,8 +279,8 @@ export function etaSpoken(v: EtaView): string | null {
 
 // Arrivals by line and headsign, soonest first, each with up to 3 times in minutes from `at` (so an
 // answer cached a while still counts down); late: the delay in whole minutes. A bus more than GONE_MS past its
-// time is left out.
-export function arrivalGroups(arrivals: StopArrival[], nowMs: number): ArrivalGroup[] {
+// time is left out. gps: false where position_at is not a GPS fix (citybus.gr): no age.
+export function arrivalGroups(arrivals: StopArrival[], nowMs: number, gps = true): ArrivalGroup[] {
   const groups = new Map<string, ArrivalGroup>();
   for (const a of [...arrivals].sort((x, y) => x.at - y.at)) {
     if (a.at * 1000 < nowMs - GONE_MS) continue;   // an old answer kept through failed refreshes
@@ -298,6 +301,7 @@ export function arrivalGroups(arrivals: StopArrival[], nowMs: number): ArrivalGr
         t.high = Math.max(1, Math.ceil((a.at_high * 1000 - nowMs) / 60_000));
       }
     }
+    if (gps && a.position_at > 0) t.age = Math.max(0, Math.floor(nowMs / 1000 - a.position_at));
     g.times.push(t);
   }
   return [...groups.values()];
@@ -319,7 +323,15 @@ export function alertLinesAt(ix: TripIndex, k: number, lines?: string[], hint?: 
 // so no delay to tell; late of 2 minutes or more is late (an early bus is on time). tripless: the city's
 // buses never carry a trip (citybus.gr), so one with no trip is a live GPS bus, not an estimate (rt#124).
 // A bus waiting at its first stop says that instead of the stops to go: it is not «on time» before it leaves.
-export function arrivalNote(t: ArrivalTime, tripless = false): { text: string; tone: "ok" | "late" | "muted" } {
+// An old fix says its age and never «on time»; old: the whole board is old, so where the bus was is left out too.
+export function arrivalNote(t: ArrivalTime, tripless = false, old = false): { text: string; tone: "ok" | "late" | "muted" } {
+  if (old || isAged(t)) {
+    const pos = t.age != null ? `Θέση πριν ${ageLabel(t.age)}` : "εκτίμηση";
+    if (old) return { text: pos, tone: "muted" };
+    if (!t.est && t.late >= 2) return { text: `${pos} · αργεί ${t.late}′`, tone: "late" };
+    const at = t.waiting ? ["στην αφετηρία"] : t.away ? [`${t.away} στάσεις πριν`] : [];
+    return { text: [...at, pos].join(" · "), tone: "muted" };
+  }
   if (t.here) return { text: "στη στάση", tone: "ok" };
   if (t.waiting) return t.late >= 2 ? { text: `στην αφετηρία · αργεί ${t.late}′`, tone: "late" } : { text: "στην αφετηρία", tone: "ok" };
   const where = t.away ? [`${t.away} στάσεις πριν`] : [];
@@ -384,6 +396,21 @@ export function boardFallback(board: StopBoard, citybus: boolean, nowMs: number)
   const usual = usualRows(board.usual, groups, nowMs).filter(u => !scheduledLines.has(u.line));
   return [...scheduled, ...usual];
 }
+
+// How fresh the stop card's board is: one label over its rows. first: the next bus of each row.
+export type BoardState = "offline" | "failed" | "loading" | "live" | "estimate" | "timetable" | "empty";
+export function boardState(b: { offline: boolean; failed: boolean; loading: boolean; first: ArrivalTime[]; scheduled: boolean }): BoardState {
+  if (b.offline) return "offline";
+  if (b.failed) return "failed";
+  if (b.loading) return "loading";
+  if (b.first.some(t => !isAged(t))) return "live";
+  if (b.first.length) return "estimate";
+  return b.scheduled ? "timetable" : "empty";
+}
+export const BOARD_LABEL: Record<BoardState, string> = {
+  offline: "Χωρίς σύνδεση", failed: "Δεν ανανεώθηκε", loading: "Φορτώνουν ακόμη", live: "Ζωντανά",
+  estimate: "Εκτίμηση", timetable: "Πρόγραμμα", empty: "Ενημερώθηκε",
+};
 
 // The code on the stop sign, so a rider can find the stop: OASA's stop_code from the server (rev 21;
 // it differs from the stop id for a third of the stops, «040054» for 40054), elsewhere the stop id.

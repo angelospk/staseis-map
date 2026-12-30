@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrivalGroups, etaSpoken, etaView, rangeText, timeText, toward, headTo, linesAt, busStopsFC, stopIndex, twins, alertLinesAt, arrivalNote, stopBack, mineFirst, boardLines, linesToWarm, usualRows, scheduleRows, boardFallback, signCode, type StopArrival, type Usual, type ArrivalGroup } from "../src/lib/stops";
+import { boardState, BOARD_LABEL, isAged, arrivalGroups, etaSpoken, etaView, rangeText, timeText, toward, headTo, linesAt, busStopsFC, stopIndex, twins, alertLinesAt, arrivalNote, stopBack, mineFirst, boardLines, linesToWarm, usualRows, scheduleRows, boardFallback, signCode, type StopArrival, type Usual, type ArrivalGroup } from "../src/lib/stops";
 import range from "./fixtures/stop-range-v1.json";
 import type { TripIndex } from "../src/lib/trip";
 
@@ -279,6 +279,43 @@ describe("arrivalNote", () => {
   });
   it("counts an early bus as on time", () => {
     expect(arrivalNote({ min: 6, vehicle: "v", late: -3 })).toEqual({ text: "στην ώρα του", tone: "ok" });
+  });
+});
+
+describe("the age of a GPS fix on the stop card", () => {
+  const now = 1_798_322_400_000, nowS = now / 1000;
+  const bus = (age: number, extra: Partial<StopArrival> = {}): StopArrival => ({ line: "040", headsign: "Π", variant: "1", vehicle: "v",
+    eta_s: 300, at: nowS + 300, delay_s: 0, position_at: nowS - age, source: "live", trip_id: "t", stops_away: 4, distance_m: 1500, ...extra });
+  const time = (a: StopArrival, gps = true) => arrivalGroups([a], now, gps)[0].times[0];
+
+  it("is old past 90 s; unknown with no fix time or where the time is not a GPS fix", () => {
+    expect([0, 90, 91, 240].map(s => isAged(time(bus(s))))).toEqual([false, false, true, true]);
+    expect(time(bus(0, { position_at: 0 }))).not.toHaveProperty("age");
+    expect(time(bus(240), false)).not.toHaveProperty("age");
+    expect(time(bus(-5)).age).toBe(0);
+  });
+  it("an old fix says its age, never «on time»; a delay stays", () => {
+    expect(arrivalNote(time(bus(60)))).toEqual({ text: "4 στάσεις πριν · στην ώρα του", tone: "ok" });
+    expect(arrivalNote(time(bus(150)))).toEqual({ text: "4 στάσεις πριν · Θέση πριν 2′", tone: "muted" });
+    expect(arrivalNote(time(bus(150, { delay_s: 240 })))).toEqual({ text: "Θέση πριν 2′ · αργεί 4′", tone: "late" });
+    expect(arrivalNote(time(bus(150, { waiting: true })))).toEqual({ text: "στην αφετηρία · Θέση πριν 2′", tone: "muted" });
+    expect(arrivalNote(time(bus(150, { stops_away: 1, distance_m: 10 })))).toEqual({ text: "Θέση πριν 2′", tone: "muted" });
+  });
+  it("an old board says only the age, or an estimate when the age is not known", () => {
+    expect(arrivalNote(time(bus(40, { delay_s: 240 })), false, true)).toEqual({ text: "Θέση πριν 40″", tone: "muted" });
+    expect(arrivalNote(time(bus(40), false), true, true)).toEqual({ text: "εκτίμηση", tone: "muted" });
+  });
+  it("the board has one state: the connection first, then its buses, then the timetable", () => {
+    const state = (o: Partial<Parameters<typeof boardState>[0]> = {}) =>
+      BOARD_LABEL[boardState({ offline: false, failed: false, loading: false, first: [time(bus(20))], scheduled: true, ...o })];
+    expect(state()).toBe("Ζωντανά");
+    expect(state({ first: [time(bus(150)), time(bus(20))] })).toBe("Ζωντανά");
+    expect(state({ first: [time(bus(150))] })).toBe("Εκτίμηση");
+    expect(state({ first: [] })).toBe("Πρόγραμμα");
+    expect(state({ first: [], scheduled: false })).toBe("Ενημερώθηκε");
+    expect(state({ loading: true })).toBe("Φορτώνουν ακόμη");
+    expect(state({ failed: true, loading: true })).toBe("Δεν ανανεώθηκε");
+    expect(state({ offline: true, failed: true, loading: true })).toBe("Χωρίς σύνδεση");
   });
 });
 
