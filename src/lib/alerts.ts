@@ -3,6 +3,7 @@
 
 import { distanceM } from "./glide";
 import { cachedStops, upcomingStops } from "./eta";
+import { LATE_DELAY_THRESHOLD_S } from "./format";
 import { evaluateDynamicLeave, leaveDelaySlipS, MAX_PROJECTED_GPS_AGE_S, type DynamicLeaveEstimate } from "./leave";
 import { titleCase } from "./nearby";
 import { pointAt, projectCandidates, shapeLength } from "./predict";
@@ -244,7 +245,7 @@ export const alertTitle = (line: string, stop: string) => `${line} → ${stop}`;
 
 // "Το 622 είναι 2 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 3′), σε ~5′." — the page's card and the Telegram message.
 export function hitText(h: AlertHit, stop: string): string {
-  const late = h.delay_s != null && h.delay_s >= 60 ? ` (καθυστέρηση ${Math.round(h.delay_s / 60)}′)` : "";
+  const late = h.delay_s != null && h.delay_s >= LATE_DELAY_THRESHOLD_S ? ` (καθυστέρηση ${Math.round(h.delay_s / 60)}′)` : "";
   if (h.left === 1) return `Το ${h.line} έρχεται: επόμενη στάση ${stop}${late}.`;
   const m = h.eta_s != null ? Math.round(h.eta_s / 60) : 0;
   const eta = m > 0 ? `, σε ~${m}′` : "";

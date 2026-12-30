@@ -3,7 +3,7 @@ import { createServer, type Http2Session, type IncomingHttpHeaders, type ServerH
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { apnsClient, apnsFromEnv, apnsJwt, apnsRequest, JwtCache, type ApnsPush, type ApnsResult } from "../bot/apns";
-import { cardState, endState, passedState, shortStop } from "../bot/apnsCard";
+import { cardState, endState, hitAlert, passedState, ruleHitAlert, shortStop } from "../bot/apnsCard";
 import { Bot, type BotDeps, type BotState, type Fetched, type PushSub, type SavedAlert } from "../bot/bot";
 import { loadAccents } from "../src/lib/nearby";
 import { encodeAlert, encodeLeave } from "../src/lib/tglink";
@@ -756,12 +756,27 @@ describe("Live Activity card text", () => {
     expect(shortStop("ΠΛΑΤΕΙΑ ΣΥΝΤΑΓΜΑΤΟΣ ΚΑΙ ΑΚΟΜΗ ΠΙΟ ΜΑΚΡΥ").endsWith("…")).toBe(true);
   });
 
-  it("says late from one minute on (60-89 s too), as the alert and the app do", () => {
+  it("says late from two minutes on (120 s), as the alert and the app do", () => {
     const text = (delay_s: number) => cardState({ line: "040", stop: "ΣΥΝΤΑΓΜΑ", eta_s: 300, left: 2, delay_s }, { line: "040", stop: "x" }, 1_800_000_000, 50, "el").text;
     expect(text(59)).toMatch(/ · στην ώρα του$/);
-    expect(text(60)).toMatch(/ · \+1′$/);
-    expect(text(89)).toMatch(/ · \+1′$/);
+    expect(text(60)).toMatch(/ · στην ώρα του$/);
+    expect(text(90)).toMatch(/ · στην ώρα του$/);
+    expect(text(119)).toMatch(/ · στην ώρα του$/);
     expect(text(120)).toMatch(/ · \+2′$/);
+  });
+
+  it("hitAlert and ruleHitAlert mention a delay only from two minutes on (120 s)", () => {
+    const hit = (delay_s: number) => ({ line: "622", vehicle: "v1", left: 3, stop: "ΑΓΟΡΑ", delay_s, eta_s: 300 });
+    expect(hitAlert(hit(90), "ΑΓΟΡΑ", "el").body).toBe("🚌 Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ, σε ~5′.");
+    expect(hitAlert(hit(119), "ΑΓΟΡΑ", "en").body).toBe("🚌 The 622 is 3 stops before ΑΓΟΡΑ.");
+    expect(hitAlert(hit(120), "ΑΓΟΡΑ", "el").body).toBe("🚌 Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 2′), σε ~5′.");
+    expect(hitAlert(hit(120), "ΑΓΟΡΑ", "en").body).toBe("🚌 The 622 is 3 stops before ΑΓΟΡΑ (2′ late).");
+
+    const ruleHit = (delay_s: number) => ({ line: "622", vehicle: "v1", left: 3, stop: "ΑΓΟΡΑ", delay_s });
+    expect(ruleHitAlert(ruleHit(90), "arrive", "ΑΓΟΡΑ", "el").body).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ.");
+    expect(ruleHitAlert(ruleHit(119), "arrive", "ΑΓΟΡΑ", "en").body).toBe("The 622 is 3 stops away from ΑΓΟΡΑ.");
+    expect(ruleHitAlert(ruleHit(120), "arrive", "ΑΓΟΡΑ", "el").body).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 2′).");
+    expect(ruleHitAlert(ruleHit(120), "arrive", "ΑΓΟΡΑ", "en").body).toBe("The 622 is 3 stops away from ΑΓΟΡΑ (2 min late).");
   });
 
   it("says now under 45 s, the next stop for 1, and the minutes late", () => {

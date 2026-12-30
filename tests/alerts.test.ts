@@ -69,6 +69,12 @@ describe("hitText", () => {
     expect(hitText({ ...h, eta_s: 29 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ.");
     expect(hitText({ ...h, delay_s: 180 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 3′).");
   });
+  it("adds the delay only from two minutes on (120 s), matching the app's policy", () => {
+    const noEta = { ...h, eta_s: null };
+    expect(hitText({ ...noEta, delay_s: 60 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ.");
+    expect(hitText({ ...noEta, delay_s: 119 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ.");
+    expect(hitText({ ...noEta, delay_s: 120 }, "ΑΓΟΡΑ")).toBe("Το 622 είναι 3 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 2′).");
+  });
 });
 
 describe("AlertWatch", () => {

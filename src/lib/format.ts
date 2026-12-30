@@ -21,8 +21,10 @@ export const delayText = (s: number | null) => (s == null ? "χωρίς δρομ
 
 /** Shared arrival delay policy. The thresholds are in seconds. */
 export type ArrivalDelayTone = "early" | "on-time" | "late";
+export const LATE_DELAY_THRESHOLD_S = 120; // >= 2 min late across arrival & alert views (matches app lateDelayThresholdS)
+export const EARLY_DELAY_THRESHOLD_S = -60; // <= -1 min early across arrival views (matches app earlyDelayThresholdS)
 export const arrivalDelayTone = (s: number | null | undefined): ArrivalDelayTone =>
-  s == null ? "on-time" : s >= 120 ? "late" : s <= -60 ? "early" : "on-time";
+  s == null ? "on-time" : s >= LATE_DELAY_THRESHOLD_S ? "late" : s <= EARLY_DELAY_THRESHOLD_S ? "early" : "on-time";
 
 // Age of a vehicle position on its marker: "24″", then "2′".
 export const STALE_POS_S = 90;

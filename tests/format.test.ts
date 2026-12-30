@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageLabel, ageModeOf, ago, isGonePos, isStalePos, delayClass, delayText, duration, fmtDelay, passes } from "../src/lib/format";
+import { ageLabel, ageModeOf, ago, EARLY_DELAY_THRESHOLD_S, isGonePos, isStalePos, LATE_DELAY_THRESHOLD_S, arrivalDelayTone, delayClass, delayText, duration, fmtDelay, passes } from "../src/lib/format";
 
 describe("duration", () => {
   it("is short: seconds, then minutes and two-digit seconds (B10)", () => {
@@ -54,6 +54,21 @@ describe("delayText", () => {
     expect(delayText(null)).toBe("χωρίς δρομολόγιο");
     expect(delayText(0)).toBe("στην ώρα του");
     expect(delayText(144)).toBe("+2′");
+  });
+});
+
+describe("arrivalDelayTone", () => {
+  it("exports the shared app thresholds and uses them at the boundaries", () => {
+    expect(LATE_DELAY_THRESHOLD_S).toBe(120);
+    expect(EARLY_DELAY_THRESHOLD_S).toBe(-60);
+    expect(arrivalDelayTone(null)).toBe("on-time");
+    expect(arrivalDelayTone(undefined)).toBe("on-time");
+    expect(arrivalDelayTone(EARLY_DELAY_THRESHOLD_S - 1)).toBe("early");
+    expect(arrivalDelayTone(EARLY_DELAY_THRESHOLD_S)).toBe("early");
+    expect(arrivalDelayTone(EARLY_DELAY_THRESHOLD_S + 1)).toBe("on-time");
+    expect(arrivalDelayTone(LATE_DELAY_THRESHOLD_S - 1)).toBe("on-time");
+    expect(arrivalDelayTone(LATE_DELAY_THRESHOLD_S)).toBe("late");
+    expect(arrivalDelayTone(LATE_DELAY_THRESHOLD_S + 1)).toBe("late");
   });
 });
 
