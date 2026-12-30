@@ -23,19 +23,30 @@ const LATIN: Record<string, string> = {
   mp: "v", mb: "v", nt: "d", gg: "g", gk: "g", ng: "g", b: "v", c: "k", h: "x", w: "o", y: "i",
 };
 const LATIN_RE = new RegExp(Object.keys(LATIN).sort((a, b) => b.length - a.length).join("|"), "g");
+// Doubled letters in the query may be intentional («zoo», «syntagmaaa»): only then keep them in both keys.
+// On fold(query.trim()): a doubled Latin vowel, any letter three or more times, or one letter typed twice.
+export function keepsDoubles(query: string): boolean {
+  const q = fold(query.trim());
+  if (/([aeiouy])\1/.test(q)) return true;
+  if (/(\p{L})\1\1+/u.test(q)) return true;
+  return /^(\p{L})\1$/u.test(q);
+}
+
 const keys = new Map<string, string>();
-export function greeklish(s: string): string {
-  let k = keys.get(s);
+const doubledKeys = new Map<string, string>();
+export function greeklish(s: string, doubles = false): string {
+  const cache = doubles ? doubledKeys : keys;
+  let k = cache.get(s);
   if (k != null) return k;
   k = fold(s)
     .replace(/[αε]υ|ου/g, d => GREEK[d[0]] + "u")            // the υ of αυ ευ ου is not an i
     .replace(/[α-ω]/g, c => GREEK[c] ?? c)
     .replace(/ph/g, "f")
     .replace(/([ae])f(?=[^aeiouy\s])/g, "$1v")                // «efkarpia» = «eukarpia»
-    .replace(LATIN_RE, d => LATIN[d])
-    .replace(/(\p{L})\1+/gu, "$1");
-  if (keys.size > 50_000) keys.clear();
-  keys.set(s, k);
+    .replace(LATIN_RE, d => LATIN[d]);
+  if (!doubles) k = k.replace(/(\p{L})\1+/gu, "$1");
+  if (cache.size > 50_000) cache.clear();
+  cache.set(s, k);
   return k;
 }
 
@@ -48,12 +59,12 @@ const PAIR_START: Record<string, string[]> = {
 };
 // The keys of a query being typed: its own, and those its last letter may still turn into.
 export function greeklishKeys(query: string): string[] {
-  const q = fold(query.trim()), full = greeklish(q), next = PAIR_START[q.slice(-1)];
+  const q = fold(query.trim()), doubles = keepsDoubles(query), full = greeklish(q, doubles), next = PAIR_START[q.slice(-1)];
   // «aph» may go on as «aphr» (ΑΦΡ = avr) or «aphi» (ΑΦΙ = afi).
   const out = /[ae]f$/.test(full) ? [full, full.slice(0, -1) + "v"] : [full];
   if (!next) return midWord(out);
-  const head = greeklish(q.slice(0, -1));
-  return midWord([...out, head + greeklish(q.slice(-1)), ...next.map(c => head + c)]);
+  const head = greeklish(q.slice(0, -1), doubles);
+  return midWord([...out, head + greeklish(q.slice(-1), doubles), ...next.map(c => head + c)]);
 }
 
 // A query typed from the middle of a word may start with the second half of ντ μπ γκ: «tagma» is in

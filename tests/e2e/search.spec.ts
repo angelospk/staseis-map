@@ -414,3 +414,79 @@ test("searching a city suggests switching to it and brings search back in the ne
   await expect(reopened).toHaveValue("");
   expect(net.missing.filter(u => !/fonts|sprites|vehicles\/tiles/.test(u))).toEqual([]);
 });
+
+const shot = (page: Page, name: string) =>
+  process.env.SHOT_DIR ? page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` }) : Promise.resolve();
+
+test("garbage input finds nothing and says so once", async ({ page, net }) => {
+  await net.replay("athens-search");
+  if (process.env.SHOT_DIR) await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/athens/");
+  await openSearch(page);
+  const dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
+  const input = dialog.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους");
+  const status = dialog.getByRole("status");
+  const shots: Record<string, string> = { zzzz: "1-zzzz", foo: "2-foo" };
+  for (const q of ["zzzz", "foo", "xyz", "qwerty"]) {
+    await input.fill(q);
+    await expect(status).toHaveText(`Τίποτα για «${q}».`);
+    await expect(status).toBeVisible();
+    await expect(dialog.getByText(/Τίποτα για/)).toHaveCount(1);
+    await expect(dialog.locator("button.pick")).toHaveCount(0);
+    if (shots[q]) await shot(page, shots[q]);
+  }
+});
+
+test("a typo still finds the stop", async ({ page, net }) => {
+  await net.replay("athens-search");
+  if (process.env.SHOT_DIR) await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/athens/");
+  await openSearch(page);
+  const dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
+  await dialog.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("syntgma");
+  const status = dialog.getByRole("status");
+  await expect(status).toHaveText(/αποτελέσματα/);
+  await expect(dialog.locator("button.pick").first()).toContainText("Σύνταγμα");
+  await expect(dialog.getByText(/Τίποτα για/)).toHaveCount(0);
+  await shot(page, "3-syntgma");
+});
+
+test("a city hit is not a no-result", async ({ page, net }) => {
+  await net.replay("athens-search");
+  if (process.env.SHOT_DIR) await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/athens/");
+  await openSearch(page);
+  const dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
+  await dialog.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Πάτρα");
+  const status = dialog.getByRole("status");
+  await expect(status).toHaveText("1 αποτέλεσμα");
+  await expect(dialog.getByRole("button", { name: "Αλλαγή πόλης: Πάτρα" })).toBeVisible();
+  await expect(dialog.getByText(/Τίποτα για/)).toHaveCount(0);
+  await shot(page, "4-patra");
+});
+
+test("a failed list shows one error", async ({ page, net }) => {
+  await net.replay("athens-search");
+  net.answer(/\/v2\/stops$/, { error: "x" }, 503);
+  await page.goto("/athens/");
+  await openSearch(page);
+  const dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
+  await dialog.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("qwerty");
+  await expect(dialog.getByRole("alert")).toContainText("Δεν φόρτωσε η λίστα.");
+  await expect(dialog.getByText(/Δεν φόρτωσε/)).toHaveCount(1);
+  await expect(dialog.getByText(/Τίποτα για/)).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Δοκίμασε ξανά" })).toBeVisible();
+});
+
+test("a long list does not scroll the dialog", async ({ page, net }) => {
+  await net.replay("athens-search");
+  await page.goto("/athens/");
+  await openSearch(page);
+  const dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
+  await dialog.getByRole("button", { name: "Στάσεις" }).click();
+  await dialog.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("ag");
+  await expect(dialog.getByRole("status")).toHaveText(/αποτελέσματα|αποτέλεσμα/);
+  await expect(dialog.locator("button.pick").first()).toBeVisible();
+  const dims = await dialog.evaluate(el => ({ sh: el.scrollHeight, ch: el.clientHeight }));
+  expect(dims.sh).toBe(dims.ch);
+});

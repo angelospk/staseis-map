@@ -100,19 +100,19 @@
   );
   const statusText = $derived.by(() => {
     if (!isOpen) return "";
-    if (failed && !saveHomeMode) return "Δεν φόρτωσε η λίστα.";
+    if (failed && !saveHomeMode) return "";
     if (!saveHomeMode && loading && !empty) return "Φόρτωση…";
     if (empty) return "";
-    if (placesBusy && totalHits === 0) return "Αναζήτηση μερών…";
+    if (placesBusy) return "Αναζήτηση μερών…";
     if (totalHits === 0) {
       const short = query.trim().length < (kind === "places" || saveHomeMode ? 3 : 2);
       if (short && (kind === "all" || kind === "places" || saveHomeMode)) return "Γράψε λίγο ακόμα.";
       if (kind === "places" && chips.length) return "Τα μέρη δεν έχουν μέσο: πάτα «Όλα».";
       return `Τίποτα για «${query.trim()}».`;
     }
-    const base = totalHits === 1 ? "1 αποτέλεσμα" : `${totalHits} αποτελέσματα`;
-    return placesBusy ? `${base} (αναζήτηση μερών…)` : base;
+    return totalHits === 1 ? "1 αποτέλεσμα" : `${totalHits} αποτελέσματα`;
   });
+  const statusVisible = $derived(statusText !== "" && !statusText.includes("αποτέλεσμα"));
 
   // Opening (not a change of kind): a native modal dialog (the page behind it is inert), the indexes (once), the
   // recent picks, the focus.
@@ -449,12 +449,9 @@
         {/each}
       </div>
       {/if}
-      <div class="sr" role="status" aria-live="polite" aria-atomic="true">{statusText}</div>
       <div class="results" bind:this={resultsEl} {@attach bindResultsDrag}>
         {#if failed && !saveHomeMode}
-          <p class="muted">Δεν φόρτωσε η λίστα. <button type="button" class="link" onclick={load}>Δοκίμασε ξανά</button></p>
-        {:else if !saveHomeMode && loading && !empty}
-          <p class="muted">Φόρτωση…</p>
+          <p class="muted" role="alert">Δεν φόρτωσε η λίστα. <button type="button" class="link" onclick={load}>Δοκίμασε ξανά</button></p>
         {/if}
 
         {#if hasResultsGrid}
@@ -558,14 +555,7 @@
           </div>
         {/if}
 
-        {#if !empty && (!loading || saveHomeMode)}
-          {#if placesBusy}
-            <p class="muted">Αναζήτηση μερών…</p>
-          {:else if !foundLines.length && !foundStops.length && !foundPlaces.length && !foundMuniLines.length && !foundMuniStops.length}
-            {@const short = query.trim().length < (kind === "places" || saveHomeMode ? 3 : 2)}
-            <p class="muted">{short && (kind === "all" || kind === "places" || saveHomeMode) ? "Γράψε λίγο ακόμα." : kind === "places" && chips.length ? "Τα μέρη δεν έχουν μέσο: πάτα «Όλα»." : `Τίποτα για «${query.trim()}».`}</p>
-          {/if}
-        {/if}
+        <p role="status" aria-live="polite" aria-atomic="true" class={statusVisible ? "muted" : "sr"}>{statusText}</p>
       </div>
     </div>
   {/if}
@@ -611,7 +601,7 @@
   .chip { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px; border: 1px solid var(--border);
     border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
   .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-  .results { flex: 1; min-height: 0; margin-top: 8px; overflow-y: auto; overscroll-behavior: contain; }
+  .results { position: relative; flex: 1; min-height: 0; margin-top: 8px; overflow-y: auto; overscroll-behavior: contain; }
   .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .sec-hd { margin: 12px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
   .row { display: flex; align-items: center; }

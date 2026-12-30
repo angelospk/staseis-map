@@ -102,6 +102,18 @@ describe("places and searchPlaces", () => {
     expect(labels("ag. georg")).toEqual(["ΠΛ. ΑΓ. ΓΕΩΡΓΙΟΥ"]);
     expect(labels("  ")).toEqual([]);
   });
+
+  it("finds nothing for garbage input but still finds a doubled-letter word", () => {
+    const ix2: TripIndex = {
+      v: "t",
+      s: [["ΖΩΟΔΟΧΟΥ ΠΗΓΗΣ", 38, 23.7], ["ΦΩΚΙΩΝΟΣ", 38.01, 23.7]],
+      l: { "040": { a: [0, 1] } },
+    };
+    const ps2 = places(ix2);
+    expect(searchPlaces(ps2, "zzzz")).toEqual([]);
+    expect(searchPlaces(ps2, "foo")).toEqual([]);
+    expect(searchPlaces(ps2, "zoo").map(p => p.label)[0]).toBe("ΖΩΟΔΟΧΟΥ ΠΗΓΗΣ");
+  });
 });
 
 describe("parsePhoton", () => {

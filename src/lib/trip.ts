@@ -2,7 +2,7 @@
 // only (dynamic import), as is public/trips.json, its stop index (scripts/trips.ts).
 
 import type { MetroData } from "./metro";
-import { fold, greeklish, greeklishKeys, hasLatin } from "./search";
+import { fold, greeklish, greeklishKeys, hasLatin, keepsDoubles } from "./search";
 import type { AppState } from "./state.svelte";
 import { distM, loadTripIndex, tripsFile, type Place, type Pt, type TripIndex } from "./geo";
 import { GEOCODE_BOX, geocode, parsePhoton } from "./geocode";
@@ -72,6 +72,7 @@ export function searchPlaces(list: Place[], query: string, max = 6): Place[] {
   if (!raw) return [];
   const latin = hasLatin(raw);   // Greeklish: «ampelokipoi» finds ΑΜΠΕΛΟΚΗΠΟΙ, also while typed
   const qs = latin ? greeklishKeys(raw) : [raw];
+  const doubled = latin ? keepsDoubles(raw) : false;
   const rankBy = (f: string, q: string) => {
     if (f === q) return 0;
     for (let at = f.indexOf(q); at >= 0; at = f.indexOf(q, at + 1))
@@ -80,7 +81,7 @@ export function searchPlaces(list: Place[], query: string, max = 6): Place[] {
     return -1;
   };
   const rank = (p: Place) => {
-    let f = latin ? greeklish(p.label) : folded.get(p);
+    let f = latin ? greeklish(p.label, doubled) : folded.get(p);
     if (f == null) folded.set(p, (f = fold(p.label)));
     const rs = qs.map(q => rankBy(f, q)).filter(r => r >= 0);
     return rs.length ? Math.min(...rs) : -1;
