@@ -12,7 +12,7 @@
   import { MAX_LINES } from "../selection";
   import { canPush, startPush, stopPush, type PushRule } from "../push";
   import { stopBack } from "../stops";
-  import { encodeAlert, encodeLeave, MAX_N, tgStart, tgStartLeave, type Rep } from "../tglink";
+  import { encodeAlert, encodeLeave, MAX_N, repDaysLabel, repDaysPhrase, repText, tgStart, tgStartLeave, type Rep } from "../tglink";
   import { loadTripIndex, staleIndex, type BoardAt, type TripIndex } from "../trip";
   import type { AppState } from "../state.svelte";
   import Icon from "./Icon.svelte";
@@ -287,13 +287,13 @@
       <span><b>Για κάθε λεωφορείο</b><small>Σε σελίδα και push. Στο Telegram έρχονται όλα· αλλιώς μία ειδοποίηση, για το πρώτο.</small></span>
     </label>
     {#if tg || pushable}<button type="button" class="rep" aria-expanded={!!repDays} onclick={() => (repDays = repDays ? 0 : 31)}>
-      <span aria-hidden="true">⟳</span> Κάθε εβδομάδα τέτοια ώρα;<span class="chev" aria-hidden="true">{repDays ? "▾" : "›"}</span></button>{/if}
+      <span aria-hidden="true">⟳</span> Επανάληψη<span class="chev" aria-hidden="true">{repDays ? "▾" : "›"}</span></button>{/if}
     {#if repDays}
       <label>Μέρες
         <select bind:value={repDays}>
-          <option value={31}>τις καθημερινές</option>
-          <option value={127}>κάθε μέρα</option>
-          <option value={96}>τα Σαββατοκύριακα</option>
+          <option value={31}>{repDaysLabel(31)}</option>
+          <option value={127}>{repDaysLabel(127)}</option>
+          <option value={96}>{repDaysLabel(96)}</option>
         </select>
       </label>
       <fieldset class="rep-time">
@@ -311,10 +311,10 @@
         {#if tgLink}<a class="tg" href={tgLink} target="_blank" rel="noopener">ή στο Telegram</a>{/if}
       {:else}
         {#if pushable}
-          <button type="button" class="main" disabled={!targets.length || !payload || (mode === "leave" && walk == null) || pushing} onclick={alertMe}>{pushing ? "…" : "Ειδοποίησέ με κάθε εβδομάδα"}</button>
+          <button type="button" class="main" disabled={!targets.length || !payload || (mode === "leave" && walk == null) || pushing} onclick={alertMe}>{pushing ? "…" : `Ειδοποίησέ με ${repDaysPhrase(repDays)}`}</button>
         {/if}
         {#if tgLink}
-          <a class={pushable ? "tg" : "main"} href={tgLink} target="_blank" rel="noopener">Στο Telegram, κάθε εβδομάδα</a>
+          <a class={pushable ? "tg" : "main"} href={tgLink} target="_blank" rel="noopener">Στο Telegram, {repDaysPhrase(repDays)}</a>
         {/if}
         {#if !payload && targets.length && !(mode === "leave" && walk == null)}<small class="warn">Διάλεξε ώρα έναρξης, ώστε να τελειώνει ως τα μεσάνυχτα.</small>
         {:else if !pushable && !tgLink && targets.length}<small class="warn">Η επανάληψη θέλει ειδοποιήσεις ή Telegram.</small>{/if}
@@ -322,7 +322,7 @@
     </div>
     {#if err}<p class="warn" role="status">{err}</p>{/if}
     {#if repDays}
-      <p class="note">Η επανάληψη ισχύει κάθε εβδομάδα στις ώρες που διάλεξες.
+      <p class="note">{#if rep && rep.start + rep.len <= 1440}{repText(rep)}.{/if}
         {#if pushable}Με ειδοποίηση: και με κλειστή σελίδα.{/if}
         {#if tg}Στο Telegram (@{BOT}): σου γράφει μόνο σε αυτές τις ώρες· /list δείχνει τις ειδοποιήσεις σου και τις σταματάει.{/if}</p>
     {:else if etaAt == null}

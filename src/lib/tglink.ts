@@ -48,12 +48,31 @@ const validRep = (r: Rep) => Number.isInteger(r.days) && r.days >= 1 && r.days <
   Number.isInteger(r.len) && r.len >= 15 && r.len <= 240 && r.len % 15 === 0 && r.start + r.len <= 1440;
 
 const REP_WEEKDAYS = ["Δευ", "Τρί", "Τετ", "Πέμ", "Παρ", "Σάβ", "Κυρ"];
+const REP_DAY_NAMES = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο", "Κυριακή"];
+const repSingleDay = (days: number): string | null => {
+  const k = REP_DAY_NAMES.findIndex((_, i) => days === 1 << i);
+  return k >= 0 ? REP_DAY_NAMES[k] : null;
+};
+// The days of a repeating alert on their own: «Κάθε μέρα», «Καθημερινές», «Δευ, Τετ».
+export function repDaysLabel(days: number): string {
+  if (days === 127) return "Κάθε μέρα";
+  if (days === 31) return "Καθημερινές";
+  if (days === 96) return "Σαββατοκύριακο";
+  const day = repSingleDay(days);
+  return day ? `Κάθε ${day}` : REP_WEEKDAYS.filter((_, k) => days & (1 << k)).join(", ");
+}
+// The same days inside a sentence, after «Ειδοποίησέ με» or «Στο Telegram,»: «κάθε μέρα», «τις καθημερινές».
+export function repDaysPhrase(days: number): string {
+  if (days === 127) return "κάθε μέρα";
+  if (days === 31) return "τις καθημερινές";
+  if (days === 96) return "κάθε Σαββατοκύριακο";
+  const day = repSingleDay(days);
+  return `κάθε ${day ?? REP_WEEKDAYS.filter((_, k) => days & (1 << k)).join(", ")}`;
+}
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-// «Τις καθημερινές 10:30–11:30» (bot/bot.ts says the same in /list).
+// «Καθημερινές 10:30–11:30»; the bot's /list has its own wording.
 export function repText(r: Rep): string {
-  const days = r.days === 31 ? "Τις καθημερινές" : r.days === 127 ? "Κάθε μέρα" : r.days === 96 ? "Τα Σαββατοκύριακα" :
-    "Κάθε " + REP_WEEKDAYS.filter((_, k) => r.days & (1 << k)).join(", ");
-  return `${days} ${hhmm(r.start)}–${hhmm(r.start + r.len)}`;
+  return `${repDaysLabel(r.days)} ${hhmm(r.start)}–${hhmm(r.start + r.len)}`;
 }
 
 // max: the room the payload has (a city prefix takes some of the 64).
