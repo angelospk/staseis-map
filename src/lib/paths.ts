@@ -61,6 +61,6 @@ export function withPageExtras(path: string, search: string, hash: string): stri
   const extra = new URLSearchParams(search);
   // A trip link's ends are read once, at load. Any other from=/to= is not ours.
   const trip = tripFromUrl(search) ? TRIP_PARAMS : [];
-  for (const key of ["city", "stop", "line", "vehicle", "dir", "l", "display", ...trip]) extra.delete(key);
+  for (const key of ["city", "stop", "line", "vehicle", "dir", "l", ...trip]) extra.delete(key);
   return path + (extra.size ? (path.includes("?") ? "&" : "?") + extra.toString() : "") + hash;
 }

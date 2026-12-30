@@ -21,7 +21,6 @@ import { LinePoller, type PollState } from "./poller";
 import { BACKOFF_MS, ClockOffset } from "./schedule";
 import { CityTiles, loadTiles, viewTiles, type Tile, type View } from "./tiles";
 import { isTheme, type Theme } from "./theme";
-import { displayFromUrl, isDisplayMode, type DisplayMode } from "./simple";
 import { MAX_LINES, selectionIds, splitKnown, toggle } from "./selection";
 import { alertHitWording, hitText, leaveEstimateForAlert, type AlertHit, type AlertSpec } from "./alerts";
 import type { Rep } from "./tglink";
@@ -227,7 +226,6 @@ export class AppState {
   // Whether the planner page is open (Panel), and how the map's empty tap closes it.
   plannerOpen = $state(false);
   closePlanner: () => void = () => {};
-  openPanel: (p: "trip" | "layers") => void = () => {};
   tripRerouteBusy = $state(false);
   tripRerouteError = $state<string | null>(null);
   tripRerouteUndo = $state.raw<TripFollow | null>(null);
@@ -322,15 +320,6 @@ export class AppState {
   tempLine = $state<string | null>(null);
   // Light, dark, or the device's setting.
   theme = $state<Theme>(stored("theme", "system", isTheme));
-  // Simple or Advanced display (simple.ts): Simple starts from the rider's stop, not from the map.
-  displayMode = $state<DisplayMode>(stored("displayMode", "advanced", isDisplayMode));
-  // On the Simple map tab (or when the map is needed by picking, following, fixing or an address pin).
-  simpleMap = $state(false);
-  // The page loaded into a mode change from the settings (MapView must not start GPS at its first mount).
-  skipStartup = false;
-  get simple() { return this.displayMode === "simple"; }
-  get mapNeeded() { return !this.simple || this.simpleMap || !!this.mapPick || !!this.tripFollow || !!this.stopFix || !!this.addressPin; }
-  get simplePage() { return this.simple && !this.mapNeeded; }
   // Metro, ISAP and tram (static): every station, and each line's tracks. metroStation: the tapped station.
   metro = $state.raw<MetroData | null>(null);
   metroStation = $state<string | null>(null);
@@ -601,9 +590,6 @@ export class AppState {
       e.preventDefault();
       this.finder = "all";
     });
-    const display = displayFromUrl(location.search);
-    if (display) { this.displayMode = display; store("displayMode", display); }
-    this.simpleMap = ids.length > 0;
     this.nav.start(linkedCard);
     for (const id of this.selected) this.startLine(id);
     void Promise.allSettled(this.selected.map(id => fetchLineStatic(id))).then(() => { if (!this.stack.length) this.fit(this.selected); });   // a linked card frames its own
@@ -861,16 +847,6 @@ export class AppState {
   setTheme(t: Theme) {
     this.theme = t;
     store("theme", t);
-  }
-  setDisplayMode(m: DisplayMode) {
-    this.displayMode = m;
-    store("displayMode", m);
-    this.skipStartup = true;
-    this.simpleMap = false;
-    this.nearOpen = false;
-    this.choosingCity = false;
-    this.favsOpen = false;
-    this.areaOpen = false;
   }
 
   private setFavs(f: Favs) {

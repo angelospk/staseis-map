@@ -14,7 +14,6 @@
     planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, timeBreakdown, timeBreakdownText, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep, type RideKind, hhmm } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
-  import { bestPlusOne } from "../simple";
   import { needsAddressPin } from "../geo";
   import { shareTripTelegram, type TripShareSpec } from "../push";
   import type { AppState } from "../state.svelte";
@@ -45,7 +44,6 @@
   let data = $state.raw<{ ix: TripIndex; places: Place[]; known: Set<string>; stale: string | null } | null>(null);
   let failed = $state(false);
   let folded = $state(false);
-  let more = $state(false);
   let openField = $state<Field | null>(null);
   let activeKey = $state<string | null>(null);
   const narrow = new MediaQuery("(max-width: 719px)");
@@ -306,10 +304,6 @@
   const pairKey = $derived(from && to ? JSON.stringify([from.pts, to.pts]) : null);
   let transitFor = $state<string | null>(null);
   const walkFirst = $derived(relation === "close" && transitFor !== pairKey);
-  let morePair = untrack(() => pairKey);
-  $effect(() => {
-    if (pairKey !== morePair) { morePair = pairKey; more = false; }
-  });
   const trips = $derived(busOn && data && from && to && relation === "far" ? findTrips(data.ix, from.pts, to.pts, radius, data.known) : null);
   // With one change: when no line goes without, or a change saves 10 minutes.
   const xfers = $derived.by((): TripTransfer[] => {
@@ -359,9 +353,6 @@
     departAt = null;
     departure = null;
   }
-  // A hidden filter must never change results silently: a time, «Τελευταίο» or a turned-off mode opens the full planner.
-  const filtersOn = $derived(departAt != null || last || modes.length < ALL_MODES.length);
-  const full = $derived(!app.simple || more || filtersOn);
   const departureDay = $derived.by(() => {
     const at = departure;
     if (at == null) return null;
@@ -529,13 +520,6 @@
   // The lines from the stop index are all buses.
   const others = $derived(planState === "ok" && trips ? otherRoutes(planRows, trips, xfers) : null);
   const fallback = $derived(planState === "off" || planState === "none");
-  // Simple with no route to show (empty or failed): the full controls (time, modes, radius) stay one tap away.
-  const moreRecovery = $derived(
-    !!from && !!to && !walkFirst && !full && !samePoint
-    && planState !== "loading" && planState !== "ok"
-    && (!!data || failed)
-    && !(trips && (trips.length > 0 || xfers.length > 0)),
-  );
 
   // The key of the timed trip on the map; null once a line replaced it (app.showTrip clears app.tripPlan).
   const planOn = $derived(app.tripPlan && planSel && planSel.key === planKey ? planSel.at : null);
@@ -717,16 +701,10 @@
   // the steps are back). Without a card id the map just goes to its point.
   function openStopCard(stopId: string | null, name: string, at?: [number, number]) {
     const card = stopCardOf(stopId, name, app.metro);
-    const onPage = app.simplePage;
-    if (card) {
-      if (onPage) close();
-      app.push(card, { frame: true });
-    }
+    if (card) app.push(card, { frame: true });
     else if (at) app.flyTo([at[1], at[0]]);
-    if (!onPage) {
-      folded = true;
-      (document.activeElement as HTMLElement | null)?.blur?.();
-    }
+    folded = true;
+    (document.activeElement as HTMLElement | null)?.blur?.();
   }
 
   // The stop or station id of a station step: the ride before it (its get-off) or after it (its boarding).
@@ -832,7 +810,7 @@
       else if (xfers.length) pickXfer(xfers[0]);
     });
     // Not right after a time or a mode was picked: the rider is still in the planner.
-    if ((trips.length || xfers.length) && phone() && !app.simplePage && !untrack(() => departAt || modes.length < ALL_MODES.length)) {
+    if ((trips.length || xfers.length) && phone() && !untrack(() => departAt || modes.length < ALL_MODES.length)) {
       folded = true;
       (document.activeElement as HTMLElement | null)?.blur?.();
     }
@@ -982,7 +960,7 @@
 {/snippet}
 
 <ModalSheet
-  modal={!isFolded && !app.mapPick && !app.simple}
+  modal={!isFolded && !app.mapPick}
   hidden={narrow.current && !!app.mapPick}
   labelledby="trip-h"
   initialFocus={focusTrip}
@@ -990,7 +968,7 @@
   oncancel={onTripCancel}
 >
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="trip" class:folded={isFolded} class:simple={app.simple}
+  <div class="trip" class:folded={isFolded}
     onkeydown={e => { if (e.key === "Escape" && !openField) { e.preventDefault(); e.stopPropagation(); if (detail) backToList(); else close(); } }}>
   {#if folded && from && to && (planShown || detailSum || trips || planRows.length)}
     {@const p = planShown ?? detailSum}
@@ -1022,11 +1000,9 @@
     <div class="row">
       <button type="button" class="back" onclick={backToList}><span aria-hidden="true">←</span> Όλες οι διαδρομές</button>
       <h2 id="trip-h" class="sr">Η διαδρομή βήμα βήμα</h2>
-      {#if !app.simplePage}
-        <button type="button" class="icon" aria-label="Σύμπτυξη" title="Σύμπτυξη" onclick={() => (folded = true)}>
-          <svg viewBox="0 0 12 8" width="14" height="10" aria-hidden="true"><path d="M1 6.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
-        </button>
-      {/if}
+      <button type="button" class="icon" aria-label="Σύμπτυξη" title="Σύμπτυξη" onclick={() => (folded = true)}>
+        <svg viewBox="0 0 12 8" width="14" height="10" aria-hidden="true"><path d="M1 6.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      </button>
       <button type="button" class="icon" aria-label="Κλείσιμο διαδρομής" title="Κλείσιμο" onclick={close}><Icon name="close" size={18} /></button>
     </div>
     <div class="dsum">
@@ -1164,7 +1140,7 @@
       {#if narrow.current}<button type="button" class="tripback" aria-label="Πίσω στον χάρτη" title="Πίσω στον χάρτη" onclick={close}>‹</button>{/if}
       <h2 id="trip-h">Διαδρομή</h2>
       {#if ends.from.text || ends.to.text}<button type="button" class="wipe" onclick={() => app.deleteTrip()}>Καθαρισμός</button>{/if}
-      {#if canFold && !app.simplePage}
+      {#if canFold}
         <button type="button" class="icon" aria-label="Σύμπτυξη" title="Σύμπτυξη" onclick={() => (folded = true)}>
           <svg viewBox="0 0 12 8" width="14" height="10" aria-hidden="true"><path d="M1 6.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </button>
@@ -1224,7 +1200,7 @@
         <button type="button" class="altshow" onclick={() => { edit("to", ""); inputs.to?.focus(); }}>Άλλαξε προορισμό</button>
       </div>
     {:else}
-    {#if from && to && !walkFirst && full}
+    {#if from && to && !walkFirst}
       <div class="when">
         {#snippet departTimeInput()}
           <input type="time" aria-label="Ώρα αναχώρησης" value={departAt ?? soonHHMM()} step="300"
@@ -1283,7 +1259,7 @@
     {:else if planState === "ok"}
       <h3 class="sub">Επόμενες διαδρομές</h3>
       <ol class="cards">
-        {#each (full ? planRows : bestPlusOne(planRows)) as p (p.at)}
+        {#each planRows as p (p.at)}
           {@const board = boardInfo[p.at]}
           {@const inMin = board?.kind === "live" && board.arrivalAt != null ? Math.max(0, Math.round((board.arrivalAt - nowS) / 60)) : null}
           <li>
@@ -1319,13 +1295,10 @@
           </li>
         {/each}
       </ol>
-      {#if !full}
-        <button type="button" class="morebtn" aria-expanded={more} onclick={() => (more = true)}>Περισσότερα</button>
-      {/if}
-      {#if full && !plan?.r.last && !last}
+      {#if !plan?.r.last && !last}
         <button type="button" class="later" disabled={later.busy} onclick={loadLater}>{later.busy ? "Αναζήτηση…" : later.failed ? "Αργότερα · δοκίμασε ξανά" : "Αργότερα"}</button>
       {/if}
-      {#if full && others && (others.trips.length || others.xfers.length)}
+      {#if others && (others.trips.length || others.xfers.length)}
         <h3 class="sub">Άλλες διαδρομές</h3>
         <ol class="results other">
           {#each others.trips as t (t.line)}{@render tripRow(t, 0)}{/each}
@@ -1350,16 +1323,13 @@
       {#if planState === "none"}<p class="note">Χωρίς ώρες αυτή τη στιγμή: οι γραμμές που σε πάνε.</p>{/if}
       {#if !trips.length}<p class="note">Καμία γραμμή λεωφορείου δεν πάει χωρίς αλλαγή.</p>{/if}
       <ol class="results" bind:this={resultsEl}>
-        {#each (full ? trips : trips.slice(0, 2)) as t, k (t.line)}{@render tripRow(t, k)}{/each}
+        {#each trips as t, k (t.line)}{@render tripRow(t, k)}{/each}
       </ol>
-      {#if full ? xfers.length > 0 : (trips.length < 2 && xfers.length > 0)}
+      {#if xfers.length}
         <h3 class="sub">Με μία αλλαγή</h3>
         <ol class="results">
-          {#each (full ? xfers : xfers.slice(0, 2 - trips.length)) as x (xkey(x))}{@render xferRow(x)}{/each}
+          {#each xfers as x (xkey(x))}{@render xferRow(x)}{/each}
         </ol>
-      {/if}
-      {#if !full}
-        <button type="button" class="morebtn" aria-expanded={more} onclick={() => (more = true)}>Περισσότερα</button>
       {/if}
       {#if picked && trips.length}<button type="button" class="link all" onclick={showAll}>Όλες οι γραμμές στον χάρτη</button>{/if}
       {#if shown && app.cityInfo.alerts}
@@ -1398,10 +1368,6 @@
       {/if}
     {:else if !from || !to}
       <p class="note">Διάλεξε από πού και προς τα πού: οι διαδρομές φαίνονται εδώ και στον χάρτη.</p>
-    {/if}
-
-    {#if moreRecovery}
-      <button type="button" class="morebtn" aria-expanded={more} onclick={() => (more = true)}>Περισσότερα</button>
     {/if}
 
     {#if data?.stale && fallback && relation !== "close"}<p class="note">Στάσεις από {data.stale.slice(0, 10).split("-").reverse().join("/")}· μπορεί να έχουν αλλάξει.</p>{/if}
@@ -1742,20 +1708,5 @@
     .st.end > .t, .sl > .t { grid-column: 2; grid-row: 1; justify-self: start; }
     .st.end > .node, .sl > .node { grid-column: 1; grid-row: 1; }
     .st.end > :not(.t, .node), .sl > :not(.t, .node) { grid-column: 2; }
-  }
-
-  /* Simple: the planner is a page between the shell's header and foot (Panel positions it), with larger type. */
-  .trip.simple { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 0; box-shadow: none; background: var(--bg);
-    -webkit-backdrop-filter: none; backdrop-filter: none; padding: 1rem 1.125rem 1.5rem; overflow-y: auto; font-size: 1rem; }
-  .trip.simple h2 { font-size: 1.375rem; }
-  .trip.simple .sub { margin-top: 1rem; font-size: .8125rem; }
-  .trip.simple button { min-height: 2.4rem; min-width: 2.4rem; }
-  .trip.simple .when button, .trip.simple .when :global(.seg button) { min-height: 2.4rem; min-width: 2.4rem; }
-  .trip.simple .morebtn { display: block; width: 100%; min-height: 2.8rem; margin-top: .5rem; padding: 0 .7rem; border: 0;
-    border-radius: .6rem; background: var(--control); color: var(--fg); font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; }
-  .trip.simple .morebtn:hover { background: var(--control-hover); }
-  .trip.simple .card { font-size: .8125rem; }
-  @media (prefers-reduced-motion: reduce) {
-    .trip.simple .morebtn { transition: none; }
   }
 </style>

@@ -6,13 +6,10 @@
   import Panel from "./lib/ui/Panel.svelte";
   import AppPromo from "./lib/ui/AppPromo.svelte";
   import { applyTheme } from "./lib/theme";
-  import { applyDisplayMode } from "./lib/simple";
-  import SimpleShell from "./lib/ui/SimpleShell.svelte";
 
   const app = new AppState();
   app.init();
   $effect(() => applyTheme(app.theme));
-  $effect(() => applyDisplayMode(app.displayMode));
   // Warm the cards and modals most taps open, after the map has settled, so their first open is instant.
   $effect(() => {
     let idle: number | undefined;
@@ -90,11 +87,10 @@
 <main class="app-main">
   <h1 class="sr">Στάσεις: συγκοινωνίες live</h1>
   {#if !app.mapPick && !app.tripFollow && !app.stopFix && !app.addressPin}
-    {#if !app.simplePage}<button type="button" class="area-skip" onclick={() => app.openArea()}>Στάσεις και οχήματα στην περιοχή</button>{/if}
+    <button type="button" class="area-skip" onclick={() => app.openArea()}>Στάσεις και οχήματα στην περιοχή</button>
   {/if}
-  {#if app.mapNeeded}<MapView {app} />{/if}
+  <MapView {app} />
   <Panel {app} />
-  {#if app.simple}<SimpleShell {app} />{/if}
   {#if StopCard && wantStop}<StopCard {app} />{/if}
   {#if VehicleCard && wantVehicle}<VehicleCard {app} />{/if}
   {#if LineCard && wantLine}<LineCard {app} />{/if}
@@ -109,5 +105,5 @@
   {#if MuniReport && app.muniReport}<MuniReport {app} />{/if}
   {#if TripFocusOverlay && app.tripFollow}<TripFocusOverlay {app} />{/if}
   {#if AlertsToday && app.alertsTodayOpen}<AlertsToday {app} />{/if}
-  {#if !app.simple}<AppPromo {app} />{/if}
+  <AppPromo {app} />
 </main>

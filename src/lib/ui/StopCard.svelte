@@ -31,7 +31,6 @@
   // On a phone the card is a bottom sheet with three places (its header, half the screen, all of it): sheetDrag.ts.
   const narrowSheet = new MediaQuery("(max-width: 719px)");
   let sheetPlace = $state<Place>("half");
-  let more = $state(false);
 
   // The tapped bus stop, laid out as the phone app's: the user's lines first («Οι γραμμές μου | Όλες»), each
   // line and headsign with its next bus in big minutes, where it is and whether it runs late, the next ones,
@@ -84,7 +83,7 @@
   // «Οι γραμμές μου»: the stop's lines among the favourites and the lines on the map.
   let all = $state(false);
   const mine = $derived(lines.map(l => l.line).filter(l => app.favorites.includes(l) || app.selected.includes(l)));
-  const showAll = $derived(app.simple || all || !mine.length || mine.length === lines.length);
+  const showAll = $derived(all || !mine.length || mine.length === lines.length);
 
   // The alert sheet (AlertSheet, loaded on the first bell) for one line, in the tapped row's direction.
   // From the header: every line of the stop (one with no bus near too), the user's lines ticked.
@@ -100,13 +99,6 @@
       .sort((x, y) => x.at - y.at)[0];
     const etaAt = first?.at ?? (g.times?.[0] ? app.serverNow / 1000 + (g.times[0].here ? 0 : g.times[0].min * 60) : null);
     alertFor = { line: g.line, headsign: g.headsign, toward: dest(g).to, lines: [{ line: g.line, variants: same.length ? same : l.variants }], etaAt };
-  }
-  function saveStop() {
-    if (!favId) return;
-    app.toggleFavStop({ id: favId, name, lat: stop?.[1] ?? board!.stop.lat, lon: stop?.[2] ?? board!.stop.lon });
-  }
-  function openMe(g: { line: string; variant?: string; times?: ArrivalTime[] }) {
-    app.openLineAt(g.line, g.variant ? [g.variant] : variantsOf(g.line), g.times?.[0]?.vehicle);
   }
   // The opened sheet's arrival time: the refreshed board's next same-direction bus while it is fresh, else the first one.
   const alertEtaAt = $derived.by(() => {
@@ -141,19 +133,8 @@
     const times = shown.length + also.length || (citybus && fallback.length);
     if (times && top) firstEta(landedOn(top.id) ? "link" : "card");
   });
-  const scheduled = $derived(!!board?.arrivals.some(a => a.source === "schedule" && a.at * 1000 >= now));
-  const loadingBoard = $derived(fromCache || !!board?.warming || (!!board?.refreshing && !groups.length));
-  const fullFresh = $derived(boardState({ offline, failed, loading: loadingBoard, first: groups.map(g => g.times[0]), scheduled }));
-  const simpleFresh = $derived(boardState({ offline, failed, loading: loadingBoard, first: groups.length ? [groups[0].times[0]] : [], scheduled }));
-  const fresh = $derived(app.simple ? simpleFresh : fullFresh);
-  const full = $derived(!app.simple || more);
-  const hero = $derived(groups[0]);
-  const nextGroups = $derived(groups.slice(1, 3));
-  let moreKey: string | null = null;
-  $effect(() => {
-    const key = id ?? name;
-    if (key !== moreKey) { moreKey = key; more = false; }
-  });
+  const fresh = $derived(boardState({ offline, failed, loading: fromCache || !!board?.warming || (!!board?.refreshing && !groups.length), first: groups.map(g => g.times[0]),
+    scheduled: !!board?.arrivals.some(a => a.source === "schedule" && a.at * 1000 >= now) }));
   const quiet = $derived(lines.filter(l => (showAll || mine.includes(l.line)) && !groups.some(g => g.line === l.line) && !fallback.some(u => u.line === l.line)));
   const big = (t: ArrivalTime) => (t.here ? "τώρα" : timeText(t));
   // Where a row's bus runs to: its variant's end from the map data (trips*.json d.h); on a loop, after the turn,
@@ -247,79 +228,58 @@
   {@const c = app.lineColor(line)}
   <LineChip label={line} bg={c.bg} fg={c.fg} />
 {/snippet}
-{#snippet disruptionsAndAlert()}
-  <DisruptionRows alerts={disruptions} lines={lineIds} />
-  {#if app.alert}
-    {@const a = app.alert}
-    <p class="on"><Bell /> Ειδοποίηση: {a.lines.map(l => l.line).join(", ")}{#if a.kind === "leave"}, {app.alertLeave ? leaveCountdownText(app.alertLeave) : "Φύγε εγκαίρως"} για τη στάση {a.label}{:else}, {a.n === 1 ? "στην προηγούμενη στάση" : `${a.n} στάσεις πριν`} από {a.label}{/if}{a.rep ? ` (${repText(a.rep)})` : ""}.
-      <button type="button" class="link" onclick={() => app.setAlert(null)}>Ακύρωση</button></p>
-  {/if}
-{/snippet}
-{#snippet acts()}
-  {#if ix && i != null && app.cityInfo.plan}
-    <div class="acts">
-      <button type="button" onclick={() => plan("to")}><Icon name="route" size={16} />Πώς πάω εκεί</button>
-      <button type="button" onclick={() => plan("from")}><Icon name="area" size={16} />Ταξίδι από εδώ</button>
-    </div>
-  {/if}
-{/snippet}
 
 {#if fixing}
   <StopFixBar {app} ondone={() => (sent = !!id && reportedStops().includes(id))} />
 {:else if stop || early}
-  <section class="card" class:peek={!app.simplePage && narrowSheet.current && sheetPlace === "peek"} class:simple={app.simple} class:simple-page={app.simplePage} aria-label="Στάση {name}"
-    use:bottomSheet={{ handle: "header", on: narrowSheet.current && !app.simplePage, key: id ?? name, onplace: p => (sheetPlace = p) }}
+  <section class="card" class:peek={narrowSheet.current && sheetPlace === "peek"} aria-label="Στάση {name}"
+    use:bottomSheet={{ handle: "header", on: narrowSheet.current, key: id ?? name, onplace: p => (sheetPlace = p) }}
     use:cardFocus={app}>
-    {#if !app.simplePage}
-      <SheetHandle expanded={!(narrowSheet.current && sheetPlace === "peek")}
-        label={narrowSheet.current && sheetPlace !== "full" ? "Ανάπτυξη στάσης" : "Σύμπτυξη στάσης"} />
-    {/if}
-    {#if app.simple}
-      <button type="button" class="sback" onclick={() => app.back()}>
-        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5l-5 5 5 5" /></svg>
-        Πίσω
-      </button>
-    {/if}
+    <SheetHandle expanded={!(narrowSheet.current && sheetPlace === "peek")}
+      label={narrowSheet.current && sheetPlace !== "full" ? "Ανάπτυξη στάσης" : "Σύμπτυξη στάσης"} />
     <header>
-      {#if !app.simple}<Back {app} />{/if}
+      <Back {app} />
       <div class="t">
         <h2>{name}</h2>
-        {#if (dir && (dir.towards.length || dir.bearing != null)) || (across && (!app.simple || full))}
+        {#if (dir && (dir.towards.length || dir.bearing != null)) || across}
           <div class="dirline">
             {#if dir && (dir.towards.length || dir.bearing != null)}<p class="dir"><Toward {dir} /></p>{/if}
-            {#if across && (!app.simple || full)}<p class="sub"><button type="button" class="across"
+            {#if across}<p class="sub"><button type="button" class="across"
               onclick={() => { const s = ix?.s[across.i]; if (s?.[3]) app.push(busStopCard(s[3], s[0]), { frame: false }); }}>Αντίθετη κατεύθυνση · {across.m} μ</button></p>{/if}
           </div>
         {/if}
       </div>
-      {#if (!app.simple || full) && alertLines.length}
+      {#if alertLines.length}
         <button type="button" class="bell" class:on={!!alertFor && !alertFor.line} title="Ειδοποίηση άφιξης σε αυτή τη στάση"
           aria-label="Ειδοποίηση άφιξης στη στάση {name}"
           onclick={() => (alertFor = { lines: alertLines, ticked: mine.length ? mine : undefined })}><Bell /></button>
       {/if}
-      {#if (!app.simple || full) && favId && (stop || board)}
+      {#if favId && (stop || board)}
         <button type="button" class="starbtn" class:starred aria-pressed={starred} title={starred ? "Αφαίρεση από τις αγαπημένες" : "Προσθήκη στις αγαπημένες"}
           aria-label={starred ? "Αφαίρεση από τις αγαπημένες" : "Προσθήκη στις αγαπημένες"}
-          onclick={saveStop}><Icon name={starred ? "star-filled" : "star"} size={20} /></button>
+          onclick={() => app.toggleFavStop({ id: favId, name, lat: stop?.[1] ?? board!.stop.lat, lon: stop?.[2] ?? board!.stop.lon })}><Icon name={starred ? "star-filled" : "star"} size={20} /></button>
       {/if}
-      {#if !app.simplePage}
-        <button type="button" class="close" aria-label="Κλείσιμο" onclick={() => app.closeCards()}><Icon name="close" size={18} /></button>
-      {/if}
+      <button type="button" class="close" aria-label="Κλείσιμο" onclick={() => app.closeCards()}><Icon name="close" size={18} /></button>
     </header>
-    {#if full}
-      {#if app.simple}
-        {@render disruptionsAndAlert()}
-        <button type="button" class="quietbtn lessbtn" aria-expanded={more} onclick={() => (more = false)}>Λιγότερα</button>
-      {/if}
-      {@render acts()}
-      {#if !app.simple}{@render disruptionsAndAlert()}{/if}
-      {#if !app.simple && mine.length && mine.length < lines.length}
-        <div class="seg" role="group" aria-label="Ποιες γραμμές">
-          <button type="button" aria-pressed={!all} onclick={() => (all = false)}>{#if !all}{@render check()}{/if}Οι γραμμές μου · {mine.length}</button>
-          <button type="button" aria-pressed={all} onclick={() => (all = true)}>{#if all}{@render check()}{/if}Όλες · {lines.length}</button>
-        </div>
-      {/if}
-      {#if board}
+    {#if ix && i != null && app.cityInfo.plan}
+      <div class="acts">
+        <button type="button" onclick={() => plan("to")}><Icon name="route" size={16} />Πώς πάω εκεί</button>
+        <button type="button" onclick={() => plan("from")}><Icon name="area" size={16} />Ταξίδι από εδώ</button>
+      </div>
+    {/if}
+    <DisruptionRows alerts={disruptions} lines={lineIds} />
+    {#if app.alert}
+      {@const a = app.alert}
+      <p class="on"><Bell /> Ειδοποίηση: {a.lines.map(l => l.line).join(", ")}{#if a.kind === "leave"}, {app.alertLeave ? leaveCountdownText(app.alertLeave) : "Φύγε εγκαίρως"} για τη στάση {a.label}{:else}, {a.n === 1 ? "στην προηγούμενη στάση" : `${a.n} στάσεις πριν`} από {a.label}{/if}{a.rep ? ` (${repText(a.rep)})` : ""}.
+        <button type="button" class="link" onclick={() => app.setAlert(null)}>Ακύρωση</button></p>
+    {/if}
+    {#if mine.length && mine.length < lines.length}
+      <div class="seg" role="group" aria-label="Ποιες γραμμές">
+        <button type="button" aria-pressed={!all} onclick={() => (all = false)}>{#if !all}{@render check()}{/if}Οι γραμμές μου · {mine.length}</button>
+        <button type="button" aria-pressed={all} onclick={() => (all = true)}>{#if all}{@render check()}{/if}Όλες · {lines.length}</button>
+      </div>
+    {/if}
+    {#if board}
       <!-- Only the label is a live region: the time changes every 20″. -->
       <p class="fresh {fresh}"><b role="status">{BOARD_LABEL[fresh]}</b>{#if updated}<span>{" · "}{old ? `στοιχεία από ${hhmm(updated)}` : hhmmss(updated)}</span>{/if}</p>
       <!-- The live region stays mounted: the list and its empty state both speak when they change. -->
@@ -395,91 +355,16 @@
         </div>
       {/if}
       {#if citybus}<p class="src">{stopSource(app.cityInfo.gtfsHost, app.cityInfo.service)}</p>{/if}
-      {:else if failed}
-        <p>{id && offline ? "Χωρίς σύνδεση. Οι αφίξεις θα φορτώσουν μόλις συνδεθείς." : id ? "Δεν φόρτωσαν οι αφίξεις. Ξαναδοκιμάζω σε 20″." : "Οι αφίξεις δεν είναι διαθέσιμες."}
-          <button type="button" class="link" onclick={() => location.reload()}>Ξαναδοκίμασε</button></p>
-      {:else}
-        <Loading label="Φόρτωση αφίξεων" />
-      {/if}
-      {#if (id && at) || code}
-        <div class="foot">
-          {#if id && at}<p class="fix">{#if sent}Έστειλες τη θέση αυτής της στάσης. Ευχαριστούμε!{:else}<button type="button" class="fixbtn" onclick={startFix}><Icon name="pin" size={15} />Λάθος θέση;</button>{/if}</p>{/if}
-          {#if code}<p class="code">Κωδ. στάσης <b>{code}</b></p>{/if}
-        </div>
-      {/if}
+    {:else if failed}
+      <p>{id && offline ? "Χωρίς σύνδεση. Οι αφίξεις θα φορτώσουν μόλις συνδεθείς." : id ? "Δεν φόρτωσαν οι αφίξεις. Ξαναδοκιμάζω σε 20″." : "Οι αφίξεις δεν είναι διαθέσιμες."}
+        <button type="button" class="link" onclick={() => location.reload()}>Ξαναδοκίμασε</button></p>
     {:else}
-      {@render disruptionsAndAlert()}
-      <div class="compact">
-        <h3 class="next-h">Το επόμενο λεωφορείο</h3>
-        {#if board}
-          <p class="fresh {fresh}"><b role="status">{BOARD_LABEL[fresh]}</b>{#if updated}<span>{" · "}{old ? `στοιχεία από ${hhmm(updated)}` : hhmmss(updated)}</span>{/if}</p>
-          {#if hero}
-            {@const t = hero.times[0]}
-            {@const note = arrivalNote(t, citybus, old)}
-            {@const d = destOf(hero)}
-            {@const tier = old || (isAged(t) && t.low == null) ? "estimate" : t.est && !citybus ? "scheduled" : "live"}
-            {@const eta = etaView(t, tier === "estimate", app.cityId === "athens")}
-            <div class="hero">
-              <div class="hbus"><span class="hchip">{@render chip(hero.line)}</span><span class="hdest">→ {d.to}{#if d.back} (επιστροφή){/if}</span></div>
-              <Eta text={t.here ? big(t) : eta.text} {tier} low={eta.low} high={eta.high} xl />
-              <p class="hnote {note.tone}">{note.text}</p>
-            </div>
-            {#if nextGroups.length}
-              <ul class="next" aria-label="Επόμενα λεωφορεία">
-                {#each nextGroups as g (g.line + g.headsign)}
-                  {@const gt = g.times[0]}
-                  {@const gnote = arrivalNote(gt, citybus, old)}
-                  {@const gd = destOf(g)}
-                  {@const gtier = old || (isAged(gt) && gt.low == null) ? "estimate" : gt.est && !citybus ? "scheduled" : "live"}
-                  {@const geta = etaView(gt, gtier === "estimate", app.cityId === "athens")}
-                  <li>
-                    <button type="button" class="srow" onclick={() => openMe(g)}>
-                      {@render chip(g.line)}
-                      <span class="mid"><span class="to" title={g.headsign}>→ {gd.to}{#if gd.back} (επιστροφή){/if}</span><small><span class={gnote.tone}>{gnote.text}</span></small></span>
-                      <span class="when"><Eta text={gt.here ? big(gt) : geta.text} tier={gtier} low={geta.low} high={geta.high} /></span>
-                    </button>
-                    {#if alertLines.some(l => l.line === g.line)}<button type="button" class="bell" class:on={alertFor?.line === g.line}
-                      title="Ειδοποίηση για το {g.line}" aria-label="Ειδοποίηση άφιξης για το {g.line} στη στάση {name}" onclick={() => bell({ ...g, times: g.times })}><Bell /></button>{/if}
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          {:else if board.warming}
-            <Loading label="Φόρτωση αφίξεων" />
-          {:else if fallback.length}
-            <ul class="usual" aria-label={coverageKnown ? "Χωρίς λεωφορείο κοντά τώρα" : "Πρόγραμμα"}>
-              {#each fallback.slice(0, 3) as u (u.line + u.headsign)}
-                {@const ud = destOf(u)}
-                <li>
-                  <button type="button" class="row" onclick={() => app.openLineAt(u.line, u.variant ? [u.variant] : variantsOf(u.line))}>
-                    {@render chip(u.line)}
-                    <span class="mid"><span class="to" title={u.headsign}>→ {ud.to}{#if ud.back} (επιστροφή){/if}</span><small>{u.text}</small></span>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {:else if !coverageKnown}
-            <p class="empty">Δεν υπάρχουν στοιχεία αφίξεων.</p>
-          {:else}
-            <p class="empty">{showAll ? "Κανένα λεωφορείο καθ’ οδόν τώρα." : "Κανένα λεωφορείο των γραμμών σου καθ’ οδόν τώρα."}</p>
-          {/if}
-        {:else if failed}
-          <p>{id && offline ? "Χωρίς σύνδεση. Οι αφίξεις θα φορτώσουν μόλις συνδεθείς." : id ? "Δεν φόρτωσαν οι αφίξεις. Ξαναδοκιμάζω σε 20″." : "Οι αφίξεις δεν είναι διαθέσιμες."}
-            <button type="button" class="link" onclick={() => location.reload()}>Ξαναδοκίμασε</button></p>
-        {:else}
-          <Loading label="Φόρτωση αφίξεων" />
-        {/if}
-        {#if favId && (stop || board)}
-          {#if starred}
-            <p class="kept" role="status"><Icon name="star-filled" size={20} /><span>Στις στάσεις μου</span><button type="button" class="remove" onclick={saveStop}>Αφαίρεση</button></p>
-          {:else}
-            <button type="button" class="cta" onclick={saveStop}>Κράτα αυτή τη στάση</button>
-          {/if}
-        {/if}
-        {#if alertLines.length}
-          <button type="button" class="quietbtn" onclick={() => (alertFor = { lines: alertLines, ticked: mine.length ? mine : undefined })}><Bell /> Ειδοποίησέ με</button>
-        {/if}
-        <button type="button" class="quietbtn morebtn" aria-expanded={more} onclick={() => (more = true)}>Περισσότερα</button>
+      <Loading label="Φόρτωση αφίξεων" />
+    {/if}
+    {#if (id && at) || code}
+      <div class="foot">
+        {#if id && at}<p class="fix">{#if sent}Έστειλες τη θέση αυτής της στάσης. Ευχαριστούμε!{:else}<button type="button" class="fixbtn" onclick={startFix}><Icon name="pin" size={15} />Λάθος θέση;</button>{/if}</p>{/if}
+        {#if code}<p class="code">Κωδ. στάσης <b>{code}</b></p>{/if}
       </div>
     {/if}
   </section>
@@ -625,62 +510,5 @@
     .quiet .qto { white-space: normal; overflow-wrap: anywhere; }
     .foot { flex-wrap: wrap; }
     .code { margin-left: 0; }
-  }
-
-  /* Simple mode: the stop card is a page between the shell's header and foot, its content compact
-     (hero time, up to two more rows) until «Περισσότερα» opens the full card. */
-  .sback { display: inline-flex; align-items: center; gap: .3rem; min-height: 2.4rem; margin: -.35rem 0 .35rem -.35rem;
-    padding: 0 .6rem 0 .3rem; border: 0; border-radius: .6rem; background: none; color: var(--accent); font: inherit;
-    font-size: .8125rem; font-weight: 600; cursor: pointer; }
-  .sback :global(svg) { flex: none; }
-  .card.simple { font-size: 1rem; }
-  .card.simple h2 { font-size: 1.375rem; font-weight: 700; letter-spacing: -.01em; line-height: 1.15; }
-  .card.simple :global(.eta.estimate) { color: var(--muted); }
-  .card.simple .sback, .card.simple .close, .card.simple .bell, .card.simple .starbtn, .card.simple .remove,
-  .card.simple .across, .card.simple .acts button, .card.simple .fixbtn, .card.simple .link, .card.simple .quiet .q {
-    min-height: 2.4rem; min-width: 2.4rem;
-  }
-  .card.simple .quietbtn, .card.simple .cta { min-height: 2.8rem; min-width: 2.8rem; }
-  .card.simple-page { position: absolute; top: var(--simple-top, 0px); bottom: var(--simple-bottom, 0px); left: 50%; translate: -50% 0;
-    width: min(40rem, 100%); max-height: none; padding: 1rem .9rem 1.2rem; border: 0; border-radius: 0; box-shadow: none;
-    background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .card.simple:not(.simple-page) { bottom: calc(var(--simple-bottom, 0px) + .4rem);
-    max-height: calc(100dvh - var(--simple-top, 0px) - var(--simple-bottom, 0px) - 1rem); }
-  .compact .next-h { margin: 0 0 .3rem; color: var(--fg); font-size: 1rem; font-weight: 700; letter-spacing: 0; text-transform: none; }
-  .compact .fresh { font-size: .8125rem; }
-  .compact .hero { margin: 1rem 0 0; }
-  .compact .hbus { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; font-weight: 700; }
-  .compact .hchip :global(.chip) { min-width: 2.2rem; min-height: 1.6rem; padding: 0 .4rem; font-size: .8125rem; }
-  .compact .hdest { font-size: 1rem; overflow-wrap: anywhere; }
-  .compact .hero :global(.eta) { font-size: clamp(2.5rem, 20vw, 4.5rem); font-weight: 800; line-height: 1; letter-spacing: -.03em;
-    margin-top: .35rem; max-width: 100%; }
-  .compact .hero :global(.eta.plate) { padding: .4rem .8rem; border-radius: .6rem; }
-  .compact .hnote { margin: .4rem 0 0; font-size: .8125rem; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
-  .compact .hnote.ok { color: var(--ok-text); }
-  .compact .hnote.late { color: var(--late-text); }
-  .compact .next { list-style: none; margin: 1rem 0 0; padding: 0; border-top: 1px solid var(--border); }
-  .compact .next li { display: flex; align-items: center; gap: .2rem; border-bottom: 1px solid var(--border); }
-  .compact .srow { flex: 1; min-width: 0; display: flex; align-items: center; gap: .5rem; min-height: 3.2rem; padding: .55rem 0;
-    border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-  .compact .srow .mid { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .compact .srow .to { font-size: 1rem; font-weight: 600; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
-  .compact .srow .mid small { font-size: .8125rem; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
-  .compact .srow .when { flex: none; }
-  .compact .srow :global(.eta) { font-size: 1rem; font-weight: 800; }
-  .compact .kept { display: flex; align-items: center; gap: .4rem; min-height: 2.8rem; margin: 1rem 0 0; font-size: .8125rem; font-weight: 600; }
-  .compact .kept :global(svg) { color: var(--star); }
-  .compact .remove { margin-left: auto; padding: 0 .4rem; border: 0; background: none; color: var(--accent); font: inherit;
-    font-size: .8125rem; font-weight: 600; cursor: pointer; }
-  .compact .cta { display: block; width: 100%; margin-top: .9rem; padding: 0 .7rem; border: 0; border-radius: .6rem;
-    background: var(--accent); color: var(--on-accent); font: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; }
-  .card.simple .quietbtn { display: flex; align-items: center; justify-content: center; gap: .4rem; width: 100%; margin-top: .4rem;
-    padding: 0 .7rem; border: 0; border-radius: .6rem; background: var(--control); color: var(--fg); font: inherit;
-    font-size: .8125rem; font-weight: 600; cursor: pointer; }
-  .card.simple .quietbtn:hover { background: var(--control-hover); }
-  .card.simple .lessbtn { margin: 0 0 .8rem; }
-  .card.simple .arr .row .mid small, .card.simple .usual .row .mid small, .card.simple .row .mid small {
-    white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
-  @media (prefers-reduced-motion: reduce) {
-    .sback, .compact .cta, .compact .quietbtn { transition: none; }
   }
 </style>

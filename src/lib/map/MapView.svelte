@@ -1296,7 +1296,6 @@
       .then(r => r?.state ?? "unknown", () => "unknown");
     void perm.then(p => {
       if (disposed || locationChosen) return;
-      if (app.simple || app.skipStartup) return;
       if (interacted) {
         if (p === "granted") locator.start();
         return;
