@@ -453,7 +453,7 @@ export class AppState {
   lineColor(id: string): LineColor {
     const info = this.lineInfo.get(id);
     const bg = info?.color || "#3b5bdb";
-    return colorOf(this.lineSlots, id) ?? { bg, fg: badgeTextColor(bg) };
+    return colorOf(this.lineSlots, id) ?? { bg, fg: badgeTextColor(bg, info?.text_color) };
   }
 
   // The selected vehicle stays (not faded) when its trip leaves the focused direction, e.g. it turned at the

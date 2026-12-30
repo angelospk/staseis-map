@@ -57,10 +57,12 @@ export function contrastRatio(a: string | null | undefined, b: string | null | u
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// Pick #000000 or #ffffff text for a badge background to maximise WCAG contrast.
-export function badgeTextColor(bg: string | null | undefined): "#000000" | "#ffffff" {
+// Badge text: the feed's text_color when it reads on bg (WCAG 2.2 AA, 4.5:1), else black or white,
+// whichever contrasts more.
+export function badgeTextColor(bg: string | null | undefined, preferred?: string | null): string {
   const l = relativeLuminance(bg);
   if (l == null) return "#ffffff";
+  if (preferred && (contrastRatio(preferred, bg) ?? 0) >= 4.5) return `#${preferred.trim().replace(/^#/, "")}`;
   const onBlack = (l + 0.05) / 0.05;
   const onWhite = 1.05 / (l + 0.05);
   return onBlack > onWhite ? "#000000" : "#ffffff";

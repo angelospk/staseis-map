@@ -148,7 +148,7 @@
   const color = $derived.by(() => {
     if (isBus) return app.lineColor(nativeLine);
     const bg = detail?.line.color ?? "#3b5bdb";
-    return { bg, fg: badgeTextColor(bg) };
+    return { bg, fg: badgeTextColor(bg, detail?.line.text_color) };
   });
   const starred = $derived(!!card && app.isFavLine(card.id));
   const disruptions = $derived(card ? forLine(app.disruptions, card.id, app.serverMinute) : []);

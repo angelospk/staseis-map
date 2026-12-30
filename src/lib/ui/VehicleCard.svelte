@@ -230,7 +230,7 @@
   <CardSheet {app} {key} closeOnEscape={!railAt}>
     {#snippet header()}
       {@const bg = rail.detail?.line.color ?? "#3b5bdb"}
-      {@render label(railLabel, bg, badgeTextColor(bg), () => app.push({ kind: "line", id: card.line, title: railLabel }, { frame: false }))}
+      {@render label(railLabel, bg, badgeTextColor(bg, rail.detail?.line.text_color), () => app.push({ kind: "line", id: card.line, title: railLabel }, { frame: false }))}
       <h2>{railHead ? `→ ${railHead}` : ""}</h2>
       {#if railFresh}<span class="fresh" class:warn={railFresh.warn}>{railFresh.text}</span>{/if}
     {/snippet}
@@ -276,7 +276,7 @@
   {@const a = railAt}
   {@const bg = rail.detail?.line.color ?? "#3b5bdb"}
   {#await import("./AlertSheet.svelte") then m}
-    <m.default {app} rail={a} color={{ bg, fg: badgeTextColor(bg) }}
+    <m.default {app} rail={a} color={{ bg, fg: badgeTextColor(bg, rail.detail?.line.text_color) }}
       label={a.name} line={a.label} toward={a.toward} onclose={() => (railAt = null)} />
   {/await}
 {/if}
