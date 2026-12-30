@@ -124,6 +124,8 @@
     font-size: .75rem; cursor: pointer; }
   .tip { margin-top: 6px; color: var(--muted); font-size: .6875rem; }
   @container app (max-width: 16rem) {
-    .find { gap: 4px; padding: 0 8px; min-height: 44px; }
+    .picker { row-gap: 6px; }
+    .picker:not(.chipped) .find { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; }
+    .find { gap: 4px; padding: 0 10px; min-height: 44px; }
   }
 </style>

@@ -61,7 +61,8 @@
   @media (hover: hover) { .tab:not(.on):hover { background: var(--control); } }
   @container app (max-width: 16rem) {
     .foot { width: calc(100% - 16px); }
-    .bar { gap: 0; }
-    .tab { flex: 1 1 auto; line-height: 1.2; }
+    .bar { gap: 2px; padding: 4px; border-radius: 28px; }
+    .tab { flex: 1 1 0; padding: 6px 4px; font-size: .72rem; line-height: 1.15; }
+    .tab span { white-space: normal; overflow: visible; text-overflow: clip; text-align: center; overflow-wrap: anywhere; }
   }
 </style>
