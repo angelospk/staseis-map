@@ -1,6 +1,6 @@
 // Finder search: lines by label or name, stops by name, plus the recent-picks list. Pure, no Svelte.
 
-import { damerauLevenshteinFolded, fold, greeklish, greeklishKeys, hasLatin, parseSearchTokens } from "./search";
+import { damerauLevenshteinFolded, fold, greeklish, greeklishKeys, hasLatin, keepsDoubles, parseSearchTokens } from "./search";
 import type { MuniCard } from "./muniLine";
 import type { MunicipalRoute, MunicipalStop } from "./municipal";
 import { normalizeLineId } from "./selection";
@@ -34,9 +34,11 @@ export function findLines(lines: V2Line[], query: string, chips: Chip[]): V2Line
   const qid = fold(normalizeLineId(effectiveText));
   const qz = noZeros(qid);
   const gq = hasLatin(q) ? greeklishKeys(q) : [];   // Greeklish: «syntagma» finds ΣΥΝΤΑΓΜΑ
+  const qDoubles = gq.length > 0 ? keepsDoubles(q) : false;
   const dirGq = dirQ && hasLatin(dirQ) ? greeklishKeys(dirQ) : [];
+  const dirDoubles = dirGq.length > 0 ? keepsDoubles(dirQ) : false;
   const matchesDir = (l: V2Line) =>
-    !dirQ || fold(l.name).includes(dirQ) || (!!l.name_en && fold(l.name_en).includes(dirQ)) || dirGq.some(k => greeklish(l.name).includes(k));
+    !dirQ || fold(l.name).includes(dirQ) || (!!l.name_en && fold(l.name_en).includes(dirQ)) || dirGq.some(k => greeklish(l.name, dirDoubles).includes(k));
   const rank = (l: V2Line) => {
     if (!matchesDir(l)) return -1;
     if (l.label) {
@@ -45,7 +47,7 @@ export function findLines(lines: V2Line[], query: string, chips: Chip[]): V2Line
       if (id === qid || iz === qz) return 0;
       if (id.startsWith(qid) || iz.startsWith(qz)) return 1;
     }
-    if (fold(l.name).includes(q) || (l.name_en && fold(l.name_en).includes(q)) || gq.some(k => greeklish(l.name).includes(k))) return 2;
+    if (fold(l.name).includes(q) || (l.name_en && fold(l.name_en).includes(q)) || gq.some(k => greeklish(l.name, qDoubles).includes(k))) return 2;
     return -1;
   };
   const shown = lines.filter(l => (!chips.length || (chipOf(l.mode) !== null && chips.includes(chipOf(l.mode)!))) && (!parsed.mode || chipOf(l.mode) === parsed.mode));
@@ -64,6 +66,7 @@ function wordStarts(name: string, q: string): boolean {
 interface StopIndexPrep {
   folded: string[];
   greeklish?: string[];
+  doubled?: string[];
   busOnly: Uint8Array;
   chipMask: Uint8Array;
 }
@@ -100,6 +103,7 @@ export function findStops(stops: StopEntry[], query: string, chips: Chip[], opti
   if (raw.length < 2) return [];
   const latin = hasLatin(raw);   // Greeklish: «syntagma» finds ΣΥΝΤΑΓΜΑ, also while typed
   const qs = latin ? greeklishKeys(raw) : [raw];
+  const qDoubles = latin ? keepsDoubles(raw) : false;
   const prep = prepStops(stops);
   let wantMask = 0;
   for (let i = 0; i < chips.length; i++) wantMask |= CHIP_BIT[chips[i]];
@@ -119,7 +123,9 @@ export function findStops(stops: StopEntry[], query: string, chips: Chip[], opti
     }
   } else {
     // Lazily cache greeklish names once per stop index so Latin search avoids recomputing on every keystroke.
-    const names = prep.greeklish ?? (prep.greeklish = stops.map(s => greeklish(s[1])));
+    const names = qDoubles
+      ? (prep.doubled ?? (prep.doubled = stops.map(s => greeklish(s[1], true))))
+      : (prep.greeklish ?? (prep.greeklish = stops.map(s => greeklish(s[1]))));
     for (let i = 0; i < n; i++) {
       if (wantMask && !(prep.chipMask[i] & wantMask)) continue;
       if (parsed.mode && !stops[i][4].some(m => chipOf(m) === parsed.mode)) continue;
@@ -148,8 +154,9 @@ export function findStops(stops: StopEntry[], query: string, chips: Chip[], opti
     sortByDistance(buckets[4]),
     sortByDistance(buckets[5]),
   );
-  if (!result.length && raw.length >= 3) {
+  if (!result.length) {
     const gQuery = greeklish(effectiveText);
+    if ((gQuery.match(/\p{L}/gu)?.length ?? 0) < 4) return result;
     const gNames = prep.greeklish ?? (prep.greeklish = stops.map(s => greeklish(s[1])));
     const modeBit = parsed.mode ? (CHIP_BIT[parsed.mode as Chip] ?? 0) : 0;
     const fuzzy: StopEntry[] = [];
