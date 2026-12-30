@@ -46,12 +46,12 @@
     background: var(--panel); -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
     box-shadow: var(--shadow), inset 0 0 0 1px var(--border); }
   .tab { flex: 1; display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 56px; padding: 0;
-    border: 0; border-radius: 999px; background: none; color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 600;
+    border: 0; border-radius: 999px; background: none; color: var(--fg); font: inherit; font-size: .78125rem; font-weight: 600;
     cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .tab { min-width: 0; }
   .tab span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   @media (min-width: 720px) {
-    .foot { left: calc(50% + 190px); width: min(320px, calc(100% - 410px)); bottom: 32px; }
+    .foot { left: calc(50% + 190px); width: min(20rem, calc(100% - 410px)); bottom: 32px; }
     .tab { display: flex; justify-content: center; align-items: center; gap: 5px; min-height: 38px; }
     .tab :global(svg) { flex: none; width: 17px; height: 17px; }
     .tab span { min-width: 0; }
@@ -59,4 +59,9 @@
   .tab.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   @media (hover: hover) { .tab:not(.on):hover { background: var(--control); } }
+  @container app (max-width: 16rem) {
+    .foot { width: calc(100% - 16px); }
+    .bar { gap: 0; }
+    .tab { flex: 1 1 auto; line-height: 1.2; }
+  }
 </style>

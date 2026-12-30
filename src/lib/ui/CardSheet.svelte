@@ -19,8 +19,9 @@
   import Back from "./Back.svelte";
   import Icon from "./Icon.svelte";
   import SheetHandle from "./SheetHandle.svelte";
+  import { cardFocus } from "./cardFocus";
 
-  let { app, key, header, children, starred, onstar, starLabel, closeOnEscape = true, onclose, bar = false }: {
+  let { app, key, header, children, starred, onstar, starLabel, closeOnEscape = true, onclose, bar = false, label = "Λεπτομέρειες" }: {
     app: AppState;
     key: string;                       // a new key opens the sheet again
     header: Snippet;
@@ -31,6 +32,7 @@
     closeOnEscape?: boolean;
     onclose?: () => void;              // × and Escape; default: close the cards
     bar?: boolean;                     // a home sheet: on a phone it stands above the bar at the foot (BottomBar)
+    label?: string;                    // the aria-label of the section
   } = $props();
   const close = () => (onclose ?? (() => app.closeCards()))();
 
@@ -44,8 +46,9 @@
   if (app.stack.length > 1) app.back(); else close();
 }} />
 
-<section class="card" class:peek class:bar aria-label="Λεπτομέρειες"
-  use:bottomSheet={{ handle: ".top", scroll: ".body", on: narrow.current, key, onplace: p => (place = p) }}>
+<section class="card" class:peek class:bar aria-label={label}
+  use:bottomSheet={{ handle: ".top", scroll: ".body", on: narrow.current, key, onplace: p => (place = p) }}
+  use:cardFocus={app}>
   <div class="top">
     <!-- Taps and drags are the sheet's (sheetDrag.ts); a click with no pointer (Enter, Space) steps it too. -->
     <SheetHandle expanded={!peek} controls="card-body"
@@ -66,9 +69,10 @@
 </section>
 
 <style>
-  .card { position: absolute; z-index: 6; left: 12px; bottom: 28px; width: 360px; padding: 12px 14px;
+  .card { position: absolute; z-index: 6; left: 12px; bottom: 28px; width: clamp(360px, 22.5rem, 40vw); padding: 12px 14px;
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow);
     backdrop-filter: blur(8px); }
+  .card:focus { outline: none; }
   .top { touch-action: none; }
   .body { max-height: min(55dvh, 420px); overflow-y: auto; overscroll-behavior: contain; transition: opacity .15s; }
   .card.peek .body { opacity: 0; }   /* no sliver of it under the header */
@@ -77,20 +81,24 @@
   /* The header stays one row so the title and actions remain visible together. */
   header:has(> :global(.back)) > :global(.back) { margin-right: auto; }
   header :global(.pill) { flex: none; padding: 2px 8px; border-radius: 10px; background: var(--c); color: var(--t); font-weight: 700; }
-  header :global(h2) { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); overflow: hidden;
+  header :global(h2) { flex: 1; min-width: 0; margin: 0; font-size: .8125rem; font-weight: 600; color: var(--muted); overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; }
   /* A title that must not be cut (where a bus goes): larger, up to two lines. */
-  header :global(h2.wrap) { font-size: 16px; font-weight: 700; color: var(--fg); line-height: 1.25; white-space: normal;
+  header :global(h2.wrap) { font-size: 1rem; font-weight: 700; color: var(--fg); line-height: 1.25; white-space: normal;
     display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
-  header :global(.fresh) { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  header :global(.fresh) { flex: none; font-size: .6875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
   header :global(.fresh.warn) { color: var(--bad-text); }
   .close { display: grid; place-items: center; flex: none; width: 36px; height: 36px; margin: -8px -10px -8px 0; border: 0; background: none;
     color: var(--muted); cursor: pointer; border-radius: 8px; }
   .close:hover { background: var(--control); }
-  .star { flex: none; width: 36px; height: 36px; margin: -8px -4px -8px 0; border: 0; background: none; color: var(--muted); font-size: 20px;
+  .star { flex: none; width: 36px; height: 36px; margin: -8px -4px -8px 0; border: 0; background: none; color: var(--muted); font-size: 1.25rem;
     cursor: pointer; border-radius: 8px; }
   .star:hover { background: var(--control); }
   .star.on { color: var(--star); }
+  @media (pointer: coarse) {
+    .close, .star { width: 44px; height: 44px; margin-block: -12px; }
+    .close { margin-right: -14px; }
+  }
   @media (prefers-reduced-motion: reduce) { .card { transition: none !important; } }
   @media (max-width: 719px) {
     /* GreekCaptain's fork: it floats 8 px in, rounded all round; as tall as its content, at most the screen. */
@@ -113,5 +121,10 @@
       max-height: calc(100dvh - 74px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
     :global(:root:has(.trip-clear)) .card.bar { bottom: calc(138px + env(safe-area-inset-bottom));
       max-height: calc(100dvh - 146px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  }
+  @container app (max-width: 16rem) {
+    header, .hd { align-items: flex-start; }
+    .hd { flex-wrap: wrap; }
+    header :global(h2), header :global(h2.wrap) { flex-basis: 8rem; white-space: normal; overflow-wrap: anywhere; -webkit-line-clamp: none; line-clamp: none; }
   }
 </style>
