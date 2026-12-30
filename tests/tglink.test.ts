@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeAlert, encodeAlert, encodeLeave, MAX_PAYLOAD, repText, tgStart, tgStartLeave } from "../src/lib/tglink";
+import { decodeAlert, encodeAlert, encodeLeave, MAX_PAYLOAD, repDaysLabel, repDaysPhrase, repText, tgStart, tgStartLeave } from "../src/lib/tglink";
 import type { TripIndex } from "../src/lib/trip";
 
 const ix: TripIndex = {
@@ -71,11 +71,43 @@ describe("encodeAlert / decodeAlert", () => {
 });
 
 describe("repText", () => {
+  const table: [number, string, string][] = [
+    [127, "Κάθε μέρα", "κάθε μέρα"],
+    [31, "Καθημερινές", "τις καθημερινές"],
+    [96, "Σαββατοκύριακο", "κάθε Σαββατοκύριακο"],
+    [1, "Κάθε Δευτέρα", "κάθε Δευτέρα"],
+    [2, "Κάθε Τρίτη", "κάθε Τρίτη"],
+    [4, "Κάθε Τετάρτη", "κάθε Τετάρτη"],
+    [8, "Κάθε Πέμπτη", "κάθε Πέμπτη"],
+    [16, "Κάθε Παρασκευή", "κάθε Παρασκευή"],
+    [32, "Κάθε Σάββατο", "κάθε Σάββατο"],
+    [64, "Κάθε Κυριακή", "κάθε Κυριακή"],
+    [21, "Δευ, Τετ, Παρ", "κάθε Δευ, Τετ, Παρ"],
+  ];
+
+  it("names every set of days as a label and in a phrase", () => {
+    for (const [days, label, phrase] of table) {
+      expect(repDaysLabel(days)).toBe(label);
+      expect(repDaysPhrase(days)).toBe(phrase);
+    }
+  });
+
+  it("names no wrong period and keeps the 127 labels apart", () => {
+    const labels = new Set<string>();
+    for (let days = 1; days <= 127; days++) {
+      const label = repDaysLabel(days), phrase = repDaysPhrase(days);
+      for (const text of [label, phrase]) expect(text).not.toMatch(/εβδομάδα|undefined/);
+      expect(label === "Κάθε μέρα").toBe(days === 127);
+      labels.add(label);
+    }
+    expect(labels.size).toBe(127);
+  });
+
   it("names the days and Athens hours in Greek", () => {
-    expect(repText({ days: 31, start: 630, len: 60 })).toBe("Τις καθημερινές 10:30–11:30");
+    expect(repText({ days: 31, start: 630, len: 60 })).toBe("Καθημερινές 10:30–11:30");
     expect(repText({ days: 127, start: 0, len: 30 })).toBe("Κάθε μέρα 00:00–00:30");
-    expect(repText({ days: 96, start: 1380, len: 60 })).toBe("Τα Σαββατοκύριακα 23:00–24:00");
-    expect(repText({ days: 1 | 4, start: 450, len: 90 })).toBe("Κάθε Δευ, Τετ 07:30–09:00");
+    expect(repText({ days: 96, start: 1380, len: 60 })).toBe("Σαββατοκύριακο 23:00–24:00");
+    expect(repText({ days: 1 | 4, start: 450, len: 90 })).toBe("Δευ, Τετ 07:30–09:00");
   });
 });
 
