@@ -3,7 +3,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import { bottomSheet, type Place } from "../sheetDrag";
   import { boardPending, fetchLineStatic, fetchStop, peekStop, stopDelay, type CachedStopResult } from "../api";
-  import { alertLinesAt, arrivalGroups, arrivalNote, boardLines, etaView, headTo, lineTowardAt, linesAt, linesToWarm, mineFirst, timeText, toward, twins, boardFallback, signCode, type ArrivalGroup, type ArrivalTime, type StopBoard } from "../stops";
+  import { alertLinesAt, arrivalGroups, arrivalNote, boardLines, boardState, BOARD_LABEL, etaView, isAged, headTo, lineTowardAt, linesAt, linesToWarm, mineFirst, timeText, toward, twins, boardFallback, signCode, type ArrivalGroup, type ArrivalTime, type StopBoard } from "../stops";
   import Bell from "./Bell.svelte";
   import type { AppState } from "../state.svelte";
   import type { FetchResult } from "../poller";
@@ -113,8 +113,11 @@
   let fromCache = $state(false);
   let updated = $state<number | null>(null);   // server time of the last board that loaded: «τελ. ενημέρωση: 23:08:40»
   let now = $state(Date.now());   // set from app.serverMs() when a stop opens
-  const groups = $derived(board ? arrivalGroups(board.arrivals, now) : []);
-  const coverageKnown = $derived(!!board && !failed && !fromCache && !boardPending(board));
+  const citybus = $derived(app.cityInfo.gtfsHost === "citybus.gr");
+  const groups = $derived(board ? arrivalGroups(board.arrivals, now, !citybus) : []);   // citybus.gr: no GPS time
+  const offline = $derived(!app.browserOnline);
+  const old = $derived(offline || fromCache || failed);   // the board is not the latest: no live time on it
+  const coverageKnown = $derived(!!board && !old && !boardPending(board));
   const hhmm = (ms: number) => new Intl.DateTimeFormat("el-GR", { timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(ms));
   const split = $derived(mineFirst(groups, mine));
   const shown = $derived(showAll ? groups : split.mine);
@@ -122,13 +125,15 @@
 
   // The lines shown with no bus on its way: upcoming scheduled runs for every city, then the usual
   // headway/time (backend rev 18, map#24), grey, never mixed with the live rows; the rest as chips.
-  const fallback = $derived(board ? boardFallback(board, app.cityInfo.gtfsHost === "citybus.gr", now)
+  const fallback = $derived(board ? boardFallback(board, citybus, now)
     .filter(u => showAll || mine.includes(u.line)) : []);
   // The first arrival time on screen (etaPing.ts): a live row, or a timetable time where the city has only those.
   $effect(() => {
-    const times = shown.length + also.length || (app.cityInfo.gtfsHost === "citybus.gr" && fallback.length);
+    const times = shown.length + also.length || (citybus && fallback.length);
     if (times && top) firstEta(landedOn(top.id) ? "link" : "card");
   });
+  const fresh = $derived(boardState({ offline, failed, loading: fromCache || !!board?.warming || (!!board?.refreshing && !groups.length), first: groups.map(g => g.times[0]),
+    scheduled: !!board?.arrivals.some(a => a.source === "schedule" && a.at * 1000 >= now) }));
   const quiet = $derived(lines.filter(l => (showAll || mine.includes(l.line)) && !groups.some(g => g.line === l.line) && !fallback.some(u => u.line === l.line)));
   const big = (t: ArrivalTime) => (t.here ? "τώρα" : timeText(t));
   // Where a row's bus runs to: its variant's end from the map data (trips*.json d.h); on a loop, after the turn,
@@ -273,22 +278,21 @@
       </div>
     {/if}
     {#if board}
-      {#if (fromCache || failed) && updated}
-        <p class="cache-note" role="status">Εκτίμηση από {hhmm(updated)} · οι χρόνοι ενδέχεται να έχουν αλλάξει</p>
-      {/if}
+      <!-- Only the label is a live region: the time changes every 20″. -->
+      <p class="fresh {fresh}"><b role="status">{BOARD_LABEL[fresh]}</b>{#if updated}<span>{" · "}{old ? `στοιχεία από ${hhmm(updated)}` : hhmmss(updated)}</span>{/if}</p>
       <!-- The live region stays mounted: the list and its empty state both speak when they change. -->
       <div aria-live="polite">
       {#if shown.length}
         <ul class="arr" aria-label="Επόμενα λεωφορεία">
           {#each shown as g (g.line + g.headsign)}
             {@const t = g.times[0]}
-            {@const old = fromCache || failed}
-            {@const note = arrivalNote(old ? { ...t, waiting: undefined } : t, app.cityInfo.gtfsHost === "citybus.gr")}
+            {@const note = arrivalNote(t, citybus, old)}
             <!-- «αργεί 17′ · 11 στάσεις πριν»: how it runs comes first and alone has the colour, so a narrow card never cuts it. -->
             {@const parts = note.text.split(" · ")}
             {@const d = destOf(g)}
-            {@const tier = old ? "estimate" : note.tone !== "muted" ? "live" : "scheduled"}
-            {@const eta = etaView(t, old, app.cityId === "athens")}
+            <!-- The server's range is already wider for an older fix: it keeps the plate, as in the app. -->
+            {@const tier = old || (isAged(t) && t.low == null) ? "estimate" : t.est && !citybus ? "scheduled" : "live"}
+            {@const eta = etaView(t, tier === "estimate", app.cityId === "athens")}
             <li><button type="button" class="row" class:wide={eta.low != null || eta.text.startsWith("~")} onclick={() => app.openLineAt(g.line, g.variant ? [g.variant] : variantsOf(g.line), t.vehicle)}>
               {@render chip(g.line)}
               <span class="mid"><span class="to" title={g.headsign}>→ {d.to}{#if d.back}{" "}<span class="back">(επιστροφή)</span>{/if}</span><small><span class={note.tone}>{parts.at(-1)}</span>{#if parts.length > 1}{" · "}{parts[0]}{/if}</small></span>
@@ -315,7 +319,7 @@
             <li><button type="button" class="row" onclick={() => app.openLineAt(g.line, g.variant ? [g.variant] : variantsOf(g.line), t.vehicle)}>
               {@render chip(g.line)}
               <span class="to" title={g.headsign}>→ {d.to}{#if d.back}{" (επιστροφή)"}{/if}{#if t.away}{` · ${t.away} στάσεις`}{/if}</span>
-              <b class="w">{big(t)}</b>
+              <b class="w">{t.here ? big(t) : etaView(t, old || isAged(t), false).text}</b>
             </button></li>
           {/each}
           <li><button type="button" class="row all" onclick={() => (all = true)}>Όλες οι γραμμές της στάσης ({lines.length}) ›</button></li>
@@ -348,13 +352,9 @@
           {/each}
         </div>
       {/if}
-      {#if app.cityInfo.gtfsHost === "citybus.gr"}
-        <p class="src">{stopSource(app.cityInfo.gtfsHost, app.cityInfo.service)}{#if failed}{" "}Η τελευταία ενημέρωση απέτυχε.{/if}</p>
-      {:else if failed || updated}
-        <p class="src" class:stale={failed} title="Ανανεώνεται μόνο του κάθε 20″, από το GPS των λεωφορείων">{#if failed}Η τελευταία ενημέρωση απέτυχε{#if updated}{` · ${hhmmss(updated)}`}{/if}{:else if updated}τελ. ενημέρωση: {hhmmss(updated)}{/if}</p>
-      {/if}
+      {#if citybus}<p class="src">{stopSource(app.cityInfo.gtfsHost, app.cityInfo.service)}</p>{/if}
     {:else if failed}
-      <p>{id ? "Δεν φόρτωσαν οι αφίξεις. Ξαναδοκιμάζω σε 20″." : "Οι αφίξεις δεν είναι διαθέσιμες."}
+      <p>{id && offline ? "Χωρίς σύνδεση. Οι αφίξεις θα φορτώσουν μόλις συνδεθείς." : id ? "Δεν φόρτωσαν οι αφίξεις. Ξαναδοκιμάζω σε 20″." : "Οι αφίξεις δεν είναι διαθέσιμες."}
         <button type="button" class="link" onclick={() => location.reload()}>Ξαναδοκίμασε</button></p>
     {:else}
       <Loading label="Φόρτωση αφίξεων" />
@@ -443,7 +443,10 @@
   .quiet .qto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .quiet .q:hover .qto { color: var(--fg); }
   .empty { margin: 12px 0; font-size: 13px; }
-  .cache-note { margin: 4px 0 6px; font-size: 12px; color: var(--muted); }
+  .fresh { margin: 0 0 4px; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+  .fresh b { font-weight: 600; color: var(--fg); }
+  .fresh.live b { color: var(--ok-text); }
+  .fresh.offline b, .fresh.failed b { color: var(--late-text); }
   .on { margin-bottom: 8px; color: var(--accent); }
   .link { display: inline-flex; align-items: center; min-width: var(--target-min); min-height: var(--target-min); padding: 0 4px; border: 0; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
   .src { margin: 12px 0 0; font-size: 12px; }
@@ -459,7 +462,6 @@
     padding: 0 10px; border: 0; border-radius: var(--r-md); background: var(--control); color: var(--fg); font: inherit; font-size: 13px;
     font-weight: 600; cursor: pointer; white-space: nowrap; }
   .acts button:hover { background: var(--control-hover); }
-  .src.stale { color: var(--late-text); }
   /* Bell, star and close: one row of equal, quiet buttons on the title's line. */
   header .bell { width: 36px; height: 36px; margin: -4px -4px 0 0; }
   .starbtn { flex: none; width: 36px; height: 36px; margin: -4px -4px 0 0; border: 0; background: none; color: var(--muted); font-size: 20px;

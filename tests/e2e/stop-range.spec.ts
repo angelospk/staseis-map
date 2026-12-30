@@ -56,7 +56,7 @@ test("a board whose refresh failed shows about, never a range", async ({ page, n
   await expect(digits(page).nth(1)).toHaveText("3–7′");
   net.fail(BOARD);
   await page.clock.fastForward(20_001);
-  await expect(page.getByText(/^Εκτίμηση από/)).toBeVisible();
+  await expect(page.getByText("Δεν ανανεώθηκε", { exact: true })).toBeVisible();
   await expect(digits(page)).toHaveText([/^~2′$/, /^~5′$/, /^~8′$/, /^~10′$/, /^~12′$/]);
   await expect(rows(page).filter({ hasText: "στην αφετηρία" })).toHaveCount(0);
   await expect(rows(page).nth(1).getByRole("button").first()).toHaveAccessibleName(/περίπου 5 λεπτά/);
