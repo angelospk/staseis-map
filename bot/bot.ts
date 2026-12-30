@@ -10,7 +10,7 @@
 // An iPhone alert is for the first bus unless the app sends everyBus: true. Its first hit sends one push; without
 // a Live Activity the alert is then done, with one the card follows that bus only (hit) until it passes the stop,
 // is not seen coming for 3 minutes, or 20 minutes went by. Then a one-off alert goes, and a recurring one rests
-// until the end of today's window (doneUntil). The app may also send until (Unix s, 1 minute to 4 hours away).
+// until the end of today's window (doneUntil). The app may also send until (Unix s, 1 minute to 12 hours away).
 // The app (v3) may send its own rule: n minutes or n stops, "leave now", delay warnings, and an exact window that makes
 // the alert recurring (ApnsRule, ruleCheck); without it the link's n stops and wording hold, as before.
 // Rail alerts (metro, tram, suburban, src/lib/railAlerts.ts): the same endpoint with {rail, sub}; they watch a
@@ -135,7 +135,7 @@ const LA_DISMISS_S = 60;       // an ended Live Activity stays on the lock scree
 const LA_PASSED_S = 90;        // "the bus passed" stays this long
 const HIT_LOST_S = 180;        // a tracked bus not seen coming this long has passed (or its GPS dropped at the stop)
 const HIT_MAX_S = 20 * 60;     // a tracked bus is followed at most this long after its push
-const UNTIL_MIN_S = 60, UNTIL_MAX_S = 4 * 3600;   // an iPhone one-off alert's own end, from now
+const UNTIL_MIN_S = 60, UNTIL_MAX_S = 12 * 3600;   // an iPhone one-off alert's own end, from now
 const RULE_KEEP_S = 2 * 3600;  // a rule's fired trip is not fired again for this long (as AlertWatch's)
 const APNS_GONE = new Set(["BadDeviceToken", "Unregistered"]);
 const APNS_RETRY_MS = [2000, 6000, 15_000];   // an alert push that met no answer, 429 or 5xx goes again this long after
@@ -828,7 +828,7 @@ export class Bot {
   }
 
   // A new alert from a link payload, for one chat or push subscription (owner: what the limits count).
-  // opts (iPhone): everyBus, a one-off alert's own end (Unix s, kept 1 minute to 4 hours away), and the app's rule,
+  // opts (iPhone): everyBus, a one-off alert's own end (Unix s, kept 1 minute to 12 hours away), and the app's rule,
   // whose window makes the alert recurring on its exact times (also from a one-off link: a "2" link has 5-minute steps).
   private async create(payload: string, owner: number | string, to: { chat: number } | { push: PushSub } | { apns: ApnsTarget },
     opts?: { everyBus: boolean; until?: number; rule?: ApnsRule }): Promise<Made> {

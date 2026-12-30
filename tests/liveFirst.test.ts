@@ -58,6 +58,35 @@ describe("liveAdjust", () => {
     const [it] = liveAdjust([it0], { s1: [live("oasa:3", 20), live("oasa:5", 9)] }, NOW);
     expect(it.legs[1]).toMatchObject({ line: "oasa:5", alt_lines: ["oasa:3"], depart_at: min(9), source: "live" });
   });
+  it("updates headsign and run from the chosen alt-line arrival when present", () => {
+    const it0 = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 20, {
+      alt_lines: ["oasa:5"], headsign: "ΤΕΡΜΑ", run: "old-run",
+    }));
+    const [it] = liveAdjust([it0], { s1: [live("oasa:5", 9, { headsign: "Τέρμα", run: "live-run-5" })] }, NOW);
+    expect(it.legs[1]).toMatchObject({ line: "oasa:5", alt_lines: ["oasa:3"], headsign: "Τέρμα", run: "live-run-5" });
+    const [bare] = liveAdjust([it0], { s1: [{ ...live("oasa:5", 9), headsign: null, run: null }] }, NOW);
+    expect(bare.legs[1]).toMatchObject({ line: "oasa:5", headsign: "ΤΕΡΜΑ", run: "old-run" });
+  });
+
+  it("clamps a leading walk that a live bus just before now pulls into the past", () => {
+    const walkIn: PlanLeg = { ...walk(null, "s1", 0, 0), depart_at: NOW - 50, arrive_at: NOW - 20 };
+    const bus: PlanLeg = {
+      ...ride("oasa:3", "bus", "s1", "s2", 0, 20),
+      depart_at: NOW - 20, arrive_at: NOW - 20 + 20 * 60,
+    };
+    const walkOut: PlanLeg = {
+      ...walk("s2", null, 0, 4),
+      depart_at: NOW - 20 + 20 * 60, arrive_at: NOW - 20 + 20 * 60 + 240,
+    };
+    const it0 = trip(walkIn, bus, walkOut);
+    const [it] = liveAdjust([it0], { s1: [{ line: "oasa:3", at: NOW - 20, source: "live", run: "r", headsign: "ΤΕΡΜΑ" }] }, NOW);
+    expect(it.depart_at).toBe(NOW);
+    expect(it.legs[0].depart_at).toBe(it.depart_at);
+    expect(it.legs[0].arrive_at).toBeGreaterThanOrEqual(it.legs[0].depart_at);
+    const times = timeBreakdown(it);
+    expect(times).not.toBeNull();
+    expect(times!.walk + times!.wait + times!.ride).toBe(it.duration_s);
+  });
 
   it("gives each later planned trip on the same path the next live bus", () => {
     const later = trip(walk(null, "s1", 30, 5), ride("oasa:3", "bus", "s1", "s2", 35, 20), walk("s2", null, 55, 4));

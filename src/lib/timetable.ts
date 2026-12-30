@@ -65,7 +65,8 @@ export interface TimetableView { items: { t: string; state: RunState; seen?: boo
 // The runs of one direction at `nowMin` (athensClock): the next three marked, a missed one apart from
 // the others gone. A confirmed departure is gone whatever the clock says (the hour repeated when clocks
 // go back). An unseen run is not missed until its scheduled time has passed. "24:10" (GTFS style, after midnight)
-// shows as "00:10". `missed` false (a citybus.gr city: we
+// shows as "00:10". Before 03:00 on a new calendar day's schedule, its "24:xx" runs belong to the next
+// service day (~24 h away), so they stay "later" instead of being marked "next". `missed` false (a citybus.gr city: we
 // see only some of the buses, so a run with no bus seen is not known, never missed): seen false reads as
 // no flag.
 export function timetableView(dir: ScheduleDirection, nowMin: number, next = 3, missed = true): TimetableView {
@@ -77,7 +78,8 @@ export function timetableView(dir: ScheduleDirection, nowMin: number, next = 3, 
     const min = h * 60 + m;
     const t = `${String(h % 24).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
     const seen = flag(d);
-    const state: RunState = min < nowMin || seen != null ? (seen === false ? "missed" : "gone") : left-- > 0 ? "next" : "later";
+    const nextDay = nowMin < 180 && min >= 24 * 60;
+    const state: RunState = min < nowMin || seen != null ? (seen === false ? "missed" : "gone") : !nextDay && left-- > 0 ? "next" : "later";
     return { t, state, ...(seen ? { seen } : {}), ...(d.live ? { live: true } : {}) };
   });
   const known = dir.departures.filter(d => flag(d) != null);

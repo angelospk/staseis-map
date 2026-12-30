@@ -90,21 +90,21 @@
   // «Όλες οι γραμμές εδώ» of the favourites panel opens the stop with all its lines (ref "all").
   $effect(() => { void i; alertFor = null; const t = untrack(() => app.stack.at(-1)); all = t?.kind === "stop" && t.ref === "all"; });
   const alertLines = $derived(app.cityInfo.alerts && ix && i != null ? alertLinesAt(ix, i) : []);   // the bot watches only some cities
-  function bell(g: ArrivalGroup) {
+  function bell(g: { line: string; headsign: string; variant?: string; times?: ArrivalTime[] }) {
     const l = alertLines.find(x => x.line === g.line);
     if (!l) return;
     const same = l.variants.filter(v => v.id === g.variant);
-    const first = board?.arrivals.filter(x => x.line === g.line && x.headsign === g.headsign && x.source !== "schedule")
+    const first = board?.arrivals.filter(x => x.line === g.line && x.headsign === g.headsign)
       .sort((x, y) => x.at - y.at)[0];
-    alertFor = { line: g.line, headsign: g.headsign, toward: dest(g).to, lines: [{ line: g.line, variants: same.length ? same : l.variants }],
-      etaAt: first?.at ?? app.serverNow / 1000 + (g.times[0].here ? 0 : g.times[0].min * 60) };
+    const etaAt = first?.at ?? (g.times?.[0] ? app.serverNow / 1000 + (g.times[0].here ? 0 : g.times[0].min * 60) : null);
+    alertFor = { line: g.line, headsign: g.headsign, toward: dest(g).to, lines: [{ line: g.line, variants: same.length ? same : l.variants }], etaAt };
   }
   // The opened sheet's arrival time: the refreshed board's next same-direction bus while it is fresh, else the first one.
   const alertEtaAt = $derived.by(() => {
     const a = alertFor;
     if (!a?.line) return null;
     const cur = board?.arrivals
-      .filter(x => x.line === a.line && x.headsign === a.headsign && x.source !== "schedule" && x.at >= app.serverNow / 1000 - 60)
+      .filter(x => x.line === a.line && x.headsign === a.headsign && x.at >= app.serverNow / 1000 - 60)
       .sort((x, y) => x.at - y.at)[0];
     return cur ? cur.at : a.etaAt ?? null;
   });
@@ -120,16 +120,16 @@
   const shown = $derived(showAll ? groups : split.mine);
   const also = $derived(showAll ? [] : split.also.slice(0, 4));
 
-  // The lines shown with no bus on its way: how often they usually pass now (backend rev 18, map#24), grey,
-  // never mixed with the live rows; the rest as chips. citybus.gr cities have no "usual": their timetable times.
-  const usual = $derived(board ? boardFallback(board, app.cityInfo.gtfsHost === "citybus.gr", now)
+  // The lines shown with no bus on its way: upcoming scheduled runs for every city, then the usual
+  // headway/time (backend rev 18, map#24), grey, never mixed with the live rows; the rest as chips.
+  const fallback = $derived(board ? boardFallback(board, app.cityInfo.gtfsHost === "citybus.gr", now)
     .filter(u => showAll || mine.includes(u.line)) : []);
   // The first arrival time on screen (etaPing.ts): a live row, or a timetable time where the city has only those.
   $effect(() => {
-    const times = shown.length + also.length || (app.cityInfo.gtfsHost === "citybus.gr" && usual.length);
+    const times = shown.length + also.length || (app.cityInfo.gtfsHost === "citybus.gr" && fallback.length);
     if (times && top) firstEta(landedOn(top.id) ? "link" : "card");
   });
-  const quiet = $derived(lines.filter(l => (showAll || mine.includes(l.line)) && !groups.some(g => g.line === l.line) && !usual.some(u => u.line === l.line)));
+  const quiet = $derived(lines.filter(l => (showAll || mine.includes(l.line)) && !groups.some(g => g.line === l.line) && !fallback.some(u => u.line === l.line)));
   const big = (t: ArrivalTime) => (t.here ? "τώρα" : timeText(t));
   // Where a row's bus runs to: its variant's end from the map data (trips*.json d.h); on a loop, after the turn,
   // back to the start (headTo). A row with no variant: the end of the line's variants here, else the headsign.
@@ -244,7 +244,8 @@
       </div>
       {#if alertLines.length}
         <button type="button" class="bell" class:on={!!alertFor && !alertFor.line} title="Ειδοποίηση άφιξης σε αυτή τη στάση"
-          aria-label="Ειδοποίηση άφιξης στη στάση {name}" onclick={() => (alertFor = { lines: alertLines, ticked: mine })}><Bell /></button>
+          aria-label="Ειδοποίηση άφιξης στη στάση {name}"
+          onclick={() => (alertFor = { lines: alertLines, ticked: mine.length ? mine : undefined })}><Bell /></button>
       {/if}
       {#if favId && (stop || board)}
         <button type="button" class="starbtn" class:starred aria-pressed={starred} title={starred ? "Αφαίρεση από τις αγαπημένες" : "Προσθήκη στις αγαπημένες"}
@@ -320,14 +321,18 @@
           <li><button type="button" class="row all" onclick={() => (all = true)}>Όλες οι γραμμές της στάσης ({lines.length}) ›</button></li>
         </ul>
       {/if}
-      {#if usual.length}
+      {#if fallback.length}
         <ul class="usual" aria-label={coverageKnown ? "Χωρίς λεωφορείο κοντά τώρα" : "Πρόγραμμα"}>
-          {#each usual as u (u.line + u.headsign)}
+          {#each fallback as u (u.line + u.headsign)}
             {@const d = destOf(u)}
-            <li><button type="button" class="row" onclick={() => app.openLineAt(u.line, variantsOf(u.line))}>
-              {@render chip(u.line)}
-              <span class="mid"><span class="to" title={u.headsign}>→ {d.to}{#if d.back}{" (επιστροφή)"}{/if}</span><small>{u.text}</small></span>
-            </button></li>
+            <li>
+              <button type="button" class="row" onclick={() => app.openLineAt(u.line, u.variant ? [u.variant] : variantsOf(u.line))}>
+                {@render chip(u.line)}
+                <span class="mid"><span class="to" title={u.headsign}>→ {d.to}{#if d.back}{" (επιστροφή)"}{/if}</span><small>{u.text}</small></span>
+              </button>
+              {#if alertLines.some(l => l.line === u.line)}<button type="button" class="bell" class:on={alertFor?.line === u.line}
+                title="Ειδοποίηση για το {u.line}" aria-label="Ειδοποίηση άφιξης για το {u.line} στη στάση {name}" onclick={() => bell(u)}><Bell /></button>{/if}
+            </li>
           {/each}
         </ul>
       {/if}
@@ -424,7 +429,7 @@
   .also .all { justify-content: center; border-top: 1px solid var(--border); color: var(--accent); font-weight: 600; }
   .tick { margin-right: 4px; vertical-align: -1px; }
   .usual { margin-top: 8px; }
-  .usual li { border-bottom: 1px solid var(--border); }
+  .usual li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
   .usual .row { min-height: 48px; }
   .usual .to { color: var(--muted); font-weight: 500; }
   .usual small { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.3; white-space: normal; }

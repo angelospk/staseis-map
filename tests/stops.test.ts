@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrivalGroups, etaSpoken, etaView, rangeText, timeText, toward, headTo, linesAt, busStopsFC, stopIndex, twins, alertLinesAt, arrivalNote, stopBack, mineFirst, boardLines, linesToWarm, usualRows, scheduleRows, signCode, type StopArrival, type Usual, type ArrivalGroup } from "../src/lib/stops";
+import { arrivalGroups, etaSpoken, etaView, rangeText, timeText, toward, headTo, linesAt, busStopsFC, stopIndex, twins, alertLinesAt, arrivalNote, stopBack, mineFirst, boardLines, linesToWarm, usualRows, scheduleRows, boardFallback, signCode, type StopArrival, type Usual, type ArrivalGroup } from "../src/lib/stops";
 import range from "./fixtures/stop-range-v1.json";
 import type { TripIndex } from "../src/lib/trip";
 
@@ -387,5 +387,43 @@ describe("scheduleRows (citybus.gr cities: timetable runs with no bus)", () => {
   it("on a loop, the return leg: the variant it keeps leads headTo back to the start", () => {
     const r = scheduleRows([s("L", [23, 0], { variant: "v", headsign: "ΣΤ. ΚΟΡΩΠΙ - ΑΥΛΑΚΙ" })], [], now)[0];
     expect(headTo(loop, r.line, r.variant, 3, r.headsign)).toEqual({ to: "ΣΤ. ΚΟΡΩΠΙ", back: true });
+  });
+});
+
+describe("boardFallback (scheduled departures for every city)", () => {
+  const now = Date.UTC(2026, 10, 7, 20, 54);   // 22:54 in Athens
+  const nowSec = now / 1000;
+  const arr = (line: string, headsign: string, atS: number, source: StopArrival["source"], o: Partial<StopArrival> = {}): StopArrival => ({
+    line, headsign, variant: `${line}-v`, vehicle: source === "live" ? "1" : "", eta_s: Math.max(0, atS - nowSec),
+    at: atS, delay_s: 0, position_at: 0, source, ...o,
+  });
+  const usual = (line: string, headway = 15): Usual => ({
+    line, headsign: "ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ", day_type: "weekday", days: 9,
+    headway_min: headway, next_hour_headway_min: null, next_at: null, spread_s: null,
+  });
+  const base = { stop: { id: "1", name: "Σ", lat: 0, lon: 0 }, lines: ["040", "608", "10"], updated_at: nowSec };
+
+  it("shows OASA scheduled runs when a line has no live bus and keeps usual only for the rest", () => {
+    const board = {
+      ...base,
+      arrivals: [
+        arr("040", "ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ", nowSec + 300, "schedule"),
+        arr("040", "ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ", nowSec + 900, "schedule"),
+        arr("10", "ΧΑΛΑΝΔΡΙ", nowSec + 120, "live"),
+        arr("608", "ΓΑΛΑΤΣΙ", nowSec + 900, "schedule", { at: nowSec - 60 }),   // already gone
+      ],
+      usual: [usual("040"), usual("10"), usual("608", 20)],
+    };
+    const rows = boardFallback(board, false, now);
+    expect(rows.filter(r => r.line === "040")).toEqual([
+      { line: "040", headsign: "ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ", variant: "040-v", text: "Κατά πρόγραμμα 22:59, 23:09 · όχι live" },
+    ]);
+    expect(rows.find(r => r.line === "608")).toMatchObject({ text: "Συνήθως περνά κάθε ~20′ τέτοια ώρα" });
+    expect(rows.some(r => r.line === "10")).toBe(false);
+  });
+
+  it("keeps usual rows for citybus.gr too only when no scheduled run is left", () => {
+    const board = { ...base, arrivals: [], usual: [usual("040")] };
+    expect(boardFallback(board, true, now).map(r => r.line)).toEqual(["040"]);
   });
 });

@@ -86,6 +86,18 @@ describe("timetableView", () => {
     expect(v.items.map(i => i.t)).toEqual(["23:50", "00:10", "01:05"]);
     expect(v.items.map(i => i.state)).toEqual(["next", "next", "next"]);
   });
+  it("does not mark a new calendar day's 24:xx runs as next 24 hours early", () => {
+    const v = timetableView(dir("Χ", [["03:10"], ["24:40"], ["25:05"]]), 30);   // 00:30, today's schedule
+    expect(v.items.map(i => i.t)).toEqual(["03:10", "00:40", "01:05"]);
+    expect(v.items.map(i => i.state)).toEqual(["next", "later", "later"]);
+    expect(timetableView(dir("Χ", [["24:40"]]), 30).items[0].state).toBe("later");
+  });
+  it("keeps yesterday's 24:xx runs next after midnight (athensClock before 03:00)", () => {
+    const nowMs = Date.UTC(2026, 9, 28, 22, 30);   // 00:30 Athens on 2026-10-29
+    const nowMin = athensClock(nowMs, "2026-10-28");
+    expect(nowMin).toBe(24 * 60 + 30);
+    expect(timetableView(dir("Χ", [["24:40"]]), nowMin).items[0].state).toBe("next");
+  });
   it("only a confirmed departure overrides the clock when clocks go back", () => {
     const v = timetableView(dir("Χ", [["03:30", true], ["03:45", false], ["04:00"]]), 3 * 60 + 10);
     expect(v.items.map(i => i.state)).toEqual(["gone", "next", "next"]);

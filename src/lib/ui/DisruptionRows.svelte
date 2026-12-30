@@ -2,7 +2,7 @@
   // A card's service disruptions (disruptions.ts), one short row each: «(warn icon) Εκτροπή 724 · 2/11–3/11   ΟΑΣΑ ›».
   // The whole row opens the notice: the title alone does not say what changes (contract). lines: the card's lines;
   // a stop card names which of them the notice is about.
-  import { dateRange, shortTitle, type Disruption } from "../disruptions";
+  import { alertImpact, alertSafeUrl, dateRange, shortTitle, type Disruption } from "../disruptions";
   import Icon from "./Icon.svelte";
 
   let { alerts, lines = [] }: { alerts: Disruption[]; lines?: string[] } = $props();
@@ -14,9 +14,14 @@
     {#each alerts as a (a.id)}
       {@const which = a.lines.filter(l => lines.includes(l)).map(native).join(", ")}
       {@const when = dateRange(a)}
+      {@const href = alertSafeUrl(a.url)}
+      {@const impact = alertImpact(a)}
       <li><details><summary><span class="t"><Icon name="warn" size={13} /> <b class="tag">{shortTitle(a)}</b>{which ? ` ${which}` : ""}{when ? ` · ${when}` : ""}</span>
         <span class="src" aria-hidden="true">›</span></summary>
-        <p>{a.title} <a href={a.url} target="_blank" rel="noopener">{a.source === "oasa" ? "ΟΑΣΑ" : "Πηγή"} ›</a></p>
+        <p>{a.title}{#if href} <a href={href} target="_blank" rel="noopener">{a.source === "oasa" ? "ΟΑΣΑ" : "Πηγή"} ›</a>{/if}</p>
+        {#if impact === "diversion"}
+          <p class="hint">Ο χάρτης δείχνει την κανονική διαδρομή — ο ΟΑΣΑ δεν παρέχει γεωμετρία εκτροπής.</p>
+        {/if}
       </details></li>
     {/each}
   </ul>
@@ -29,6 +34,7 @@
   summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; cursor: pointer; }
   .tag { font-weight: 700; }
   details p { margin: 0; padding: 0 10px 9px 31px; color: var(--muted); font-size: 12px; }
+  details p + p { padding-top: 0; margin-top: -4px; }
   details p a { color: var(--accent); }
   a { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: 8px; background: var(--warn-bg);
     color: var(--fg); font-size: 13px; text-decoration: none; }

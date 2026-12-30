@@ -36,6 +36,7 @@
   type Field = "from" | "to";
   const FIELDS = ["from", "to"] as const;
   const RADII = [300, 500, 800, 1000, 1500];
+  const TOO_CLOSE_M = 300;
   const ME = "Η θέση μου";
   const phone = () => matchMedia("(max-width: 719px)").matches;
 
@@ -286,6 +287,7 @@
       picked = null;
       planSel = null;
       departAt = departure = null;
+      last = false;
       ends = { from: { text: "", place: null }, to: { text: "", place: null } };
       err = null;
     });
@@ -298,7 +300,7 @@
 
   // Both ends set: the lines, applied to the map at once (a new trip replaces the picks).
   const from = $derived(ends.from.place), to = $derived(ends.to.place);
-  const tooClose = $derived(!!from && !!to && Math.min(...from.pts.flatMap(a => to.pts.map(b => distM(a, b)))) < radius);
+  const tooClose = $derived(!!from && !!to && Math.min(...from.pts.flatMap(a => to.pts.map(b => distM(a, b)))) < TOO_CLOSE_M);
   const trips = $derived(busOn && data && from && to && !tooClose ? findTrips(data.ix, from.pts, to.pts, radius, data.known) : null);
   // With one change: when no line goes without, or a change saves 10 minutes.
   const xfers = $derived.by((): TripTransfer[] => {
@@ -336,9 +338,16 @@
   let departAt = $state<string | null>(null);
   const nowS = $derived(app.serverMinute / 1000);
   let departure = $state<number | null>(null);
+  let last = $state(false);
   function setDeparture(time: string | null) {
+    last = false;
     departAt = time;
     departure = time ? departAfter(time, nowS) : null;
+  }
+  function setLast() {
+    last = true;
+    departAt = null;
+    departure = null;
   }
   const departureDay = $derived.by(() => {
     const at = departure;
@@ -363,7 +372,7 @@
   // The rider's modes (Athens): the plan is asked, and kept, for them.
   // The trip whose steps show (its key); null: the list.
   let detail = $state<string | null>(null);
-  const planKey = $derived(from && to && !anyEnd && !tooClose ? JSON.stringify([centre(from.pts), centre(to.pts), departure, modesParam(modes)]) : null);
+  const planKey = $derived(from && to && !anyEnd && !tooClose ? JSON.stringify([centre(from.pts), centre(to.pts), departure, modesParam(modes), last]) : null);
   // A line instead of the timed trip on the map: planSel stays, so the first trip does not come back as a preview.
   function leavePlan() {
     if (app.tripPlan) { app.tripPlan = null; app.tripStops = []; }
@@ -380,12 +389,12 @@
       if (plan?.key !== key) { plan = null; detail = null; later = { busy: false, failed: false }; }
     });
     if (!key) return;
-    const [a, b, at, only] = JSON.parse(key) as [Pt, Pt, number | null, string];
+    const [a, b, at, only, isLast] = JSON.parse(key) as [Pt, Pt, number | null, string, boolean];
     const after = at ?? undefined;
     const ctl = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
     if (planTry.key !== key) planTry = { key, n: 0 };
-    getJSON(planUrl(API_BASE, a, b, after) + only, ctl.signal).then(res => {
+    getJSON(planUrl(API_BASE, a, b, after, isLast) + only, ctl.signal).then(res => {
       if (ctl.signal.aborted) return;
       const r = res.status === 200 ? parsePlan(res.body) : null;
       if (r) { plan = { key, r }; planFail = null; return; }
@@ -412,7 +421,7 @@
   const BOARD_POLL_MS = 30_000, BOARD_STOPS = 16, BOARD_WAIT_MS = 2500;
   let boards = $state.raw<{ key: string; by: Record<string, Arrival[]> } | null>(null);
   let order = $state.raw<{ key: string; n: number; its: string[] } | null>(null);
-  const live = $derived(departure == null);
+  const live = $derived(departure == null && !last);
   const ridden = $derived(plan ? filterModes(plan.r, modes).itineraries : []);
   const stopsKey = $derived(plan && live ? JSON.stringify([plan.key, boardStops(ridden).slice(0, BOARD_STOPS)]) : null);
   // The arrivals are in (or none are asked for): only then is a first trip drawn and ranked.
@@ -485,7 +494,7 @@
     return next;
   });
   $effect(() => {
-    if (departure == null && plan && !planRows.length && !detail && plan.r.itineraries.length && plan.r.after < nowS - 60) untrack(() => { plan = null; planGen++; });   // one request, not one a second
+    if (departure == null && !last && plan && !planRows.length && !detail && plan.r.itineraries.length && plan.r.after < nowS - 60) untrack(() => { plan = null; planGen++; });   // one request, not one a second
   });
   // loading: asked, no answer yet; ok: timed trips to show; none: the backend has none (or failed): the lines show.
   const planState = $derived<"off" | "loading" | "ok" | "none">(
@@ -549,7 +558,7 @@
   let later = $state({ busy: false, failed: false });
   function loadLater() {
     const p = plan, after = p && laterAfter(p.r);
-    if (!p || after == null || later.busy) return;
+    if (!p || after == null || later.busy || last) return;
     const [a, b, , only] = JSON.parse(p.key) as [Pt, Pt, number | null, string];
     later = { busy: true, failed: false };
     getJSON(planUrl(API_BASE, a, b, after) + only).then(res => {
@@ -1177,13 +1186,15 @@
         <RadioGroup
           class="depart-seg"
           label="Πότε φεύγεις"
-          value={departAt ? "at" : "now"}
+          value={last ? "last" : departAt ? "at" : "now"}
           options={[
             { value: "now", label: "Τώρα" },
             { value: "at", label: "Αναχώρηση στις", extra: departTimeInput },
+            { value: "last", label: "Τελευταίο" },
           ]}
           onchange={v => {
             if (v === "now") setDeparture(null);
+            else if (v === "last") setLast();
             else if (!departAt) setDeparture(soonHHMM());
           }}
         />
@@ -1203,6 +1214,17 @@
 
     <!-- A timed trip by metro or tram already holds it (the backend plans it): the estimate shows until one does. -->
     {#if byMetro && modes.includes(byMetro.line.startsWith("T") ? "tram" : "metro") && !hasRail(planRows) && planState !== "loading"}<p class="metro"><Icon name="metro" /> Με {byMetro.line}: {byMetro.from} → {byMetro.to}{#if byMetro.walk >= 50} · περπάτημα {metres(byMetro.walk)}{/if}. Συνήθως πιο γρήγορα από το λεωφορείο.</p>{/if}
+
+    {#if plan?.r.walk_only && to}
+      {@const w = plan.r.walk_only}
+      {@const walkMin = Math.max(1, Math.round(w.duration_s / 60))}
+      <a class="walkonly" href={walkUrl(centre(to.pts))} target="_blank" rel="noopener"
+        aria-label="Με τα πόδια ως {to.label}, στο Google Maps">
+        <span class="wl-icon"><Icon name="walk" size={18} /></span>
+        <span class="mid"><b>Με τα πόδια</b><small>{metres(w.distance_m)} · περίπου {walkMin}′</small></span>
+        <span class="when-end"><b class="tnum">{walkMin}′</b></span>
+      </a>
+    {/if}
 
     {#if planState === "loading"}
       <h3 class="sub">Επόμενες διαδρομές</h3>
@@ -1248,7 +1270,7 @@
           </li>
         {/each}
       </ol>
-      {#if !plan?.r.last}
+      {#if !plan?.r.last && !last}
         <button type="button" class="later" disabled={later.busy} onclick={loadLater}>{later.busy ? "Αναζήτηση…" : later.failed ? "Αργότερα · δοκίμασε ξανά" : "Αργότερα"}</button>
       {/if}
       {#if others && (others.trips.length || others.xfers.length)}
@@ -1470,6 +1492,16 @@
   @media (pointer: coarse) { .when :global(.seg.depart-seg .seg-item input), .radius select { font-size: 16px; } }
 
   .sub { margin: 16px 0 0; font-size: 12px; color: var(--muted); font-weight: 600; }
+
+  /* A walking-only option from /v2/plan (≤ 1 km): one quiet row above the timed trips. */
+  .walkonly { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; margin-top: 8px; padding: 8px;
+    border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: var(--fg); text-decoration: none; }
+  .walkonly:hover { border-color: var(--muted); }
+  .walkonly:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .wl-icon { display: grid; place-items: center; min-height: 44px; border-radius: var(--r-sm); background: var(--control); color: var(--muted); }
+  .walkonly .mid b { font-size: 13px; }
+  .walkonly .mid small { color: var(--muted); font-size: 12px; }
+  .walkonly .when-end b { font-size: 15px; }
 
   /* The timed trips: one compact row each — when to leave, what to ride, when you arrive. */
   .cards { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }

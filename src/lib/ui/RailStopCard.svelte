@@ -15,6 +15,7 @@
   import { firstEta, landedOn } from "../etaPing";
   import { walkUrl } from "../maps";
   import { cachedMetroExits, loadMetroExits, type MetroExits } from "../metroExits";
+  import { stopEnglishName } from "../translit";
 
   let { app }: { app: AppState } = $props();
 
@@ -56,6 +57,11 @@
 
   const MODES: Record<string, string> = { metro: "Μετρό", tram: "Τραμ", suburban: "Προαστιακός" };
   const modeText = $derived([...new Set(board?.stop.modes ?? [])].map(m => MODES[m] ?? m).join(" · "));
+  const enName = $derived.by(() => {
+    const stop = board?.stop, raw = stop?.name_en?.trim();
+    if (!stop || !raw) return "";
+    return stopEnglishName(stop.name, raw) === raw ? raw : "";
+  });
   const patterns = $derived(Object.fromEntries(Object.entries(details).map(([l, d]) => [l, d.patterns])) as Record<string, V2Pattern[]>);
   const stops = $derived(Object.assign({}, ...Object.values(details).map(d => d.stops)) as Record<string, V2Stop>);
   const rows = $derived(board ? stopRows(board.arrivals, app.serverTick / 1000, patterns, stops) : []);
@@ -118,7 +124,10 @@
   <CardSheet {app} key={card.id} closeOnEscape={!alertFor} starred={!!st && app.isFavStop(st.id)} starLabel={st && app.isFavStop(st.id) ? "Αφαίρεση από τις αγαπημένες" : "Προσθήκη στις αγαπημένες"}
     onstar={st ? () => app.toggleFavStop({ id: st.id, name: st.name, lat: st.lat, lon: st.lon }) : undefined}>
     {#snippet header()}
-      <h2 class="stopname">{board?.stop.name ?? card.title ?? ""}</h2>
+      <div class="ht">
+        <h2 class="stopname">{board?.stop.name ?? card.title ?? ""}</h2>
+        {#if enName}<p class="enname">{enName}</p>{/if}
+      </div>
       {#if modeText}<span class="fresh">{modeText}</span>{/if}
     {/snippet}
     {#if st && app.cityInfo.plan}
@@ -206,7 +215,10 @@
     font-weight: 600; cursor: pointer; white-space: nowrap; }
   .acts button:hover { background: var(--control-hover); }
   .note { margin: 4px 0 2px; font-size: 11px; color: var(--muted); }
-  .stopname { color: var(--fg); font-size: 15px; font-weight: 700; }
+  .ht { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .stopname { flex: none; width: 100%; color: var(--fg); font-size: 15px; font-weight: 700; }
+  .enname { margin: 1px 0 0; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.2;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rows { list-style: none; margin: 0; padding: 0; }
   .rows li { display: flex; align-items: center; gap: 2px; }
   .rows .go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 4px; margin: 0 0 0 -4px; border: 0;

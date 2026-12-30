@@ -30,6 +30,7 @@
   } = $props();
 
   const ALERT_S = 2 * 3600;
+  const NEXT_ALERT_S = 12 * 3600;
   const BOT = "oasa_bus_bot";
   const WALK_KEY = "alertWalkMin";
 
@@ -203,7 +204,7 @@
       }
     }
     const ix = d.ix;
-    const until = push ? push.until ?? 0 : Math.floor(app.serverMs() / 1000) + ALERT_S;
+    const until = push ? push.until ?? 0 : Math.floor(app.serverMs() / 1000) + (etaAt == null ? NEXT_ALERT_S : ALERT_S);
     app.setAlert({
       n: isLeave ? w! + margin : n, until, label, everyBus: eb, ...(isRep && r ? { rep: r } : {}),
       ...(isLeave ? { kind: "leave" as const, marginMin: margin, walkMin: w!, ...(stopPt && { at: stopPt }) } : {}),
@@ -324,6 +325,10 @@
       <p class="note">Η επανάληψη ισχύει κάθε εβδομάδα στις ώρες που διάλεξες.
         {#if pushable}Με ειδοποίηση: και με κλειστή σελίδα.{/if}
         {#if tg}Στο Telegram (@{BOT}): σου γράφει μόνο σε αυτές τις ώρες· /list δείχνει τις ειδοποιήσεις σου και τις σταματάει.{/if}</p>
+    {:else if etaAt == null}
+      <p class="note">Θα ειδοποιηθείς μόλις πλησιάσει το επόμενο δρομολόγιο · ισχύει έως 12 ώρες.
+        {#if canPush()}Και με κλειστή σελίδα ή κλειδωμένη οθόνη.
+        {:else}Όσο η σελίδα είναι ανοιχτή{canNotify ? "" : ", μόνο μέσα στη σελίδα"}.{tg ? " Στο Telegram και με κλειδωμένη οθόνη." : ""}{/if}</p>
     {:else}
       <p class="note">Ισχύει για 2 ώρες,
         {#if canPush()}και με κλειστή σελίδα ή κλειδωμένη οθόνη.

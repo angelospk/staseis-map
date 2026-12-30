@@ -12,7 +12,7 @@ const lineStatic = { id: "622", variants: { A: { headsign: "", direction: 0, sha
   stops: Object.fromEntries(stops.map((id, k) => [id, { name: `ΣΤΑΣΗ ${k}`, lat: 38 + k / 100, lon: 23.7 }])) };
 const payload = encodeAlert(ix, 3, [{ line: "622", variants: [{ id: "A", i: 4 }] }])!;
 
-type Opts = { saved?: BotState; trips?: TripIndex; staticVer?: string; gate?: Promise<void>; failSave?: () => boolean; agency?: string };
+type Opts = { saved?: BotState; trips?: TripIndex; staticVer?: string; gate?: Promise<void>; failSave?: () => boolean; agency?: string; apns?: BotDeps["apns"] };
 function setup(opts: Opts = {}) {
   let now = T0;
   const sent: { method: string; body: Record<string, unknown> }[] = [];
@@ -26,6 +26,7 @@ function setup(opts: Opts = {}) {
   const deps: BotDeps = {
     urls: URLS,
     ...(opts.agency && { agency: opts.agency }),
+    ...(opts.apns && { apns: opts.apns }),
     now: () => now,
     sleep: async () => {},
     save: s => {
@@ -251,6 +252,18 @@ describe("Bot web push", () => {
     await t.bot.flush();
     expect(t.sent).toEqual([]);
     expect(t.pushed).toEqual([{ sub: sub(), data: { title: "622 → ΣΤΑΣΗ 4", body: "🚌 Το 622 είναι 3 στάσεις πριν από ΣΤΑΣΗ 4 (καθυστέρηση 3′).", tag: id } }]);
+  });
+
+  it("keeps an iPhone one-off alert's own end up to 12 hours away", async () => {
+    const token = "a1".repeat(32);
+    const request = async (seconds: number) => {
+      const t = setup({ apns: async () => ({ status: 200 }) });
+      const r = await post(t, { p: payload, apns: { token, env: "sandbox" }, until: T0 / 1000 + seconds });
+      expect(r.status).toBe(201);
+      return (r.body as { until: number }).until - T0 / 1000;
+    };
+    expect(await request(10 * 3600)).toBe(10 * 3600);
+    expect(await request(20 * 3600)).toBe(12 * 3600);
   });
 
   it("fires for the first bus only by default and ends the alert after its push", async () => {
