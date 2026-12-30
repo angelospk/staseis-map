@@ -4,7 +4,7 @@
   // a bell for this line at this stop and walking directions in the phone's map. Icons say what words used to.
   import { untrack } from "svelte";
   import { fetchStop, peekStop, type CachedStopResult } from "../api";
-  import { alertLinesAt, arrivalGroups, etaSpoken, etaView, rangeText, scheduleRows, timeText, usualRows, type StopBoard } from "../stops";
+  import { alertLinesAt, arrivalGroups, etaSpoken, etaView, isAged, rangeText, scheduleRows, timeText, usualRows, type StopBoard } from "../stops";
   import { busStopCard } from "../legacy";
   import { lineArrivals, lineStopFor, walkDirectionsUrl } from "../lineStop";
   import { distM } from "../geo";
@@ -56,11 +56,13 @@
 
   // This line's buses here in the chosen direction; with none, how often it usually passes (citybus.gr: the timetable).
   const mine = $derived(board ? lineArrivals(board.arrivals, line, variants) : []);
-  const group = $derived(arrivalGroups(mine, now)[0]);
+  const group = $derived(arrivalGroups(mine, now, app.cityInfo.gtfsHost !== "citybus.gr")[0]);
   const usual = $derived(!board || group ? undefined : app.cityInfo.gtfsHost === "citybus.gr"
     ? scheduleRows(mine, [], now)[0] : usualRows(board.usual, [], now).find(u => u.line === line));
   const first = $derived(group?.times[0]);
-  const eta = $derived(first && etaView(first, old, app.cityId === "athens"));
+  // An old board, or an old GPS fix with no range from the server: an estimate, not a live time.
+  const guess = $derived(old || !app.browserOnline || (!!first && isAged(first) && first.low == null));
+  const eta = $derived(first && etaView(first, guess, app.cityId === "athens"));
   const spoken = $derived(eta && etaSpoken(eta));
   const late = $derived(first && !first.est && first.late >= 2 ? first.late : 0);   // an estimate has no delay to tell
 
@@ -79,8 +81,8 @@
     <div class="row">
       {#if first && eta}
         <span class="next" aria-live="polite">
-          <span class="dot" class:est={!!first.est || old} title={first.est || old ? "Εκτίμηση" : "Ζωντανά"} aria-hidden="true"></span>
-          <b>{#if spoken}<span class="sr">{!old && !first.est ? "ζωντανά: " : ""}{spoken}</span>{/if}<span aria-hidden={spoken ? "true" : undefined}>{rangeText(eta)}</span></b>
+          <span class="dot" class:est={!!first.est || guess} title={first.est || guess ? "Εκτίμηση" : "Ζωντανά"} aria-hidden="true"></span>
+          <b>{#if spoken}<span class="sr">{!guess && !first.est ? "ζωντανά: " : ""}{spoken}</span>{/if}<span aria-hidden={spoken ? "true" : undefined}>{rangeText(eta)}</span></b>
           {#if eta.waiting}<small class="wait">στην αφετηρία</small>{/if}
           {#if late}<span class="late" title="Καθυστέρηση">+{late}′</span>{/if}
           {#if group && group.times.length > 1}<small>{group.times.slice(1).map(timeText).join(" · ")}</small>{/if}

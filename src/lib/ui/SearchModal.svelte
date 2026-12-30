@@ -100,18 +100,27 @@
   );
   const statusText = $derived.by(() => {
     if (!isOpen) return "";
-    if (failed && !saveHomeMode) return "Δεν φόρτωσε η λίστα.";
+    if (failed && !saveHomeMode) return "";
     if (!saveHomeMode && loading && !empty) return "Φόρτωση…";
     if (empty) return "";
-    if (placesBusy && totalHits === 0) return "Αναζήτηση μερών…";
+    if (placesBusy) return "Αναζήτηση μερών…";
     if (totalHits === 0) {
       const short = query.trim().length < (kind === "places" || saveHomeMode ? 3 : 2);
       if (short && (kind === "all" || kind === "places" || saveHomeMode)) return "Γράψε λίγο ακόμα.";
       if (kind === "places" && chips.length) return "Τα μέρη δεν έχουν μέσο: πάτα «Όλα».";
       return `Τίποτα για «${query.trim()}».`;
     }
-    const base = totalHits === 1 ? "1 αποτέλεσμα" : `${totalHits} αποτελέσματα`;
-    return placesBusy ? `${base} (αναζήτηση μερών…)` : base;
+    return totalHits === 1 ? "1 αποτέλεσμα" : `${totalHits} αποτελέσματα`;
+  });
+  // Visible only when the status says something the rows do not (loading, short query, places hint, no result).
+  // Empty status and result counts stay in the DOM for screen readers but visually hidden (.sr).
+  const statusVisible = $derived.by(() => {
+    if (!isOpen) return false;
+    if (failed && !saveHomeMode) return false;
+    if (!saveHomeMode && loading && !empty) return true;
+    if (empty) return false;
+    if (placesBusy) return true;
+    return totalHits === 0;
   });
 
   // Opening (not a change of kind): a native modal dialog (the page behind it is inert), the indexes (once), the
@@ -242,11 +251,14 @@
   let dragY: number | null = null;
   let dragDelta = $state(0);
   let dragFromResults = false;
+  // At 200% the whole modal scrolls as well as .results: swiping down closes only at the very top of both.
+  const atTop = () => !!resultsEl && resultsEl.scrollTop <= 0
+    && ((resultsEl.closest(".modal") as HTMLElement | null)?.scrollTop ?? 0) <= 0;
   const swipeStart = (e: PointerEvent) => {
     const t = e.target as Element;
     if (t.closest("input")) { swipeY = null; return; }
     if (t.closest(".results")) {
-      swipeY = e.pointerType === "touch" && resultsEl && resultsEl.scrollTop <= 0 ? e.clientY : null;
+      swipeY = e.pointerType === "touch" && atTop() ? e.clientY : null;
       return;
     }
     swipeY = e.clientY;
@@ -254,7 +266,7 @@
   const swipeEnd = (e: PointerEvent) => { if (swipeY != null && e.clientY - swipeY > 80) close(); swipeY = null; };
   function bindResultsDrag(el: HTMLDivElement) {
     const onStart = (e: TouchEvent) => {
-      if (el.scrollTop <= 0 && e.touches.length === 1) {
+      if (atTop() && e.touches.length === 1) {
         dragY = e.touches[0].clientY;
         dragFromResults = true;
         dragDelta = 0;
@@ -266,7 +278,7 @@
     const onMove = (e: TouchEvent) => {
       if (dragY == null || !dragFromResults || e.touches.length !== 1) return;
       const dy = e.touches[0].clientY - dragY;
-      if (el.scrollTop > 0 || dy < 0) {
+      if (!atTop() || dy < 0) {
         dragY = null;
         dragDelta = 0;
         dragFromResults = false;
@@ -449,12 +461,9 @@
         {/each}
       </div>
       {/if}
-      <div class="sr" role="status" aria-live="polite" aria-atomic="true">{statusText}</div>
       <div class="results" bind:this={resultsEl} {@attach bindResultsDrag}>
         {#if failed && !saveHomeMode}
-          <p class="muted">Δεν φόρτωσε η λίστα. <button type="button" class="link" onclick={load}>Δοκίμασε ξανά</button></p>
-        {:else if !saveHomeMode && loading && !empty}
-          <p class="muted">Φόρτωση…</p>
+          <p class="muted" role="alert">Δεν φόρτωσε η λίστα. <button type="button" class="link" onclick={load}>Δοκίμασε ξανά</button></p>
         {/if}
 
         {#if hasResultsGrid}
@@ -558,14 +567,7 @@
           </div>
         {/if}
 
-        {#if !empty && (!loading || saveHomeMode)}
-          {#if placesBusy}
-            <p class="muted">Αναζήτηση μερών…</p>
-          {:else if !foundLines.length && !foundStops.length && !foundPlaces.length && !foundMuniLines.length && !foundMuniStops.length}
-            {@const short = query.trim().length < (kind === "places" || saveHomeMode ? 3 : 2)}
-            <p class="muted">{short && (kind === "all" || kind === "places" || saveHomeMode) ? "Γράψε λίγο ακόμα." : kind === "places" && chips.length ? "Τα μέρη δεν έχουν μέσο: πάτα «Όλα»." : `Τίποτα για «${query.trim()}».`}</p>
-          {/if}
-        {/if}
+        <p role="status" aria-live="polite" aria-atomic="true" class={statusVisible ? "muted" : "sr"}>{statusText}</p>
       </div>
     </div>
   {/if}
@@ -582,7 +584,7 @@
   .top, .seg, .chips { touch-action: none; }   /* the head is for the swipe down, not for panning */
   .field { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
   input { flex: 1; width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid transparent; border-radius: 10px;
-    background: var(--control); color: var(--fg); font: inherit; font-size: 16px; /* 16px stops iOS zooming on focus */ }
+    background: var(--control); color: var(--fg); font: inherit; font-size: max(16px, 1rem); /* 16px stops iOS zooming on focus */ }
   .field.has-q input { padding-right: 42px; }
   input::-webkit-search-cancel-button { display: none; -webkit-appearance: none; }
   input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
@@ -592,7 +594,7 @@
   .x { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
   .x:hover { background: var(--control); }
   .seg { display: flex; gap: 2px; margin-top: 12px; padding: 2px; border-radius: 10px; background: var(--control); }
-  .seg button { flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+  .seg button { flex: 1; min-height: 36px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: .8125rem; cursor: pointer; }
   .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .citysug { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
@@ -604,16 +606,16 @@
   .cityico { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
     background: var(--accent); color: var(--on-accent); }
   .citytxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .citytxt small { color: var(--accent); font-size: 12px; font-weight: 600; }
-  .citytxt b { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
-  .caps { color: var(--muted); font-size: 11px; }
-  .cityhit .chev { color: var(--accent); font-size: 24px; line-height: 1; }
+  .citytxt small { color: var(--accent); font-size: .75rem; font-weight: 600; }
+  .citytxt b { font-size: 1.125rem; font-weight: 800; letter-spacing: -0.01em; }
+  .caps { color: var(--muted); font-size: .6875rem; }
+  .cityhit .chev { color: var(--accent); font-size: 1.5rem; line-height: 1; }
   .chip { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px; border: 1px solid var(--border);
-    border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+    border-radius: 18px; background: none; color: inherit; font: inherit; font-size: .8125rem; cursor: pointer; }
   .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-  .results { flex: 1; min-height: 0; margin-top: 8px; overflow-y: auto; overscroll-behavior: contain; }
-  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .sec-hd { margin: 12px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .results { position: relative; flex: 1; min-height: 0; margin-top: 8px; overflow-y: auto; overscroll-behavior: contain; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sec-hd { margin: 12px 8px 4px; color: var(--muted); font-size: .75rem; font-weight: 600; }
   .row { display: flex; align-items: center; }
   .cell-pick { flex: 1; min-width: 0; display: flex; }
   .cell-act { flex: none; display: flex; }
@@ -621,25 +623,29 @@
     background: none; color: inherit; font: inherit; font-size: var(--fs-body); line-height: 1.35; text-align: left; cursor: pointer; }
   .pick:hover, .pick:global(.active) { background: var(--control); }
   /* The shared line badge (docs/design-unify-2026-11.md), as on the cards. */
-  .pill { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 30px; padding: 0 8px; border-radius: var(--r-sm);
+  .pill { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 30px; padding: 0 8px; border-radius: var(--r-sm);
     background: var(--c); color: var(--t); font-size: var(--fs-badge); font-weight: 800; font-variant-numeric: tabular-nums; }
   .pill.muni { --c: #6b5b8f; --t: #fff; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .name small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+  .name small { display: block; color: var(--muted); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; }
   .go-btn { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center;
     border: 0; border-radius: 8px; background: none; color: var(--accent); cursor: pointer; }
   .go-btn:hover { background: var(--control); }
   .modes { flex: none; display: inline-flex; justify-content: center; gap: 4px; min-width: 44px;   /* centred under the badges */
     color: var(--muted); }
-  .emoji { display: inline-grid; place-items: center; width: 30px; height: 30px; font-size: 21px; }
-  .star { flex: none; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
+  .emoji { display: inline-grid; place-items: center; width: 30px; height: 30px; font-size: 1.3125rem; }
+  .star { flex: none; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 1.125rem; cursor: pointer; }
   .star.on { color: var(--star); }
   .star:hover { background: var(--control); }
-  .more, .link { min-height: 40px; padding: 0 8px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .more, .link { min-height: 40px; padding: 0 8px; border: 0; background: none; color: var(--accent); font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; }
   .link { display: inline-flex; align-items: center; min-width: var(--target-min); min-height: var(--target-min); padding: 0 4px; }
-  .muted { margin: 8px; color: var(--muted); font-size: 13px; }
-  .save-prompt { margin: 8px 2px 0; color: var(--muted); font-size: 13px; }
+  .muted { margin: 8px; color: var(--muted); font-size: .8125rem; }
+  .save-prompt { margin: 8px 2px 0; color: var(--muted); font-size: .8125rem; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (pointer: coarse) {
+    .clear { width: 44px; height: 44px; right: 0; }
+    .seg button, .chip, .more { min-height: 44px; }
+  }
   @media (max-width: 719px) {
     dialog { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; border-radius: 0; }
     .modal { height: 100%; max-height: none; box-sizing: border-box;
@@ -648,5 +654,15 @@
     .chip :global(svg) { display: none; }   /* the five fit on one line; the icons are on the rows below */
     .handle { display: flex; justify-content: center; padding: 0 0 8px; touch-action: none; }
     .handle i { width: 36px; height: 4px; border-radius: 2px; background: var(--border); }
+  }
+  @container app (max-width: 16rem) {
+    .modal { overflow-y: auto; }
+    .top { position: sticky; top: 0; z-index: 1; background: var(--bg); }
+    .seg, .chips { touch-action: pan-y; }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; }
+    .results { flex: none; overflow: visible; }
+    .name, .name small { white-space: normal; overflow-wrap: anywhere; }
+    .pick:has(.pill) { flex-wrap: wrap; gap: 4px 12px; padding-block: 8px; }
+    .pick:has(.pill) .name { flex-basis: 100%; }
   }
 </style>

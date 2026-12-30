@@ -57,6 +57,16 @@ describe("findLines", () => {
     expect(ids(findLines(lines, "2", ["bus"]))).toEqual(["oasa:2"]);
     expect(ids(findLines(lines, "συνταγμα", ["tram", "bus"]))).toEqual(["oasa:040", "stasy:T6"]);
   });
+  it("returns nothing for garbage input like zzzz or foo", () => {
+    const extended = [...lines, line("oasa:0", "bus", null, "ΛΟΦΟΣ ΣΚΟΥΖΕ - ΟΜΟΝΟΙΑ")];
+    expect(findLines(extended, "zzzz", [])).toEqual([]);
+    expect(findLines(extended, "foo", [])).toEqual([]);
+  });
+  it("finds a Greek-labelled line by a Latin look-alike label", () => {
+    const extended = [...lines, line("oasa:Χ95", "bus", "Χ95", "ΣΥΝΤΑΓΜΑ - ΑΕΡΟΛ. ΑΘΗΝΩΝ")];
+    expect(ids(findLines(extended, "X95", []))).toEqual(["oasa:Χ95"]);
+    expect(ids(findLines(extended, "x95", []))).toEqual(["oasa:Χ95"]);
+  });
 });
 
 describe("findStops", () => {
@@ -154,6 +164,42 @@ describe("findStops", () => {
     samples.sort((a, b) => a - b);
     const medianMs = samples[Math.floor(samples.length / 2)];
     expect(medianMs).toBeLessThan(5);
+  });
+});
+
+describe("reliable search on the Athens stop index", () => {
+  const raw = JSON.parse(readFileSync(resolve(process.cwd(), "public/trips.json"), "utf8")) as {
+    s: [string, number, number, string][];
+  };
+  const athensStops: StopEntry[] = raw.s.map(([name, lat, lon, id]) => [`oasa:${id}`, name, lat, lon, ["bus"], []]);
+
+  it("finds no stop for garbage input", () => {
+    for (const q of ["zzzz", "zzz", "zz", "foo", "fooo", "xyz", "aaaa", "www", "asdfgh", "qwerty", "ζζζζ", "οοοο"])
+      expect(ids(findStops(athensStops, q, [])), q).toEqual([]);
+  });
+  it("still finds the stop for real names and typos", () => {
+    const nameHits = (q: string, name: string) => {
+      const r = findStops(athensStops, q, []);
+      expect(r.length, q).toBeGreaterThan(0);
+      expect(r.some(s => s[1].includes(name)), `${q} → ${name}`).toBe(true);
+    };
+    nameHits("syntgma", "ΣΥΝΤΑΓΜΑ");
+    nameHits("syntagma", "ΣΥΝΤΑΓΜΑ");
+    nameHits("syntagmaaa", "ΣΥΝΤΑΓΜΑ");
+    nameHits("omonoia", "ΟΜΟΝΟΙΑ");
+    nameHits("peiraias", "ΠΕΙΡΑΙΑΣ");
+    nameHits("kifissia", "ΚΗΦΙΣΙΑΣ");
+    nameHits("zoo", "ΖΩΟΔΟΧΟΥ");
+    nameHits("zoodochou", "ΖΩΟΔΟΧΟΥ");
+    nameHits("zodochou", "ΖΩΟΔΟΧΟΥ");
+    nameHits("proodou", "ΠΡΟΟΔΟΥ");
+    nameHits("alkinoou", "ΑΛΚΙΝΟΟΥ");
+  });
+  it("keeps the same answer for a doubled-letter query after a plain query", () => {
+    const first = ids(findStops(athensStops, "zoo", []));
+    expect(first.length).toBeGreaterThan(0);
+    expect(ids(findStops(athensStops, "syntagma", [])).length).toBeGreaterThan(0);
+    expect(ids(findStops(athensStops, "zoo", []))).toEqual(first);
   });
 });
 

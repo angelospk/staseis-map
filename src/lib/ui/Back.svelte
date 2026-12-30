@@ -15,8 +15,8 @@
 <style>
   .back {
     flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; min-height: 40px; padding: 0;
-    border: 0; border-radius: 8px; background: var(--control); color: var(--fg); font: inherit; font-size: 13px; cursor: pointer;
+    border: 0; border-radius: 8px; background: var(--control); color: var(--fg); font: inherit; font-size: .8125rem; cursor: pointer;
   }
-  .back span[aria-hidden] { font-size: 24px; line-height: 1; }
+  .back span[aria-hidden] { font-size: 1.5rem; line-height: 1; }
   .back:hover { background: var(--control-hover); }
 </style>

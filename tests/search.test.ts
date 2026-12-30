@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { damerauLevenshtein, damerauLevenshteinFolded, fold, greeklish, greeklishKeys, hasLatin } from "../src/lib/search";
+import { damerauLevenshtein, damerauLevenshteinFolded, fold, greeklish, greeklishKeys, hasLatin, keepsDoubles } from "../src/lib/search";
 
 // The Greek name and the Greeklish query fold to one key; a query matches the names whose key holds its own.
 const same = (greek: string, ...latin: string[]) => {
@@ -49,6 +49,27 @@ describe("greeklish", () => {
     expect(hasLatin("syntagma")).toBe(true);
     expect(hasLatin("Σύνταγμα")).toBe(false);
     expect(hasLatin("040")).toBe(false);
+  });
+});
+
+describe("keepsDoubles", () => {
+  it("is true for doubled Latin vowels, a letter three or more times, or one letter typed twice", () => {
+    for (const q of ["foo", "zoo", "zzzz", "zz", "syntagmaaa", "FOO"]) expect(keepsDoubles(q), q).toBe(true);
+  });
+  it("is false for doubled consonants, ordinary names, numbers and single letters", () => {
+    for (const q of ["kifissia", "kall", "ell", "syntagma", "040", "11", "z", ""]) expect(keepsDoubles(q), q).toBe(false);
+  });
+});
+
+describe("greeklish with doubles kept", () => {
+  it("keeps doubled letters only when doubles is true, with separate caches for the two forms", () => {
+    for (const [first, second] of [[false, true], [true, false]] as const) {
+      const expected = (doubles: boolean) => (doubles ? "zoodoxu" : "zodoxu");
+      expect(greeklish("ΖΩΟΔΟΧΟΥ", first)).toBe(expected(first));
+      expect(greeklish("ΖΩΟΔΟΧΟΥ", second)).toBe(expected(second));
+      expect(greeklish("ΖΩΟΔΟΧΟΥ", first)).toBe(expected(first));
+      expect(greeklish("ΖΩΟΔΟΧΟΥ", second)).toBe(expected(second));
+    }
   });
 });
 

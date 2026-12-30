@@ -199,7 +199,7 @@ test("AlertForm weekly repeat uses fieldset/legend and labels repH, repM, and re
   await page.getByRole("button", { name: /^Ειδοποίηση άφιξης για το 040/ }).click();
   const sheet = page.getByRole("dialog", { name: /Ειδοποίησέ με στο / });
   await expect(sheet).toBeVisible();
-  await sheet.getByRole("button", { name: /Κάθε εβδομάδα τέτοια ώρα;/ }).click();
+  await sheet.getByRole("button", { name: "Επανάληψη", exact: true }).click();
 
   const group = sheet.getByRole("group", { name: "Από" });
   await expect(group).toBeVisible();

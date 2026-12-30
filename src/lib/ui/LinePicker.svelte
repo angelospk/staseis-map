@@ -57,7 +57,7 @@
     <button type="button" class="find" onclick={onsearch}>
       <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
         <circle cx="8.5" cy="8.5" r="5.5" /><path d="M12.6 12.6L17 17" />
-      </svg><span class="lbl long">Στάση, γραμμή ή μέρος</span><span class="lbl short">Στάση, γραμμή ή μέρος</span><kbd>/</kbd>
+      </svg><span class="lbl long">Στάση, γραμμή ή μέρος</span><span class="lbl short">Αναζήτηση</span><kbd>/</kbd>
     </button>
   {/if}
 
@@ -96,30 +96,36 @@
   .picker:not(.chipped) .find { grid-column: 1; grid-row: 1; }
   .chipped .find { grid-column: 1 / -1; grid-row: 2; }
   .find { display: inline-flex; align-items: center; justify-self: start; gap: 6px; min-height: 36px; padding: 0 12px;
-    border: 0; border-radius: 999px; background: var(--control); color: var(--muted); font-size: 14px; cursor: pointer; }
+    border: 0; border-radius: 999px; background: var(--control); color: var(--muted); font-size: .875rem; cursor: pointer; }
   .find { max-width: 100%; }
   .find .lbl { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }   /* one line, even in a wide fallback font */
   .find:hover { background: var(--control-hover); }
-  .find kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted); font: 600 12px var(--mono, monospace); }
+  .find kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted); font: 600 .75rem var(--mono, monospace); }
   @media (max-width: 719px), (pointer: coarse) { .find kbd { display: none; } }
   /* On a phone the long label does not fit beside the panel's buttons (about 185 px for 165): a shorter one. Only one
      shows, so the button's name is the shown text. */
   .find .short { display: none; }
-  @media (max-width: 440px) { .find .long { display: none; } .find .short { display: inline; } }
+  @container app (max-width: 20rem) { .find .long { display: none; } .find .short { display: inline; } }
+  @media (pointer: coarse) { .find { min-height: 44px; } }
   .quick, .tip { grid-column: 1 / -1; }
   .chip { display: inline-flex; align-items: stretch; min-height: 32px; border-radius: 16px; background: var(--c); color: var(--t); }
   .chip button { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: inherit; cursor: pointer; }
   .chip .open { padding: 0 4px 0 10px; font-weight: 700; }
-  .chip .x { min-width: 28px; justify-content: center; padding: 0 8px 0 2px; opacity: .8; font-size: 15px; }
+  .chip .x { min-width: 28px; justify-content: center; padding: 0 8px 0 2px; opacity: .8; font-size: .9375rem; }
   .chip .x:hover { opacity: 1; }
   .chip .st { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
-    background: rgba(0, 0, 0, .3); font-size: 11px; }
-  .quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+    background: rgba(0, 0, 0, .3); font-size: .6875rem; }
+  .quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: .75rem; }
   .q { min-height: 32px; padding: 0 10px; border: 0; border-radius: 16px; background: var(--c, #3b5bdb); color: var(--t, #fff);
     font-weight: 700; cursor: pointer; }
   .fav { min-height: 32px; padding: 0 10px; border: 2px solid var(--c, #3b5bdb); border-radius: 16px; background: none;
     color: var(--fg); font-weight: 700; cursor: pointer; }
   .all { min-height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 16px; background: var(--control);
-    font-size: 12px; cursor: pointer; }
-  .tip { margin-top: 6px; color: var(--muted); font-size: 11px; }
+    font-size: .75rem; cursor: pointer; }
+  .tip { margin-top: 6px; color: var(--muted); font-size: .6875rem; }
+  @container app (max-width: 16rem) {
+    .picker { row-gap: 6px; }
+    .picker:not(.chipped) .find { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; }
+    .find { gap: 4px; padding: 0 10px; min-height: 44px; }
+  }
 </style>
