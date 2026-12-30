@@ -502,8 +502,8 @@ describe("AppState stop alert", () => {
 
   it("keeps hits until dismissed", () => {
     const app = new AppState();
-    app.alertHit({ line: "622", vehicle: "1", left: 2, stop: "s", delay_s: 60 }, "ΑΓΟΡΑ");
-    expect(app.hits.map(h => h.text)).toEqual(["Το 622 είναι 2 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 1′)."]);
+    app.alertHit({ line: "622", vehicle: "1", left: 2, stop: "s", delay_s: 120 }, "ΑΓΟΡΑ");
+    expect(app.hits.map(h => h.text)).toEqual(["Το 622 είναι 2 στάσεις πριν από ΑΓΟΡΑ (καθυστέρηση 2′)."]);
     app.dismissHit(app.hits[0].id);
     expect(app.hits).toEqual([]);
   });

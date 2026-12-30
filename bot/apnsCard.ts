@@ -3,7 +3,7 @@
 // (ios/StaseisLive/LiveCardAttributes.swift), key for key: title, text, sub, progress, chip, stale.
 
 import { hitText, type AlertHit } from "../src/lib/alerts";
-import { clock } from "../src/lib/format";
+import { clock, LATE_DELAY_THRESHOLD_S } from "../src/lib/format";
 import { titleCase } from "../src/lib/nearby";
 
 export type Lang = "el" | "en";
@@ -28,12 +28,12 @@ export const shortStop = (name: string) => {
   return t.length > STOP_MAX ? `${t.slice(0, STOP_MAX - 1).trimEnd()}…` : t;
 };
 
-const late = (d: number | null, lang: Lang) => (d ?? 0) >= 60 ? `+${Math.round(d! / 60)}′` : T[lang].onTime;
+const late = (d: number | null, lang: Lang) => (d ?? 0) >= LATE_DELAY_THRESHOLD_S ? `+${Math.round(d! / 60)}′` : T[lang].onTime;
 
 // The alert of a hit: the web push's title and body ("🚌 Το 622 είναι 3 στάσεις πριν από …"), in the app's language.
 export function hitAlert(h: AlertHit, stop: string, lang: Lang): { title: string; body: string } {
   if (lang === "el") return { title: T.el.title, body: `🚌 ${hitText(h, stop)}` };
-  const d = h.delay_s != null && h.delay_s >= 60 ? ` (${Math.round(h.delay_s / 60)}′ late)` : "";
+  const d = h.delay_s != null && h.delay_s >= LATE_DELAY_THRESHOLD_S ? ` (${Math.round(h.delay_s / 60)}′ late)` : "";
   return { title: T.en.title, body: h.left === 1 ? `🚌 The ${h.line} is coming: its next stop is ${stop}${d}.` : `🚌 The ${h.line} is ${h.left} stops before ${stop}${d}.` };
 }
 
@@ -52,7 +52,7 @@ export function ruleHitAlert(h: RuleHit, kind: "arrive" | "leave" | undefined, s
   if (kind === "leave") return el
     ? { title: `Φύγε τώρα για το ${h.line}`, body: `Για να είσαι στη στάση ${stop} πριν έρθει${em ? ` (σε ~${em}′)` : ""}.` }
     : { title: `Leave now for the ${h.line}`, body: `To be at ${stop} before it arrives${em ? ` (in ~${em} min)` : ""}.` };
-  const dm = h.delay_s != null && h.delay_s >= 60 ? Math.round(h.delay_s / 60) : null;
+  const dm = h.delay_s != null && h.delay_s >= LATE_DELAY_THRESHOLD_S ? Math.round(h.delay_s / 60) : null;
   const late = dm == null ? "" : el ? ` (καθυστέρηση ${dm}′)` : ` (${dm} min late)`;
   const title = `${h.line} → ${stop}`;
   if (h.left === 1) return { title, body: el ? `Το ${h.line} έρχεται: επόμενη στάση ${stop}${late}.` : `The ${h.line} is coming: next stop ${stop}${late}.` };
