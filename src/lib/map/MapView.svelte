@@ -1317,7 +1317,16 @@
     m.on("click", e => {
       cancelPendingPin();
       if (!loaded) return;   // the style is being replaced: our layers are not there to hit
-      if (app.tripFollow != null) return;
+      if (app.tripFollow != null) {
+        // While following, only a vehicle opens its card; an empty tap leaves the trip as it is.
+        if ((e.originalEvent.target as Element | null)?.closest?.(".bus")) return;
+        let train = nearestTrain(m, e.point, 4);
+        const city = train ? null : nearestCity(m, e.point);
+        if (!train && !city) train = nearestTrain(m, e.point, 12);
+        if (train) openTrain(train);
+        else if (city) openMapCard(busVehicleCard(String(city.properties.line), String(city.properties.id)));
+        return;
+      }
       // «Διάλεξε στον χάρτη»: the tap is a trip end, whatever is under it.
       if (app.mapPick) return app.pickOnMap([e.lngLat.lat, e.lngLat.lng]);
       // «Λάθος θέση;»: a tap puts the blue pin there (a tap on the pin itself does nothing); nothing else opens.
