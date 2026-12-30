@@ -1,5 +1,5 @@
 // The search box, on recorded answers (tests/e2e/net.ts).
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test, geocoder } from "./net";
 import tachyonAddress from "./fixtures/tachyon-address.json" with { type: "json" };
 
@@ -418,6 +418,14 @@ test("searching a city suggests switching to it and brings search back in the ne
 const shot = (page: Page, name: string) =>
   process.env.SHOT_DIR ? page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` }) : Promise.resolve();
 
+// A result count is announced by screen readers but must not show on screen.
+const expectStatusHidden = async (status: Locator) => {
+  await expect(status).toHaveClass(/\bsr\b/);
+  const box = await status.boundingBox();
+  expect(box?.width ?? 0).toBeLessThanOrEqual(1);
+  expect(box?.height ?? 0).toBeLessThanOrEqual(1);
+};
+
 test("garbage input finds nothing and says so once", async ({ page, net }) => {
   await net.replay("athens-search");
   if (process.env.SHOT_DIR) await page.setViewportSize({ width: 390, height: 844 });
@@ -446,6 +454,7 @@ test("a typo still finds the stop", async ({ page, net }) => {
   await dialog.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("syntgma");
   const status = dialog.getByRole("status");
   await expect(status).toHaveText(/αποτελέσματα/);
+  await expectStatusHidden(status);
   await expect(dialog.locator("button.pick").first()).toContainText("Σύνταγμα");
   await expect(dialog.getByText(/Τίποτα για/)).toHaveCount(0);
   await shot(page, "3-syntgma");
@@ -460,6 +469,7 @@ test("a city hit is not a no-result", async ({ page, net }) => {
   await dialog.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Πάτρα");
   const status = dialog.getByRole("status");
   await expect(status).toHaveText("1 αποτέλεσμα");
+  await expectStatusHidden(status);
   await expect(dialog.getByRole("button", { name: "Αλλαγή πόλης: Πάτρα" })).toBeVisible();
   await expect(dialog.getByText(/Τίποτα για/)).toHaveCount(0);
   await shot(page, "4-patra");
@@ -485,7 +495,9 @@ test("a long list does not scroll the dialog", async ({ page, net }) => {
   const dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
   await dialog.getByRole("button", { name: "Στάσεις" }).click();
   await dialog.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("ag");
-  await expect(dialog.getByRole("status")).toHaveText(/αποτελέσματα|αποτέλεσμα/);
+  const status = dialog.getByRole("status");
+  await expect(status).toHaveText(/αποτελέσματα|αποτέλεσμα/);
+  await expectStatusHidden(status);
   await expect(dialog.locator("button.pick").first()).toBeVisible();
   const dims = await dialog.evaluate(el => ({ sh: el.scrollHeight, ch: el.clientHeight }));
   expect(dims.sh).toBe(dims.ch);

@@ -112,7 +112,16 @@
     }
     return totalHits === 1 ? "1 αποτέλεσμα" : `${totalHits} αποτελέσματα`;
   });
-  const statusVisible = $derived(statusText !== "" && !statusText.includes("αποτέλεσμα"));
+  // Visible only when the status says something the rows do not (loading, short query, places hint, no result).
+  // Empty status and result counts stay in the DOM for screen readers but visually hidden (.sr).
+  const statusVisible = $derived.by(() => {
+    if (!isOpen) return false;
+    if (failed && !saveHomeMode) return false;
+    if (!saveHomeMode && loading && !empty) return true;
+    if (empty) return false;
+    if (placesBusy) return true;
+    return totalHits === 0;
+  });
 
   // Opening (not a change of kind): a native modal dialog (the page behind it is inert), the indexes (once), the
   // recent picks, the focus.
@@ -602,7 +611,7 @@
     border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
   .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .results { position: relative; flex: 1; min-height: 0; margin-top: 8px; overflow-y: auto; overscroll-behavior: contain; }
-  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .sec-hd { margin: 12px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
   .row { display: flex; align-items: center; }
   .cell-pick { flex: 1; min-width: 0; display: flex; }
