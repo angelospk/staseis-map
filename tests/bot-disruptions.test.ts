@@ -232,38 +232,105 @@ describe("favourite line disruption pushes", () => {
     ]) expect(validDisruptionState(bad)).toBe(false);
   });
 
-  it("delivers active STASY service_notices to subscribed metro/tram lines and deduplicates them", async () => {
+  it("delivers active OASA service_notices only during 09:00-cutoff, deduplicates multi-day, and isolates cooldown", async () => {
+    const oasaUrl = "https://www.oasa.gr/blog/holiday-hours/";
+    // 2027-01-15 00:00 Athens (UTC+2)
+    const midnightAthens = Date.UTC(2027, 0, 14, 22, 0, 0) / 1000;
+    const cutoffAthens = Date.UTC(2027, 0, 15, 21, 0, 0) / 1000; // 23:00 Athens
     const s = setup();
-    const stasyUrl = "https://www.stasy.gr/wp-content/uploads/2026/12/holiday.pdf";
     const serviceNotice = {
-      id: "stasy:new-year-eve-2026",
-      title: "STASY · Συχνότητα δρομολογίων",
-      url: stasyUrl,
+      id: "oasa:15269:bus-2027-01-15",
+      title: "Λειτουργία ΜΜΜ",
+      url: oasaUrl,
       from: "2027-01-15",
       until: "2027-01-15",
-      modes: ["metro", "tram"],
+      cutoff_at: cutoffAthens,
+      modes: ["bus", "trolley"],
     };
-    expect(s.add(["oasa:M2"])).toBe(201);
-    s.feed();
-    s.services({ ...serviceNotice, url: "https://www.stasy.gr.evil.example/x.pdf" });
-    await s.tick();
-    expect(s.sent).toHaveLength(0);
+    const at = (unix: number, notices: unknown[], serviceNotices: unknown[], lang: "el" | "en" = "el") => {
+      let now = unix;
+      const sent: ApnsPush[] = [];
+      let state: DisruptionState = {};
+      const service = new DisruptionPush({
+        now: () => now,
+        get: async () => ({ status: 200, body: { line_disruptions: { fetched_at: now, notices }, service_notices: serviceNotices } }),
+        save: (next) => { state = structuredClone(next); },
+        apns: async (p) => { sent.push(p); return { status: 200 }; },
+      }, state);
+      const rev = now * 1000;
+      expect(service.web({
+        method: "POST",
+        path,
+        authorization: "Bearer " + id,
+        body: { lines: ["oasa:040"], apns: { ...apns, lang }, revision: rev },
+      }).status).toBe(201);
+      return {
+        sent,
+        state: () => state,
+        tick: async (nextNow = now) => { now = nextNow; await service.tick(); },
+      };
+    };
 
-    s.services(serviceNotice);
-    await s.tick();
-    expect(s.sent).toHaveLength(1);
-    expect(s.sent[0]).toMatchObject({
+    // 1. Midnight (00:00 Athens): suppressed.
+    const night = at(midnightAthens, [], [serviceNotice]);
+    await night.tick();
+    expect(night.sent).toHaveLength(0);
+
+    // 2. 09:00 Athens (before cutoff): sent once with cutoff time in Greek.
+    const morning = at(midnightAthens + 9 * 3600, [], [serviceNotice], "el");
+    await morning.tick();
+    expect(morning.sent).toHaveLength(1);
+    expect(morning.sent[0]).toMatchObject({
       type: "alert",
       expires: 0,
       payload: {
-        aps: { alert: { title: "Ανακοίνωση STASY", body: serviceNotice.title } },
-        open: "disruption:oasa:M2|" + stasyUrl,
+        aps: {
+          alert: {
+            title: "Εορταστικό ωράριο ΟΑΣΑ",
+            body: "Λήξη δρομολογίων λεωφορείων & τρόλεϊ στις 23:00 · Λειτουργία ΜΜΜ",
+          },
+        },
+        open: "disruption:oasa:040|" + oasaUrl,
       },
     });
-    expect(validDisruptionState({ [id]: s.current() })).toBe(true);
+    expect(validDisruptionState(morning.state())).toBe(true);
+    // Older validators ignore unknown optional fields, while sent/retry remain strictly oasa:\d+.
+    const stored = Object.values(morning.state())[0] as { sent: unknown[]; serviceSent?: [string, string][] };
+    expect(stored.sent).toEqual([]);
+    expect(stored.serviceSent).toEqual([[serviceNotice.id, serviceNotice.until]]);
 
-    s.restart();
-    await s.tick(sixHours);
-    expect(s.sent).toHaveLength(1);
+    // 3. After cutoff (23:30 Athens): suppressed.
+    const late = at(cutoffAthens + 1800, [], [serviceNotice]);
+    await late.tick();
+    expect(late.sent).toHaveLength(0);
+
+    // 4. Trolley-only notice: suppressed (needs both bus and trolley).
+    const trolleyOnly = at(midnightAthens + 10 * 3600, [], [{ ...serviceNotice, modes: ["trolley"] }]);
+    await trolleyOnly.tick();
+    expect(trolleyOnly.sent).toHaveLength(0);
+
+    // 5. Multi-day notice (8 days): sent only once even after 72h.
+    const multiDay = {
+      ...serviceNotice,
+      id: "oasa:multi-2027",
+      until: "2027-01-22",
+      cutoff_at: Date.UTC(2027, 0, 22, 21, 0, 0) / 1000,
+    };
+    const multi = at(midnightAthens + 10 * 3600, [], [multiDay], "en");
+    await multi.tick();
+    expect(multi.sent).toHaveLength(1);
+    expect(multi.sent[0].payload).toMatchObject({
+      aps: { alert: { title: "OASA holiday hours", body: expect.stringContaining("Bus & trolley service ends at 23:00") } },
+    });
+    await multi.tick(midnightAthens + 10 * 3600 + 72 * 3600);
+    expect(multi.sent).toHaveLength(1);
+
+    // 6. Real disruption still delivers immediately after a service notice (separate cooldown).
+    const bothTime = midnightAthens + 10 * 3600;
+    const realDisruption = { ...notice, published: bothTime + 1, lines: ["oasa:040"] };
+    const both = at(bothTime, [realDisruption], [serviceNotice]);
+    await both.tick(bothTime + 5);
+    expect(both.sent).toHaveLength(2);
+    expect(s.sent).toHaveLength(0);
   });
 });
