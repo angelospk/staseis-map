@@ -11,7 +11,7 @@
   import { loadAccents, titleCase } from "../nearby";
   import { boardStops, liveAdjust, planItKey as itKey, rankLive, type Arrival, type LiveItinerary } from "../liveFirst";
   import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
-    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, timeBreakdown, timeBreakdownText, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep, type RideKind, hhmm } from "../plan";
+    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, timeBreakdown, timeBreakdownText, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep, type PlanSummary, type RideKind, hhmm } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
   import { needsAddressPin } from "../geo";
@@ -644,6 +644,11 @@
       url: `${location.origin}/${app.cityId}/${tripQuery(from, to)}`, city: app.cityId,
     };
   }
+  const officialNoticeUrl = (url?: string) => {
+    if (!url) return null;
+    try { const parsed = new URL(url); return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null; } catch { return null; }
+  };
+  const serviceWarning = (p: PlanSummary) => p.rides.find(r => r.serviceStatus === "unconfirmed" && officialNoticeUrl(r.serviceNoticeUrl)) ?? p.rides.find(r => r.serviceStatus === "unconfirmed") ?? null;
   function changeKind(k: number): string {
     const prev = steps[k - 1];
     if (prev?.kind === "station" && prev.change) return `αλλαγή γραμμής στον σταθμό ${prev.station}`;
@@ -1010,6 +1015,13 @@
       <small>{changesText(s.transfers)} · {walkText(s.walk_m)}</small>
       <small class="feas" class:tight={!!detailTight}>{detailTight ? "Οριακά" : (changeWait != null ? `Προλαβαίνεις · φτάνεις ${changeWait}′ πριν την αλλαγή` : "Προλαβαίνεις")}</small>
     </div>
+    {#if detailSum && serviceWarning(detailSum)}
+      {@const notice = serviceWarning(detailSum)!}
+      <div class="service-warning detail-warning" role="status">
+        <span>Μη επιβεβαιωμένη διαδρομή μετά το επίσημο όριο.</span>
+        {#if officialNoticeUrl(notice.serviceNoticeUrl)}<a href={officialNoticeUrl(notice.serviceNoticeUrl)!} target="_blank" rel="noopener noreferrer">Άνοιξε την ανακοίνωση</a>{/if}
+      </div>
+    {/if}
     {#if detailTight}
       <div class="tightbox" role="status">
         <span>
@@ -1292,6 +1304,13 @@
               {#if p.times}<span class="times tnum">{p.times}</span>{/if}
               <span class="sr-only">{changesText(p.transfers)}. {[...new Set(p.rides.map(r => r.headsign).filter(Boolean))].map(h => `προς ${h}`).join(", ")}</span>
             </button>
+            {#if serviceWarning(p)}
+              {@const notice = serviceWarning(p)!}
+              <div class="service-warning" role="status">
+                <span>Μη επιβεβαιωμένη διαδρομή μετά το επίσημο όριο.</span>
+        {#if officialNoticeUrl(notice.serviceNoticeUrl)}<a href={officialNoticeUrl(notice.serviceNoticeUrl)!} target="_blank" rel="noopener noreferrer">Άνοιξε την ανακοίνωση</a>{/if}
+              </div>
+            {/if}
           </li>
         {/each}
       </ol>
@@ -1567,6 +1586,8 @@
   .dur { font-weight: 700; }
   /* Timetable-only buses read quieter: outlined lines, no filled block to pull the eye. */
   .card.quiet { background: transparent; }
+  .service-warning { display: flex; gap: 8px; align-items: baseline; padding: 2px 10px 8px; color: var(--muted); font-size: 12px; }
+  .service-warning a { color: var(--accent); }
   .mode.quiet { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1.5px var(--c); }
   .card.quiet .go b, .card.quiet .when-end .span b { color: var(--muted); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
