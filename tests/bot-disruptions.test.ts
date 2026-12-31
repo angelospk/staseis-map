@@ -15,6 +15,7 @@ function setup(onSend?: () => void) {
   let revision = start * 1000;
   let fetched = now;
   let notices: unknown[] = [notice];
+  let serviceNotices: unknown[] = [];
   let state: DisruptionState = {};
   let refuseSave = false;
   const sent: ApnsPush[] = [];
@@ -24,7 +25,7 @@ function setup(onSend?: () => void) {
     now: () => now,
     get: async () => {
       reads++;
-      return { status: 200, body: { line_disruptions: { fetched_at: fetched, notices } } };
+      return { status: 200, body: { line_disruptions: { fetched_at: fetched, notices }, service_notices: serviceNotices } };
     },
     save: (s) => { if (refuseSave) throw Error("disk"); state = structuredClone(s); },
     apns: async p => { sent.push(p); onSend?.(); return { status }; },
@@ -38,6 +39,7 @@ function setup(onSend?: () => void) {
     stale: async () => { now += 20 * 60; await service.tick(); },
     restart: () => { service = create(); },
     feed: (...value: unknown[]) => { notices = value; },
+    services: (...value: unknown[]) => { serviceNotices = value; },
     failSave: (value: boolean) => { refuseSave = value; },
     result: (value: number) => { status = value; },
     sent,
@@ -228,5 +230,40 @@ describe("favourite line disruption pushes", () => {
       { [id]: { ...sub, retry: { id: "oasa:1", attempts: -1, after: 0 } } },
       { [id]: [] },
     ]) expect(validDisruptionState(bad)).toBe(false);
+  });
+
+  it("delivers active STASY service_notices to subscribed metro/tram lines and deduplicates them", async () => {
+    const s = setup();
+    const stasyUrl = "https://www.stasy.gr/wp-content/uploads/2026/12/holiday.pdf";
+    const serviceNotice = {
+      id: "stasy:new-year-eve-2026",
+      title: "STASY · Συχνότητα δρομολογίων",
+      url: stasyUrl,
+      from: "2027-01-15",
+      until: "2027-01-15",
+      modes: ["metro", "tram"],
+    };
+    expect(s.add(["oasa:M2"])).toBe(201);
+    s.feed();
+    s.services({ ...serviceNotice, url: "https://www.stasy.gr.evil.example/x.pdf" });
+    await s.tick();
+    expect(s.sent).toHaveLength(0);
+
+    s.services(serviceNotice);
+    await s.tick();
+    expect(s.sent).toHaveLength(1);
+    expect(s.sent[0]).toMatchObject({
+      type: "alert",
+      expires: 0,
+      payload: {
+        aps: { alert: { title: "Ανακοίνωση STASY", body: serviceNotice.title } },
+        open: "disruption:oasa:M2|" + stasyUrl,
+      },
+    });
+    expect(validDisruptionState({ [id]: s.current() })).toBe(true);
+
+    s.restart();
+    await s.tick(sixHours);
+    expect(s.sent).toHaveLength(1);
   });
 });
