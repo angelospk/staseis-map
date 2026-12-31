@@ -29,6 +29,9 @@ export interface PlanLeg {
   source?: string;
   alt_lines?: string[];
   missed?: boolean;   // liveFirst.ts: a later bus that left before the rider can be there
+  service_status?: "unconfirmed";
+  service_notice_url?: string;
+  service_notice_title?: string;
 }
 
 export interface Itinerary {
@@ -53,6 +56,7 @@ export interface PlanResponse {
   lines: Record<string, V2Line>;
   stops: Record<string, V2Stop>;
   sources: { id: string; state: string; updated_at: number | null }[];
+  service_notices?: { id: string; title: string; url: string; cutoff_at: number; modes: string[] }[];
 }
 
 const COMFORTABLE_WALK_M = 800;
@@ -74,6 +78,9 @@ export interface PlanRide {
   from: string;
   to: string;
   altLines?: { label: string; bg: string; fg: string }[];
+  serviceStatus?: "unconfirmed";
+  serviceNoticeUrl?: string;
+  serviceNoticeTitle?: string;
 }
 
 // A row's chain: each walk in minutes and each ride (an index into rides), in order.
@@ -222,6 +229,7 @@ export function groupCorridorPlans<T extends Itinerary>(plans: readonly T[]): T[
         // If a ride leg uses the same line, it must be the exact same departure (same run / depart_at)
         // so a later run (e.g. A@08:05 → Y) is never folded into an earlier trip (A@08:00 → X).
         const rl = g.rides[i], cl = cRides[i];
+        if (rl.service_status !== cl.service_status || rl.service_notice_url !== cl.service_notice_url) return false;
         if ((rl.line ?? "") && (rl.line ?? "") === (cl.line ?? "") && rl.depart_at !== cl.depart_at) return false;
       }
       return g.rides.some((rl, i) => {
@@ -376,6 +384,9 @@ function planRide(l: PlanLeg, r: PlanResponse): PlanRide {
     from: stopName(r, l.from.stop ?? ""),
     to: stopName(r, l.to.stop ?? ""),
     ...(altLines.length ? { altLines } : {}),
+    ...(l.service_status ? { serviceStatus: l.service_status } : {}),
+    ...(l.service_notice_url ? { serviceNoticeUrl: l.service_notice_url } : {}),
+    ...(l.service_notice_title ? { serviceNoticeTitle: l.service_notice_title } : {}),
   };
 }
 
@@ -590,14 +601,21 @@ const itKeyOf = (it: Itinerary) => `${it.depart_at}-${it.arrive_at}-${it.transfe
 // A later page added to the list: its new trips after, none twice, the lines and stops of both. A page with
 // nothing new is the last (no button that adds nothing). `after` stays the first page's.
 export function mergePlan(a: PlanResponse, b: PlanResponse): PlanResponse {
-  const seen = new Set(a.itineraries.map(itKeyOf));
-  const add = b.itineraries.filter(it => !seen.has(itKeyOf(it)));
+  const merged = [...a.itineraries];
+  const index = new Map(merged.map((it, i) => [itKeyOf(it), i]));
+  const hasWarning = (it: Itinerary) => it.legs.some(l => l.service_status === "unconfirmed");
+  for (const it of b.itineraries) {
+    const key = itKeyOf(it), at = index.get(key);
+    if (at == null) { index.set(key, merged.length); merged.push(it); }
+    else if (!hasWarning(merged[at]) && hasWarning(it)) merged[at] = it;
+  }
   return {
     ...a,
-    last: b.last || !add.length,
-    itineraries: [...a.itineraries, ...add].sort((x, y) => x.depart_at - y.depart_at),
+    last: b.last || merged.length === a.itineraries.length,
+    itineraries: merged.sort((x, y) => x.depart_at - y.depart_at),
     lines: { ...a.lines, ...b.lines },
     stops: { ...a.stops, ...b.stops },
+    service_notices: [...new Map([...(a.service_notices ?? []), ...(b.service_notices ?? [])].map(n => [n.id, n])).values()],
   };
 }
 
