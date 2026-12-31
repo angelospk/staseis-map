@@ -6,6 +6,16 @@ on:
   pull_request:
     branches: [main]
     paths-ignore: ['docs/**', '**/*.md', 'LICENSE']
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner for the E2E job. Keep ubuntu-latest for the normal baseline.
+        required: true
+        default: ubuntu-latest
+        type: choice
+        options:
+          - ubuntu-latest
+          - instabox-medium
 
 permissions:
   contents: read
@@ -16,7 +26,8 @@ concurrency:
 
 jobs:
   e2e:
-    runs-on: ubuntu-latest
+    # Manual runs can measure InstaBox. PRs always use the GitHub runner.
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     env:
       VITE_GEOCODE_URL: https://geocode.haroldpoi.dev/api
     steps:
