@@ -162,19 +162,19 @@ test.describe("mobile target sizes (320x640)", () => {
 
     const expectAttribReachableAboveSheet = async () => {
       await expect(attrib).toBeVisible();
-      const [aRect, cRect] = await Promise.all([attrib.boundingBox(), card.boundingBox()]);
-      expect(aRect).not.toBeNull();
-      expect(cRect).not.toBeNull();
-      expect(aRect!.width).toBeGreaterThanOrEqual(24);
-      expect(aRect!.height).toBeGreaterThanOrEqual(24);
-      expect(aRect!.y + aRect!.height).toBeLessThanOrEqual(cRect!.y);
-      // Verify the © button is not covered by another element at its center.
-      const hitIsAttrib = await attrib.evaluate(el => {
-        const r = el.getBoundingClientRect();
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return hit === el || el.contains(hit);
-      });
-      expect(hitIsAttrib).toBe(true);
+      // Sheets spring between detents (~350ms), so poll until the sheet settles and attribution sits unoccluded above it.
+      await expect.poll(async () => attrib.evaluate(el => {
+        const cardEl = document.querySelector("section.card");
+        if (!cardEl) return null;
+        const a = el.getBoundingClientRect();
+        const c = cardEl.getBoundingClientRect();
+        const hit = document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2);
+        return {
+          sized: a.width >= 24 && a.height >= 24,
+          aboveSheet: a.bottom <= c.top,
+          hitIsAttrib: hit === el || el.contains(hit),
+        };
+      })).toEqual({ sized: true, aboveSheet: true, hitIsAttrib: true });
     };
 
     // Open line-card: tool rail hides behind the sheet, attribution stays visible and reachable above it.
