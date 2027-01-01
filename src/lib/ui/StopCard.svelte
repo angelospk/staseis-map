@@ -493,7 +493,7 @@
   @container app (max-width: 16rem) {
     /* 200% text on a 320 px phone: tighten vertical gaps so the header, actions and first ETA fit
        inside the card below the top map-controls/credits strip. */
-    .card { padding-top: 6px; }
+    .card { padding-top: 10px; }
     header { justify-content: flex-end; margin-bottom: 2px; }
     .t { order: 1; flex: 1 0 100%; }
     h2 { -webkit-line-clamp: none; line-clamp: none; }
