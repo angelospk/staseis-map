@@ -10,7 +10,7 @@ const path = "/line-disruptions";
 const apns = { token: "ab".repeat(32), env: "sandbox", lang: "el" };
 const notice = { id: "oasa:1", url: "https://www.oasa.gr/blog/notice/", published: start + 1, until: "2027-01-17", title: "Τροποποίηση της γραμμής 154", lines: ["oasa:154", "oasa:155"] };
 
-function setup(onSend?: () => void) {
+function setup(onSend?: () => void | Promise<void>) {
   let now = start;
   let revision = start * 1000;
   let fetched = now;
@@ -28,13 +28,13 @@ function setup(onSend?: () => void) {
       return { status: 200, body: { line_disruptions: { fetched_at: fetched, notices }, service_notices: serviceNotices } };
     },
     save: (s) => { if (refuseSave) throw Error("disk"); state = structuredClone(s); },
-    apns: async p => { sent.push(p); onSend?.(); return { status }; },
+    apns: async p => { sent.push(p); await onSend?.(); return { status }; },
   }, state);
   let service = create();
   return {
-    add: (lines = ["oasa:154"], key = id, version = ++revision) =>
-      service.web({ method: "POST", path, authorization: "Bearer " + key, body: { lines, apns, revision: version } }).status,
-    remove: () => service.web({ method: "DELETE", path, authorization: "Bearer " + id, body: null }).status,
+    add: async (lines = ["oasa:154"], key = id, version = ++revision) =>
+      (await service.web({ method: "POST", path, authorization: "Bearer " + key, body: { lines, apns, revision: version } })).status,
+    remove: async () => (await service.web({ method: "DELETE", path, authorization: "Bearer " + id, body: null })).status,
     tick: async (by = fiveMinutes) => { now += by; revision = Math.max(revision, now * 1000); fetched = now; await service.tick(); },
     stale: async () => { now += 20 * 60; await service.tick(); },
     restart: () => { service = create(); },
@@ -53,24 +53,24 @@ describe("favourite line disruption pushes", () => {
   it("keeps a successful deletion final even before the first POST and after restart", async () => {
     const s = setup();
     s.failSave(true);
-    expect(s.remove()).toBe(503);
+    expect(await s.remove()).toBe(503);
     s.failSave(false);
-    expect(s.remove()).toBe(204);
+    expect(await s.remove()).toBe(204);
     s.restart();
-    expect(s.add()).toBe(410);
+    expect(await s.add()).toBe(410);
     await s.tick(1800);
-    expect(s.add(undefined, id, start * 1000)).toBe(408);
+    expect(await s.add(undefined, id, start * 1000)).toBe(408);
     expect(s.reads()).toBe(0);
     expect(s.sent).toHaveLength(0);
-    expect(s.add(undefined, "db".repeat(32))).toBe(201);
+    expect(await s.add(undefined, "db".repeat(32))).toBe(201);
   });
 
   it("refuses a second owner and out-of-order edits", async () => {
     const s = setup();
-    expect(s.add()).toBe(201);
-    expect(s.add(["oasa:155"], "bc".repeat(32))).toBe(409);
-    expect(s.add(["oasa:155"], id, start * 1000)).toBe(409);
-    expect(s.remove()).toBe(204);
+    expect(await s.add()).toBe(201);
+    expect(await s.add(["oasa:155"], "bc".repeat(32))).toBe(409);
+    expect(await s.add(["oasa:155"], id, start * 1000)).toBe(409);
+    expect(await s.remove()).toBe(204);
     s.restart();
     await s.tick();
     expect(s.reads()).toBe(0);
@@ -79,7 +79,7 @@ describe("favourite line disruption pushes", () => {
   it("retries explicit transient failures after restart but never an ambiguous result", async () => {
     for (const status of [503, 429, 0]) {
       const s = setup();
-      s.add();
+      await s.add();
       s.result(status);
       await s.tick();
       s.restart();
@@ -92,11 +92,11 @@ describe("favourite line disruption pushes", () => {
 
   it("handles rejection after a same-device refresh and waits 15 minutes from a 5xx", async () => {
     for (const status of [503, 410]) {
-      const s = setup(() => {
+      const s = setup(async () => {
         s.advance(1);
-        expect(s.add(["oasa:155"])).toBe(201);
+        expect(await s.add(["oasa:155"])).toBe(201);
       });
-      s.add();
+      await s.add();
       s.result(status);
       await s.tick();
       s.restart();
@@ -116,7 +116,7 @@ describe("favourite line disruption pushes", () => {
 
   it("does not retry 5xx before 15 minutes after the response", async () => {
     const s = setup(() => s.advance(1));
-    s.add();
+    await s.add();
     s.result(503);
     await s.tick();
     await s.tick(15 * 60 - 1);
@@ -126,8 +126,8 @@ describe("favourite line disruption pushes", () => {
   });
 
   it("does not restore a subscription deleted during an APNs rejection", async () => {
-    const s = setup(() => { expect(s.remove()).toBe(204); });
-    s.add();
+    const s = setup(async () => { expect(await s.remove()).toBe(204); });
+    await s.add();
     s.result(503);
     await s.tick();
     s.restart();
@@ -138,15 +138,15 @@ describe("favourite line disruption pushes", () => {
 
   it("rejects a missing key and drops expired subscriptions without polling", async () => {
     const s = setup();
-    expect(s.add(undefined, "")).toBe(401);
-    expect(s.add()).toBe(201);
+    expect(await s.add(undefined, "")).toBe(401);
+    expect(await s.add()).toBe(201);
     await s.tick(30 * 86400);
     expect(s.reads()).toBe(0);
   });
 
   it("bounds retries and rejects an untrusted notice link", async () => {
     const s = setup();
-    s.add();
+    await s.add();
     s.feed({ ...notice, url: "https://www.oasa.gr.evil.example/blog/notice/" });
     await s.tick();
     expect(s.sent).toHaveLength(0);
@@ -160,15 +160,15 @@ describe("favourite line disruption pushes", () => {
     const s = setup();
     await s.tick(0);
     expect(s.reads()).toBe(0);
-    expect(s.add(["stasy:M2"])).toBe(400);
-    expect(s.add(["oasa:153"])).toBe(201);
+    expect(await s.add(["stasy:M2"])).toBe(400);
+    expect(await s.add(["oasa:153"])).toBe(201);
     await s.tick();
     expect(s.sent).toHaveLength(0);
-    expect(s.add()).toBe(201);
+    expect(await s.add()).toBe(201);
     await s.tick();
     expect(s.sent).toHaveLength(1);
     expect(s.sent[0]).toMatchObject({ type: "alert", expires: 0, payload: { open: "disruption:oasa:154|" + notice.url } });
-    expect(s.remove()).toBe(204);
+    expect(await s.remove()).toBe(204);
     s.restart();
     await s.tick(sixHours);
     expect(s.sent).toHaveLength(1);
@@ -176,10 +176,10 @@ describe("favourite line disruption pushes", () => {
 
   it("keeps notice deduplication and the cooldown across restarts and edits", async () => {
     const s = setup();
-    expect(s.add(["oasa:154", "oasa:155"])).toBe(201);
+    expect(await s.add(["oasa:154", "oasa:155"])).toBe(201);
     await s.tick();
     s.restart();
-    expect(s.add()).toBe(201);
+    expect(await s.add()).toBe(201);
     s.feed(notice, { ...notice, id: "oasa:2", published: start + fiveMinutes });
     await s.tick();
     expect(s.sent).toHaveLength(1);
@@ -191,7 +191,7 @@ describe("favourite line disruption pushes", () => {
 
   it("suppresses stale and malformed data and does not send before persistence", async () => {
     const s = setup();
-    expect(s.add()).toBe(201);
+    expect(await s.add()).toBe(201);
     await s.stale();
     expect(s.sent).toHaveLength(0);
     s.feed({ ...notice, lines: ["154"] }, { ...notice, until: "2027-01-14" });
@@ -247,7 +247,7 @@ describe("favourite line disruption pushes", () => {
       cutoff_at: cutoffAthens,
       modes: ["bus", "trolley"],
     };
-    const at = (unix: number, notices: unknown[], serviceNotices: unknown[], lang: "el" | "en" = "el") => {
+    const at = async (unix: number, notices: unknown[], serviceNotices: unknown[], lang: "el" | "en" = "el") => {
       let now = unix;
       const sent: ApnsPush[] = [];
       let state: DisruptionState = {};
@@ -258,12 +258,12 @@ describe("favourite line disruption pushes", () => {
         apns: async (p) => { sent.push(p); return { status: 200 }; },
       }, state);
       const rev = now * 1000;
-      expect(service.web({
+      expect((await service.web({
         method: "POST",
         path,
         authorization: "Bearer " + id,
         body: { lines: ["oasa:040"], apns: { ...apns, lang }, revision: rev },
-      }).status).toBe(201);
+      })).status).toBe(201);
       return {
         sent,
         state: () => state,
@@ -272,12 +272,12 @@ describe("favourite line disruption pushes", () => {
     };
 
     // 1. Midnight (00:00 Athens): suppressed.
-    const night = at(midnightAthens, [], [serviceNotice]);
+    const night = await at(midnightAthens, [], [serviceNotice]);
     await night.tick();
     expect(night.sent).toHaveLength(0);
 
     // 2. 09:00 Athens (before cutoff): sent once with cutoff time in Greek.
-    const morning = at(midnightAthens + 9 * 3600, [], [serviceNotice], "el");
+    const morning = await at(midnightAthens + 9 * 3600, [], [serviceNotice], "el");
     await morning.tick();
     expect(morning.sent).toHaveLength(1);
     expect(morning.sent[0]).toMatchObject({
@@ -300,12 +300,12 @@ describe("favourite line disruption pushes", () => {
     expect(stored.serviceSent).toEqual([[serviceNotice.id, serviceNotice.until]]);
 
     // 3. After cutoff (23:30 Athens): suppressed.
-    const late = at(cutoffAthens + 1800, [], [serviceNotice]);
+    const late = await at(cutoffAthens + 1800, [], [serviceNotice]);
     await late.tick();
     expect(late.sent).toHaveLength(0);
 
     // 4. Trolley-only notice: suppressed (needs both bus and trolley).
-    const trolleyOnly = at(midnightAthens + 10 * 3600, [], [{ ...serviceNotice, modes: ["trolley"] }]);
+    const trolleyOnly = await at(midnightAthens + 10 * 3600, [], [{ ...serviceNotice, modes: ["trolley"] }]);
     await trolleyOnly.tick();
     expect(trolleyOnly.sent).toHaveLength(0);
 
@@ -316,7 +316,7 @@ describe("favourite line disruption pushes", () => {
       until: "2027-01-22",
       cutoff_at: Date.UTC(2027, 0, 22, 21, 0, 0) / 1000,
     };
-    const multi = at(midnightAthens + 10 * 3600, [], [multiDay], "en");
+    const multi = await at(midnightAthens + 10 * 3600, [], [multiDay], "en");
     await multi.tick();
     expect(multi.sent).toHaveLength(1);
     expect(multi.sent[0].payload).toMatchObject({
@@ -328,7 +328,7 @@ describe("favourite line disruption pushes", () => {
     // 6. Real disruption still delivers immediately after a service notice (separate cooldown).
     const bothTime = midnightAthens + 10 * 3600;
     const realDisruption = { ...notice, published: bothTime + 1, lines: ["oasa:040"] };
-    const both = at(bothTime, [realDisruption], [serviceNotice]);
+    const both = await at(bothTime, [realDisruption], [serviceNotice]);
     await both.tick(bothTime + 5);
     expect(both.sent).toHaveLength(2);
     expect(s.sent).toHaveLength(0);
