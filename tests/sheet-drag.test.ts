@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { band, nextPlace, pickDetent, rubber, sheetPlaces, springStep } from "../src/lib/sheetDrag";
+import { band, dragRange, fitSheetPlaces, nextPlace, pickDetent, rubber, sheetPlaces, sheetRoom, springStep } from "../src/lib/sheetDrag";
 
 // The home sheet's places on a phone 800 px tall, as px from the top.
 const places = { full: 60, half: 376, peek: 640 };
@@ -72,5 +72,33 @@ describe("nextPlace (a tap on the handle)", () => {
     expect(nextPlace("peek", { full: 0, peek: 300 })).toBe("full");
     expect(nextPlace("half", { full: 0, half: 300, peek: 600 })).toBe("full");
     expect(nextPlace("full", { full: 0, half: 300, peek: 600 })).toBe("peek");
+  });
+});
+
+describe("fitSheetPlaces (top strip for map credits/controls)", () => {
+  it("lifts a max-height sheet by 88px on a 640px screen so its top stays at 96px", () => {
+    // 624px card, bottom 8px: natural top 8px -> full translate 88px.
+    expect(fitSheetPlaces({ full: 0, half: 330, peek: 528 }, 8)).toEqual({ full: 88, half: 330, peek: 528 });
+  });
+  it("includes the top safe-area inset so notched phones keep the strip clear", () => {
+    expect(fitSheetPlaces({ full: 0, half: 330, peek: 528 }, 55, 47)).toEqual({ full: 88, half: 330, peek: 528 });
+    expect(fitSheetPlaces({ full: 0, peek: 528 }, 32, 47).full).toBe(111);
+  });
+  it("does not move a short sheet that already leaves the strip free", () => {
+    expect(fitSheetPlaces({ full: 0, peek: 200 }, 300)).toEqual({ full: 0, peek: 200 });
+  });
+  it("drops half/peek detents that would sit above the lifted full place", () => {
+    expect(fitSheetPlaces({ full: 0, half: 40, peek: 80 }, 0)).toEqual({ full: 96 });
+    expect(fitSheetPlaces({ full: 0, half: 100, peek: 80 }, 0)).toEqual({ full: 96, half: 100 });
+  });
+  it("keeps drag bounds ordered even when peek is absent or below full", () => {
+    expect(dragRange({ full: 88, half: 330, peek: 528 })).toEqual([88, 528]);
+    expect(dragRange({ full: 96 })).toEqual([96, 96]);
+    expect(dragRange({ full: 96, half: 100 })).toEqual([96, 100]);
+  });
+  it("adds foot room for any translated sheet, not only max-height ones", () => {
+    // 600px card on a 640px screen: full offset 64px leaves 56px below the screen; room=64 lets it scroll.
+    expect(sheetRoom(64)).toBe("64px");
+    expect(sheetRoom(0)).toBe("0px");
   });
 });
