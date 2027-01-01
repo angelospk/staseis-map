@@ -39,7 +39,9 @@ export class JwtCache {
     if (now - this.at >= JWT_MS) { this.jwt = apnsJwt(this.key, this.keyId, this.teamId, Math.floor(now / 1000)); this.at = now; }
     return this.jwt;
   }
-  reset() { this.at = -Infinity; }
+  reset(stale?: string) {
+    if (stale === undefined || stale === this.jwt) this.at = -Infinity;
+  }
 }
 
 // The request of one push: its path and headers (HTTP/2 pseudo-headers included) and its body.
@@ -78,8 +80,8 @@ export function apnsClient(o: ApnsOpts): ApnsSend & { close(): void } {
     sessions.set(env, c);
     return c;
   };
-  const once = (p: ApnsPush) => new Promise<ApnsResult>(resolve => {
-    const { headers, body } = apnsRequest(p, jwt.get());
+  const once = (p: ApnsPush, token: string) => new Promise<ApnsResult>(resolve => {
+    const { headers, body } = apnsRequest(p, token);
     let req: ClientHttp2Stream;
     try { req = session(p.env).request(headers); } catch { return resolve({ status: 0 }); }
     let status = 0;
@@ -96,10 +98,11 @@ export function apnsClient(o: ApnsOpts): ApnsSend & { close(): void } {
     req.end(body);
   });
   const send = async (p: ApnsPush) => {
-    const r = await once(p);
+    const token = jwt.get();
+    const r = await once(p, token);
     if (r.status !== 403 || r.reason !== "ExpiredProviderToken") return r;
-    jwt.reset();   // the clock moved: a new token, once
-    return once(p);
+    jwt.reset(token);   // the clock moved: a new token, once per stale token
+    return once(p, jwt.get());
   };
   return Object.assign(send, { close: () => { for (const s of sessions.values()) s.close(); sessions.clear(); } });
 }

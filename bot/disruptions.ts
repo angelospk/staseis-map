@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ApnsSend } from "./apns";
+import type { ApnsPush, ApnsResult, ApnsSend } from "./apns";
 import { apnsTarget, type ApnsTarget, type Fetched } from "./bot";
 
 const minute = 60;
@@ -15,6 +15,7 @@ const serviceDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Athens",
 const athensTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hour12: false });
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 const serviceStartHour = 9;
+const defaultConcurrency = 32;
 export const disruptionPath = "/line-disruptions";
 
 type Retry = { id: string; attempts: number; after: number };
@@ -118,16 +119,34 @@ function currentFeed(body: unknown, now: number): { fetched: number | null; disr
   return { fetched: freshDisruptions ? fetched! : null, disruptions, services };
 }
 
+async function runPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const idx = next++;
+      results[idx] = await fn(items[idx]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 export class DisruptionPush {
   private due = 0;
   private running = false;
+  private readonly concurrency: number;
 
   constructor(private deps: {
     now(): number;
     get(): Promise<Fetched>;
     save(state: DisruptionState): void;
     apns?: ApnsSend;
-  }, private state: DisruptionState = {}) {}
+    concurrency?: number;
+  }, private state: DisruptionState = {}) {
+    const limit = deps.concurrency ?? defaultConcurrency;
+    this.concurrency = Number.isSafeInteger(limit) && limit > 0 ? limit : defaultConcurrency;
+  }
 
   private commit(next: DisruptionState): boolean {
     try {
@@ -192,86 +211,120 @@ export class DisruptionPush {
     return this.commit(next) ? { status: 201 } : { status: 503 };
   }
 
-  private async deliverDisruption(id: string, sub: Sub, feed: ReturnType<typeof currentFeed>, send: ApnsSend): Promise<boolean> {
+  private async deliverDisruptions(feed: ReturnType<typeof currentFeed>, send: ApnsSend): Promise<boolean> {
     const at = this.deps.now();
-    if (feed.fetched === null || at - feed.fetched >= freshness) return true;
-    if (at - (sub.lastSent ?? -Infinity) < cooldown) return true;
-    const seen = sub.sent.filter(([, published]) => at - published <= maxAge);
+    if (feed.disruptions.length === 0 || feed.fetched === null || at - feed.fetched >= freshness) return true;
     const today = serviceDay.format(at * 1000);
-    const notice = feed.disruptions.find(n =>
-      n.published >= sub.since && at - n.published <= maxAge && n.until >= today &&
-      n.lines.some(l => sub.lines.includes(l)) && !seen.some(([key]) => n.id === key));
-    if (!notice || (sub.retry?.id === notice.id && sub.retry.after > at)) return true;
-    const line = notice.lines.find(l => sub.lines.includes(l))!;
-    seen.push([notice.id, notice.published]);
-    // Reserve delivery before APNs. Unknown delivery is never retried.
-    const reserved = { ...sub, lastSent: at, sent: seen, retry: undefined };
-    if (!this.commit({ ...this.state, [id]: reserved })) return false;
-    const result = await send({
-      token: sub.apns.token, env: sub.apns.env, type: "alert", priority: 10, expires: 0,
-      payload: { aps: { alert: {
-        title: sub.apns.lang === "el" ? "Ανακοίνωση ΟΑΣΑ" : "OASA service notice",
-        body: Array.from(notice.title.trim()).slice(0, 180).join(""),
-      } }, open: "disruption:" + line + "|" + notice.url },
+    const nextState: DisruptionState = { ...this.state };
+    const jobs: { id: string; sub: Sub; reserved: Sub; notice: DisruptionNotice; push: ApnsPush }[] = [];
+    for (const [id, sub] of Object.entries(this.state)) {
+      if (!sub || !("apns" in sub) || sub.expires <= at) continue;
+      if (at - (sub.lastSent ?? -Infinity) < cooldown) continue;
+      const seen = sub.sent.filter(([, published]) => at - published <= maxAge);
+      const notice = feed.disruptions.find(n =>
+        n.published >= sub.since && at - n.published <= maxAge && n.until >= today &&
+        n.lines.some(l => sub.lines.includes(l)) && !seen.some(([key]) => n.id === key));
+      if (!notice || (sub.retry?.id === notice.id && sub.retry.after > at)) continue;
+      const line = notice.lines.find(l => sub.lines.includes(l))!;
+      seen.push([notice.id, notice.published]);
+      // Reserve delivery before APNs. Unknown delivery is never retried.
+      const reserved: Sub = { ...sub, lastSent: at, sent: seen, retry: undefined };
+      nextState[id] = reserved;
+      jobs.push({
+        id, sub, reserved, notice,
+        push: {
+          token: sub.apns.token, env: sub.apns.env, type: "alert", priority: 10, expires: 0,
+          payload: { aps: { alert: {
+            title: sub.apns.lang === "el" ? "Ανακοίνωση ΟΑΣΑ" : "OASA service notice",
+            body: Array.from(notice.title.trim()).slice(0, 180).join(""),
+          } }, open: "disruption:" + line + "|" + notice.url },
+        },
+      });
+    }
+    if (jobs.length === 0) return true;
+    if (!this.commit(nextState)) return false;
+    const outcomes = await runPool(jobs, this.concurrency, async (job): Promise<{ job: typeof job; result: ApnsResult; finishedAt: number }> => {
+      const result = await send(job.push);
+      return { job, result, finishedAt: this.deps.now() };
     });
-    const current = this.state[id];
-    if (!current || !("apns" in current) || current.sent !== reserved.sent ||
-        current.apns.token !== sub.apns.token || current.apns.env !== sub.apns.env) return true;
-    if (result.status === 410 || result.reason === "BadDeviceToken") {
-      const remaining = { ...this.state };
-      delete remaining[id];
-      return this.commit(remaining);
+    let changed = false;
+    const merged: DisruptionState = { ...this.state };
+    for (const { job, result, finishedAt } of outcomes) {
+      const current = merged[job.id];
+      if (!current || !("apns" in current) || current.sent !== job.reserved.sent ||
+          current.apns.token !== job.sub.apns.token || current.apns.env !== job.sub.apns.env) continue;
+      if (result.status === 410 || result.reason === "BadDeviceToken") {
+        delete merged[job.id];
+        changed = true;
+      } else if (result.status === 429 || result.status >= 500) {
+        const attempts = job.sub.retry?.id === job.notice.id ? job.sub.retry.attempts + 1 : 1;
+        const delay = result.status === 429 ? attempts * 5 * minute : 15 * minute;
+        const retry = attempts < 3 ? { id: job.notice.id, attempts, after: finishedAt + delay } : undefined;
+        merged[job.id] = { ...current, lastSent: job.sub.lastSent, retry, sent: retry ? job.sub.sent : job.reserved.sent };
+        changed = true;
+      }
     }
-    if (result.status === 429 || result.status >= 500) {
-      const attempts = sub.retry?.id === notice.id ? sub.retry.attempts + 1 : 1;
-      const delay = result.status === 429 ? attempts * 5 * minute : 15 * minute;
-      const retry = attempts < 3 ? { id: notice.id, attempts, after: this.deps.now() + delay } : undefined;
-      return this.commit({ ...this.state, [id]: { ...current, lastSent: sub.lastSent, retry, sent: retry ? sub.sent : seen } });
-    }
-    return true;
+    return changed ? this.commit(merged) : true;
   }
 
-  private async deliverServiceNotice(id: string, sub: Sub, services: ServiceNotice[], send: ApnsSend): Promise<boolean> {
+  private async deliverServiceNotices(services: ServiceNotice[], send: ApnsSend): Promise<boolean> {
     const at = this.deps.now();
-    if (athensHour(at) < serviceStartHour) return true;
-    if (at - (sub.serviceLastSent ?? -Infinity) < cooldown) return true;
+    if (services.length === 0 || athensHour(at) < serviceStartHour) return true;
     const today = serviceDay.format(at * 1000);
-    const seen = (sub.serviceSent ?? []).filter(([, until]) => until >= today);
-    const notice = services.find(n =>
-      n.from <= today && n.until >= today && n.cutoff_at > at &&
-      !seen.some(([key]) => n.id === key));
-    if (!notice || (sub.serviceRetry?.id === notice.id && sub.serviceRetry.after > at)) return true;
-    const line = sub.lines[0];
-    if (!line) return true;
-    seen.push([notice.id, notice.until]);
-    const reserved: Sub = { ...sub, serviceLastSent: at, serviceSent: seen, serviceRetry: undefined };
-    if (!this.commit({ ...this.state, [id]: reserved })) return false;
-    const cutoff = formatAthensClock(notice.cutoff_at);
-    const body = sub.apns.lang === "el"
-      ? `Λήξη δρομολογίων λεωφορείων & τρόλεϊ στις ${cutoff} · ${notice.title.trim()}`
-      : `Bus & trolley service ends at ${cutoff} · ${notice.title.trim()}`;
-    const result = await send({
-      token: sub.apns.token, env: sub.apns.env, type: "alert", priority: 10, expires: 0,
-      payload: { aps: { alert: {
-        title: sub.apns.lang === "el" ? "Εορταστικό ωράριο ΟΑΣΑ" : "OASA holiday hours",
-        body: Array.from(body).slice(0, 180).join(""),
-      } }, open: "disruption:" + line + "|" + notice.url },
+    const nextState: DisruptionState = { ...this.state };
+    const jobs: { id: string; sub: Sub; reserved: Sub; notice: ServiceNotice; push: ApnsPush }[] = [];
+    for (const [id, sub] of Object.entries(this.state)) {
+      if (!sub || !("apns" in sub) || sub.expires <= at) continue;
+      if (at - (sub.serviceLastSent ?? -Infinity) < cooldown) continue;
+      const seen = (sub.serviceSent ?? []).filter(([, until]) => until >= today);
+      const notice = services.find(n =>
+        n.from <= today && n.until >= today && n.cutoff_at > at &&
+        !seen.some(([key]) => n.id === key));
+      if (!notice || (sub.serviceRetry?.id === notice.id && sub.serviceRetry.after > at)) continue;
+      const line = sub.lines[0];
+      if (!line) continue;
+      seen.push([notice.id, notice.until]);
+      const reserved: Sub = { ...sub, serviceLastSent: at, serviceSent: seen, serviceRetry: undefined };
+      nextState[id] = reserved;
+      const cutoff = formatAthensClock(notice.cutoff_at);
+      const body = sub.apns.lang === "el"
+        ? `Λήξη δρομολογίων λεωφορείων & τρόλεϊ στις ${cutoff} · ${notice.title.trim()}`
+        : `Bus & trolley service ends at ${cutoff} · ${notice.title.trim()}`;
+      jobs.push({
+        id, sub, reserved, notice,
+        push: {
+          token: sub.apns.token, env: sub.apns.env, type: "alert", priority: 10, expires: 0,
+          payload: { aps: { alert: {
+            title: sub.apns.lang === "el" ? "Εορταστικό ωράριο ΟΑΣΑ" : "OASA holiday hours",
+            body: Array.from(body).slice(0, 180).join(""),
+          } }, open: "disruption:" + line + "|" + notice.url },
+        },
+      });
+    }
+    if (jobs.length === 0) return true;
+    if (!this.commit(nextState)) return false;
+    const outcomes = await runPool(jobs, this.concurrency, async (job): Promise<{ job: typeof job; result: ApnsResult; finishedAt: number }> => {
+      const result = await send(job.push);
+      return { job, result, finishedAt: this.deps.now() };
     });
-    const current = this.state[id];
-    if (!current || !("apns" in current) || current.serviceSent !== reserved.serviceSent ||
-        current.apns.token !== sub.apns.token || current.apns.env !== sub.apns.env) return true;
-    if (result.status === 410 || result.reason === "BadDeviceToken") {
-      const remaining = { ...this.state };
-      delete remaining[id];
-      return this.commit(remaining);
+    let changed = false;
+    const merged: DisruptionState = { ...this.state };
+    for (const { job, result, finishedAt } of outcomes) {
+      const current = merged[job.id];
+      if (!current || !("apns" in current) || current.serviceSent !== job.reserved.serviceSent ||
+          current.apns.token !== job.sub.apns.token || current.apns.env !== job.sub.apns.env) continue;
+      if (result.status === 410 || result.reason === "BadDeviceToken") {
+        delete merged[job.id];
+        changed = true;
+      } else if (result.status === 429 || result.status >= 500) {
+        const attempts = job.sub.serviceRetry?.id === job.notice.id ? job.sub.serviceRetry.attempts + 1 : 1;
+        const delay = result.status === 429 ? attempts * 5 * minute : 15 * minute;
+        const serviceRetry = attempts < 3 ? { id: job.notice.id, attempts, after: finishedAt + delay } : undefined;
+        merged[job.id] = { ...current, serviceLastSent: job.sub.serviceLastSent, serviceRetry, serviceSent: serviceRetry ? job.sub.serviceSent : job.reserved.serviceSent };
+        changed = true;
+      }
     }
-    if (result.status === 429 || result.status >= 500) {
-      const attempts = sub.serviceRetry?.id === notice.id ? sub.serviceRetry.attempts + 1 : 1;
-      const delay = result.status === 429 ? attempts * 5 * minute : 15 * minute;
-      const serviceRetry = attempts < 3 ? { id: notice.id, attempts, after: this.deps.now() + delay } : undefined;
-      return this.commit({ ...this.state, [id]: { ...current, serviceLastSent: sub.serviceLastSent, serviceRetry, serviceSent: serviceRetry ? sub.serviceSent : seen } });
-    }
-    return true;
+    return changed ? this.commit(merged) : true;
   }
 
   async tick() {
@@ -287,14 +340,8 @@ export class DisruptionPush {
       const answer = await this.deps.get();
       const feed = answer.status === 200 ? currentFeed(answer.body, this.deps.now()) : null;
       if (!feed || (feed.disruptions.length === 0 && feed.services.length === 0)) return;
-      for (const id of Object.keys(this.state)) {
-        const sub = this.state[id];
-        if (!sub || !("apns" in sub) || sub.expires <= this.deps.now()) continue;
-        if (!await this.deliverDisruption(id, sub, feed, send)) return;
-        const afterDisruption = this.state[id];
-        if (!afterDisruption || !("apns" in afterDisruption) || afterDisruption.expires <= this.deps.now()) continue;
-        if (!await this.deliverServiceNotice(id, afterDisruption, feed.services, send)) return;
-      }
+      if (!await this.deliverDisruptions(feed, send)) return;
+      await this.deliverServiceNotices(feed.services, send);
     } finally {
       this.running = false;
     }

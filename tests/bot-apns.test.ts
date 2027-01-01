@@ -105,6 +105,43 @@ describe("APNs client over HTTP/2", () => {
     send.close();
   });
 
+  it("regenerates the JWT only once across concurrent 403 ExpiredProviderToken responses", async () => {
+    const batch = 10;
+    const auths: string[] = [];
+    const pending: ServerHttp2Stream[] = [];
+    server = createServer();
+    server.on("stream", (stream: ServerHttp2Stream, h: IncomingHttpHeaders) => {
+      stream.on("data", () => {});
+      stream.on("end", () => {
+        auths.push(String(h.authorization));
+        if (auths.length <= batch) {
+          pending.push(stream);
+          if (pending.length === batch) {
+            for (const s of pending) {
+              s.respond({ ":status": 403, "apns-id": "x" });
+              s.end(JSON.stringify({ reason: "ExpiredProviderToken" }));
+            }
+          }
+        } else {
+          stream.respond({ ":status": 200, "apns-id": "x" });
+          stream.end();
+        }
+      });
+    });
+    await new Promise<void>(r => server!.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+    const send = apnsClient({ key: KEY, keyId: "ABC123DEFG", teamId: "TEAM456789", hosts: { prod: base, sandbox: base } });
+    const results = await Promise.all(Array.from({ length: batch }, () => send(push)));
+    expect(results).toEqual(Array.from({ length: batch }, () => ({ status: 200 })));
+    expect(auths).toHaveLength(batch * 2);
+    const initialTokens = new Set(auths.slice(0, batch));
+    const retryTokens = new Set(auths.slice(batch));
+    expect(initialTokens.size).toBe(1);
+    expect(retryTokens.size).toBe(1);
+    expect([...retryTokens][0]).not.toBe([...initialTokens][0]);
+    send.close();
+  });
+
   it("gives 0 when no server answers", async () => {
     const send = apnsClient({ key: KEY, keyId: "ABC123DEFG", teamId: "TEAM456789", hosts: { prod: "http://127.0.0.1:1", sandbox: "http://127.0.0.1:1" } });
     expect((await send(push)).status).toBe(0);
