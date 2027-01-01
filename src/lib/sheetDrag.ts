@@ -277,7 +277,17 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
     const ps = places(), r = resolve(ps, place);
     settleAt(r);
     stop();
-    put(ps[r] ?? 0);
+    if (r === "full" && !capped) {
+      const available = fullCapHeight(innerHeight, bottomNow(), safeTop);
+      if (available > 0 && node.offsetHeight > available + 0.5) {
+        naturalAtMax = atMax();
+        suppressRo = true;
+        node.style.maxHeight = `${Math.round(available)}px`;
+        capped = true;
+        releaseSuppress();
+      }
+    }
+    put(places()[r] ?? 0);
   };
   if (typeof window !== "undefined") window.addEventListener("resize", remeasureTop);
   const places = () => sheetPlaces(node.offsetHeight, head(), half(), atMax());
@@ -345,7 +355,17 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
     update(next: BottomSheet) {
       const was = o.on;
       o = next;
-      if (next.key !== key) { key = next.key; want = "half"; if (o.on) go(want); }
+      if (next.key !== key) {
+        key = next.key; want = "half";
+        if (o.on) {
+          // A new card can have a different natural height: clear the old inline cap before measuring it.
+          suppressRo = true;
+          node.style.maxHeight = "";
+          capped = false;
+          releaseSuppress();
+          go(want);
+        }
+      }
       if (was !== o.on || o.on) bind();
     },
     destroy() {
