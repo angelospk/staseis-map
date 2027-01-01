@@ -14,8 +14,8 @@
 // APNs for the iPhone app (web#82, bot/apns.ts; off without them): APNS_KEY_PATH (the .p8 file) or APNS_KEY_P8,
 // APNS_KEY_ID, APNS_TEAM_ID. It is served on the same port; the port is up when either web push or APNs is set up.
 
-import { createServer } from "node:http";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import webpush from "web-push";
@@ -25,6 +25,7 @@ import { DisruptionPush, disruptionPath, validDisruptionState, type DisruptionSt
 import { loadAccents } from "../src/lib/nearby";
 import { CITYBUS, citybusUrls } from "./cities";
 import { Bot, type BotState, type Fetched, type PushSub, type TgResult } from "./bot";
+import { createJsonStore } from "./persist";
 import { Router, type RouterState } from "./router";
 
 const token = process.env.TELEGRAM_TOKEN?.trim();
@@ -44,11 +45,9 @@ function load<T = BotState>(f: string): T | undefined {
   }
 }
 
-// Written whole and renamed: a crash leaves the old file or the new one, never half of one.
-const saver = (f: string) => (s: unknown) => {
-  writeFileSync(`${f}.tmp`, JSON.stringify(s), { mode: 0o600 });
-  renameSync(`${f}.tmp`, f);
-};
+// Written whole and renamed asynchronously per file: a crash leaves the old file or the new one, never half of one.
+const store = createJsonStore();
+const saver = (f: string) => store.saver(f);
 
 async function tg(method: string, body: Record<string, unknown>): Promise<TgResult> {
   try {
@@ -162,18 +161,25 @@ const ORIGINS = (process.env.ORIGINS || "https://staseis.gr,https://bus.haroldpo
 const webPush = !!(vapid.pub && vapid.priv);
 if (!webPush) console.log("web push off: no VAPID keys");
 const cityWeb = byCity(Object.fromEntries(cities), "athens");
-if (webPush || apns)
-  createServer(pushApi({ async web(req) {
+let server: Server | null = null;
+if (webPush || apns) {
+  server = createServer(pushApi({ async web(req) {
     if (req.path === disruptionPath) return disruptions?.web(req) ?? { status: 503 };
     return cityWeb.web(req);
   } }, { key: webPush ? vapid.pub : undefined, origins: ORIGINS }, flushAll))
     .listen(Number(process.env.PUSH_PORT) || 8188, "127.0.0.1");
+}
+
+let shuttingDown = false;
+let handling: Promise<void> = Promise.resolve();
 
 async function updates() {
-  for (;;) {
+  while (!shuttingDown) {
     const r = await tg("getUpdates", { offset: router.offset, timeout: 50, allowed_updates: ["message", "callback_query"] });
+    if (shuttingDown) break;
     if (r.ok && Array.isArray(r.result)) {
-      await router.handle(r.result);
+      handling = router.handle(r.result);
+      await handling;
       flushAll();
     } else {
       console.error(`getUpdates: ${r.error_code ?? "network"}`);
@@ -182,34 +188,65 @@ async function updates() {
   }
 }
 
+const timers: ReturnType<typeof setInterval>[] = [];
+const active = new Set<Promise<void>>();
+function hold(p: Promise<void>): Promise<void> {
+  active.add(p);
+  void p.then(() => { active.delete(p); });
+  return p;
+}
+
 // One gate per city: a slow city does not pause the other.
 for (const [name, b] of cities) {
   let ticking = false;
-  setInterval(() => {
-    if (ticking) return;
+  timers.push(setInterval(() => {
+    if (ticking || shuttingDown) return;
     ticking = true;
     // Sending runs apart from the tick: a slow send or a Telegram wait must not pause polling.
-    b.tick().catch(e => console.error(`tick ${name}:`, (e as Error).message)).finally(() => {
+    hold(b.tick().catch(e => console.error(`tick ${name}:`, (e as Error).message)).finally(() => {
       ticking = false;
       void b.flush();
-    });
-  }, 1000);
+    }));
+  }, 1000));
 }
 
 // Rail stops on their own gate: a slow /v2 board does not pause the bus lines.
 let railTicking = false;
-setInterval(() => {
-  if (railTicking) return;
+timers.push(setInterval(() => {
+  if (railTicking || shuttingDown) return;
   railTicking = true;
-  bot.tickRails().catch(e => console.error("rail tick:", (e as Error).message)).finally(() => {
+  hold(bot.tickRails().catch(e => console.error("rail tick:", (e as Error).message)).finally(() => {
     railTicking = false;
     void bot.flush();
-  });
-}, 1000);
+  }));
+}, 1000));
 
-setInterval(() => {
-  void disruptions?.tick().catch(e => console.error("disruption tick:", (e as Error).message));
-}, 1000);
+timers.push(setInterval(() => {
+  if (shuttingDown) return;
+  const p = disruptions?.tick().catch(e => console.error("disruption tick:", (e as Error).message));
+  if (p) hold(p);
+}, 1000));
+
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  for (const t of timers) clearInterval(t);
+  if (server) {
+    const closed = new Promise<void>(resolve => server!.close(() => resolve()));
+    server.closeIdleConnections();
+    await closed;
+  }
+  await handling.catch(() => {});
+  // Let in-flight broadcasts finish (and commit their delivery outcomes) before exiting: an unsent
+  // reserved notification must not stay marked delivered across a restart.
+  await Promise.all([...active]);
+  await Promise.all(bots.map(b => b.flush()));
+  await store.drain();
+  process.exit(0);
+}
+
+process.on("SIGTERM", () => { void shutdown(); });
+process.on("SIGINT", () => { void shutdown(); });
 
 console.log(`oasa-bus-bot started, ${cities.length} cities, state in ${dir}`);
 bot.init();

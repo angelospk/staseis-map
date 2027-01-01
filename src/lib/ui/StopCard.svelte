@@ -133,8 +133,8 @@
     const times = shown.length + also.length || (citybus && fallback.length);
     if (times && top) firstEta(landedOn(top.id) ? "link" : "card");
   });
-  const fresh = $derived(boardState({ offline, failed, loading: fromCache || !!board?.warming || (!!board?.refreshing && !groups.length), first: groups.map(g => g.times[0]),
-    scheduled: !!board?.arrivals.some(a => a.source === "schedule" && a.at * 1000 >= now) }));
+  const fresh = $derived(boardState({ offline, failed, loading: !!board?.warming || (!!board?.refreshing && !groups.length), first: groups.map(g => g.times[0]),
+    cached: fromCache, tripless: citybus, scheduled: !!board?.arrivals.some(a => a.source === "schedule" && a.at * 1000 >= now) }));
   const quiet = $derived(lines.filter(l => (showAll || mine.includes(l.line)) && !groups.some(g => g.line === l.line) && !fallback.some(u => u.line === l.line)));
   const big = (t: ArrivalTime) => (t.here ? "τώρα" : timeText(t));
   // Where a row's bus runs to: its variant's end from the map data (trips*.json d.h); on a loop, after the turn,
@@ -345,12 +345,12 @@
       {#if quiet.length}
         {@const label = coverageKnown ? "Χωρίς λεωφορείο κοντά τώρα" : "Γραμμές της στάσης"}
         <div class="quiet" role="group" aria-label={label}>
-          <h4>{label}</h4>
+          <h3>{label}</h3>
           {#each quiet as l (l.line)}
             {@const c = app.lineColor(l.line)}
             {@const to = ix && i != null ? lineTowardAt(ix, l.line, i) : null}
-            <button type="button" class="q" aria-label="Γραμμή {l.line}{to ? ` προς ${titleCase(to)}` : ""}"
-              onclick={() => app.openLineAt(l.line, l.variants)}><LineChip label={l.line} bg={c.bg} fg={c.fg} />{#if to}<span class="qto">→ {titleCase(to)}</span>{/if}</button>
+            <button type="button" class="q"
+              onclick={() => app.openLineAt(l.line, l.variants)}><LineChip label={l.line} bg={c.bg} fg={c.fg} />{#if to}<span class="qto"><span aria-hidden="true">→</span> {titleCase(to)}</span>{/if}</button>
           {/each}
         </div>
       {/if}
@@ -439,7 +439,7 @@
   /* The lines with no bus near: compact badges in columns, so the arrivals above keep the attention. */
   .quiet { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 4px 12px; margin: 16px 0 0; }
   .quiet:not(:has(.qto)) { grid-template-columns: repeat(auto-fill, minmax(48px, max-content)); gap: 4px 8px; }
-  .quiet h4 { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .75rem; font-weight: 600; }
+  .quiet h3 { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .75rem; font-weight: 600; letter-spacing: normal; text-transform: none; }
   .quiet .q :global(.chip) { min-width: 40px; min-height: 24px; padding: 0 6px; border-radius: var(--r-xs); font-size: .8125rem; }
   .quiet .q { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 0; border: 0; background: none;
     color: var(--muted); font: inherit; font-size: .75rem; cursor: pointer; text-align: left; }
@@ -491,11 +491,16 @@
     .card.peek > :not(header, :global(.grab)) { visibility: hidden; }
   }
   @container app (max-width: 16rem) {
-    header { justify-content: flex-end; }
+    /* 200% text on a 320 px phone: tighten vertical gaps so the header, actions and first ETA fit
+       inside the card below the top map-controls/credits strip. */
+    .card { padding-top: 10px; }
+    header { justify-content: flex-end; margin-bottom: 2px; }
     .t { order: 1; flex: 1 0 100%; }
     h2 { -webkit-line-clamp: none; line-clamp: none; }
+    .sub { margin-top: 0; }
     .across { white-space: normal; text-align: left; }
-    .acts { flex-direction: column; }
+    .acts { flex-direction: column; gap: 2px; margin-bottom: 2px; }
+    .fresh { margin-bottom: 0; }
     .acts button { white-space: normal; text-align: left; justify-content: flex-start; padding-block: 8px; }
     .seg { flex-direction: column; border-radius: var(--r-md); }
     .seg button { min-height: 44px; }

@@ -8,3 +8,11 @@ export function walkUrl(to: Pt): string {
   const params = new URLSearchParams({ destination: coord(to), travelmode: "walking", dir_action: "navigate" });
   return `https://www.google.com/maps/dir/?api=1&${params}`;
 }
+
+/// Walking directions to the middle of a place's points (a street or area may hold several).
+export function walkPlaceUrl(pts: Pt[]): string {
+  if (!pts.length) return "";
+  const lat = pts.reduce((sum, p) => sum + p[0], 0) / pts.length;
+  const lon = pts.reduce((sum, p) => sum + p[1], 0) / pts.length;
+  return walkUrl([lat, lon]);
+}

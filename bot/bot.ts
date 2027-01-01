@@ -50,7 +50,7 @@ export interface BotDeps {
   prefix?: string;   // Telegram: the city's code before its buttons' data ("pat:b:…", bot/router.ts); none for Athens
   now(): number;
   sleep(ms: number): Promise<void>;
-  save(s: BotState): void;
+  save(s: BotState): void | Promise<void>;
   tg(method: string, body: Record<string, unknown>): Promise<TgResult>;
   push(sub: PushSub, data: string): Promise<number>;   // the push service's HTTP status, 0 if unreachable
   apns?: ApnsSend;   // the iPhone app's pushes; none: APNs is not set up, and an apns alert is refused
@@ -209,7 +209,7 @@ export class Bot {
   private staticVer: string | null = null;
   private ixAt = -Infinity;
   private forcedAt = -Infinity;
-  private loading: Promise<void> | null = null;
+  private fetching: Promise<{ ix: TripIndex; sv: unknown } | null> | null = null;
   private statics = new Map<string, LineStatic>();
   private lines = new Map<string, { next: number; busy: boolean; errors: number }>();
   private stops = new Map<string, { next: number; busy: boolean; errors: number }>();
@@ -217,6 +217,7 @@ export class Bot {
   private queue: Queued[] = [];   // keep: goes out although the batch's save fails
   private retries: { at: number; m: Queued }[] = [];   // alert pushes to try again (apnsOne), queued by tick() once due
   private mark: ReturnType<Bot["snap"]> | null = null;
+  private mutating: Promise<unknown> = Promise.resolve();
   private draining: Promise<void> | null = null;
   private railLinks = new Map<string, { spec: Omit<RailSpec, "until">; at: number }>();
   private tripLinks = new Map<string, { trip: TripLink; at: number }>();
@@ -258,6 +259,12 @@ export class Bot {
 
   get offset() { return this.state.offset; }
 
+  private mutate<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.mutating.then(fn, fn);
+    this.mutating = run.then(() => {}, () => {});
+    return run;
+  }
+
   // Telegram updates (getUpdates), in order; the new offset is saved with what they changed.
   // False when that save failed: nothing of them stayed, and they must come again.
   // once (the router): skip the updates this bot saved already, which a crash before the router's save sends again.
@@ -277,18 +284,20 @@ export class Bot {
         console.error("update failed:", (e as Error).message);
       }
     }
-    const before = this.state.offset;
-    this.state.offset = offset;
-    const ok = this.save();
-    if (!ok) {   // Telegram sends them again: so nothing of them may stay or go out
-      this.state.offset = before;
-      const m = this.mark!;
-      this.state.alerts = m.alerts; this.state.rails = m.rails; this.state.favs = m.favs;
-      this.watches = m.watches;
-      this.queue = this.queue.filter(q => q.keep || m.queued.has(q));
-    }
-    this.mark = null;
-    return ok;
+    return this.mutate(async () => {
+      const before = this.state.offset;
+      this.state.offset = offset;
+      const ok = await this.save();
+      if (!ok) {   // Telegram sends them again: so nothing of them may stay or go out
+        this.state.offset = before;
+        const m = this.mark!;
+        this.state.alerts = m.alerts; this.state.rails = m.rails; this.state.favs = m.favs;
+        this.watches = m.watches;
+        this.queue = this.queue.filter(q => q.keep || m.queued.has(q));
+      }
+      this.mark = null;
+      return ok;
+    });
   }
 
   // For the router (bot/router.ts): a message of its own, sent with this bot's.
@@ -297,15 +306,17 @@ export class Bot {
   }
 
   // /stop for the router: ends the chat's alerts here, saved now. "failed": the save failed, all is as before.
-  stopChat(chat: number): "none" | "stopped" | "failed" {
-    const had = this.state.alerts.some(a => a.chat === chat) || this.rails.some(a => a.chat === chat);
-    if (!had) return "none";
-    const alerts = this.state.alerts, rails = this.state.rails, watches = new Map(this.watches);
-    this.remove(a => a.chat === chat);
-    this.state.rails = this.rails.filter(a => a.chat !== chat);
-    if (this.save()) return "stopped";
-    this.state.alerts = alerts; this.state.rails = rails; this.watches = watches;
-    return "failed";
+  async stopChat(chat: number): Promise<"none" | "stopped" | "failed"> {
+    return this.mutate(async () => {
+      const had = this.state.alerts.some(a => a.chat === chat) || this.rails.some(a => a.chat === chat);
+      if (!had) return "none";
+      const alerts = this.state.alerts, rails = this.state.rails, watches = new Map(this.watches);
+      this.remove(a => a.chat === chat);
+      this.state.rails = this.rails.filter(a => a.chat !== chat);
+      if (await this.save()) return "stopped";
+      this.state.alerts = alerts; this.state.rails = rails; this.watches = watches;
+      return "failed";
+    });
   }
 
   // The chat's alerts as /list shows them: one text line and one "Σταμάτα" button row each.
@@ -333,46 +344,49 @@ export class Bot {
   // Once a second: end old alerts, ask the due lines.
   async tick() {
     const now = this.d.now(), nowS = now / 1000;
-    if (this.retries.length) {
-      const due = this.retries.filter(r => now >= r.at);
-      this.retries = this.retries.filter(r => now < r.at);
-      for (const r of due) if (now - (r.m.body.first as number) < APNS_RETRY_MAX_MS) this.queue.push(r.m);
-    }
-    // A tracked bus not seen coming for 3 minutes, 20 minutes after its push, or past the alert's end: done,
-    // also when no poll answers.
-    const lost = this.state.alerts.filter(a => a.hit && (nowS - a.hit.seenAt >= HIT_LOST_S || nowS - a.hit.at >= HIT_MAX_S || nowS > a.spec.until));
-    if (lost.length) {
-      const ends = this.close(lost.map(a => ({ a, passed: false })));
-      this.save();
-      ends();
-    }
-    let rested = false;
-    for (const a of this.state.alerts) if (a.rep) {   // a new window is a new alert for the watch: each day fires again
-      const end = windowEnd(a.rep, now);
-      if (end != null && a.spec.until !== end) {
-        a.spec.until = end;
-        delete a.leaveSent;
-        if (a.doneUntil != null) { delete a.doneUntil; rested = true; }
+    const hasAlerts = await this.mutate(async () => {
+      if (this.retries.length) {
+        const due = this.retries.filter(r => now >= r.at);
+        this.retries = this.retries.filter(r => now < r.at);
+        for (const r of due) if (now - (r.m.body.first as number) < APNS_RETRY_MAX_MS) this.queue.push(r.m);
       }
-    }
-    if (rested) this.save();
-    const over = this.state.alerts.filter(a => !a.rep && now > a.spec.until * 1000);
-    if (over.length) {
-      this.remove(a => over.includes(a));
-      if (this.save()) for (const a of over) {
-        if (a.chat != null)   // a push alert ends quietly: the page shows its end
-          this.send(a.chat, `⌛ Τέλος ειδοποίησης για ${lineList(a)} (2 ώρες). Για νέα, πάτα πάλι 🔔 στον χάρτη.`);
-        this.endOwnCard(a);
+      // A tracked bus not seen coming for 3 minutes, 20 minutes after its push, or past the alert's end: done,
+      // also when no poll answers.
+      const lost = this.state.alerts.filter(a => a.hit && (nowS - a.hit.seenAt >= HIT_LOST_S || nowS - a.hit.at >= HIT_MAX_S || nowS > a.spec.until));
+      if (lost.length) {
+        const ends = this.close(lost.map(a => ({ a, passed: false })));
+        await this.save();
+        ends();
       }
-    }
-    // A recurring alert's window is over: its Live Activity ends with it (the next window needs a new one).
-    const shut = this.state.alerts.filter(a => a.rep && a.apns?.la && this.cards.has(a.id) && windowEnd(a.rep, now) == null);
-    if (shut.length) {
-      for (const a of shut) this.endCard(a);
-      for (const a of shut) delete a.apns!.la;
-      this.save();
-    }
-    if (!this.state.alerts.length) return;
+      let rested = false;
+      for (const a of this.state.alerts) if (a.rep) {   // a new window is a new alert for the watch: each day fires again
+        const end = windowEnd(a.rep, now);
+        if (end != null && a.spec.until !== end) {
+          a.spec.until = end;
+          delete a.leaveSent;
+          if (a.doneUntil != null) { delete a.doneUntil; rested = true; }
+        }
+      }
+      if (rested) await this.save();
+      const over = this.state.alerts.filter(a => !a.rep && now > a.spec.until * 1000);
+      if (over.length) {
+        this.remove(a => over.includes(a));
+        if (await this.save()) for (const a of over) {
+          if (a.chat != null)   // a push alert ends quietly: the page shows its end
+            this.send(a.chat, `⌛ Τέλος ειδοποίησης για ${lineList(a)} (2 ώρες). Για νέα, πάτα πάλι 🔔 στον χάρτη.`);
+          this.endOwnCard(a);
+        }
+      }
+      // A recurring alert's window is over: its Live Activity ends with it (the next window needs a new one).
+      const shut = this.state.alerts.filter(a => a.rep && a.apns?.la && this.cards.has(a.id) && windowEnd(a.rep, now) == null);
+      if (shut.length) {
+        for (const a of shut) this.endCard(a);
+        for (const a of shut) delete a.apns!.la;
+        await this.save();
+      }
+      return this.state.alerts.length > 0;
+    });
+    if (!hasAlerts) return;
     await this.loadData();
     const needed = new Set(this.state.alerts.filter(a => this.live(a, now)).flatMap(a => a.hit ? [a.hit.line] : a.spec.lines.map(l => l.line)));
     await Promise.all([...needed].map(l => this.poll(l)));
@@ -382,13 +396,16 @@ export class Bot {
   // End old rail alerts (quietly: the page shows the end), ask the due stops.
   async tickRails() {
     const now = this.d.now();
-    const over = this.rails.filter(a => now > a.spec.until * 1000);
-    if (over.length) {
-      this.state.rails = this.rails.filter(a => !over.includes(a));
-      if (this.save()) for (const a of over) if (a.chat != null)   // a push alert ends quietly: the page shows its end
-        this.send(a.chat, `⌛ Τέλος ειδοποίησης για ${a.spec.label} στο ${a.spec.name} (2 ώρες). Για νέα, πάτα πάλι 🔔 στον χάρτη.`);
-    }
-    await Promise.all([...new Set(this.rails.map(a => a.spec.stop))].map(s => this.pollStop(s)));
+    const stops = await this.mutate(async () => {
+      const over = this.rails.filter(a => now > a.spec.until * 1000);
+      if (over.length) {
+        this.state.rails = this.rails.filter(a => !over.includes(a));
+        if (await this.save()) for (const a of over) if (a.chat != null)   // a push alert ends quietly: the page shows its end
+          this.send(a.chat, `⌛ Τέλος ειδοποίησης για ${a.spec.label} στο ${a.spec.name} (2 ώρες). Για νέα, πάτα πάλι 🔔 στον χάρτη.`);
+      }
+      return [...new Set(this.rails.map(a => a.spec.stop))];
+    });
+    await Promise.all(stops.map(s => this.pollStop(s)));
   }
 
   // Sends what is queued, one at a time.
@@ -409,11 +426,13 @@ export class Bot {
       }
       if (!r.ok && r.error_code === 403 && typeof m.body.chat_id === "number") {   // blocked by the user
         const chat = m.body.chat_id;
-        this.remove(a => a.chat === chat);
-        this.state.rails = this.rails.filter(a => a.chat !== chat);
-        if (this.state.favs) delete this.state.favs[String(chat)];   // his saved stops go with him
-        this.queue = this.queue.filter(q => q.body.chat_id !== chat);
-        this.save();
+        await this.mutate(async () => {
+          this.remove(a => a.chat === chat);
+          this.state.rails = this.rails.filter(a => a.chat !== chat);
+          if (this.state.favs) delete this.state.favs[String(chat)];   // his saved stops go with him
+          this.queue = this.queue.filter(q => q.body.chat_id !== chat);
+          await this.save();
+        });
       } else if (!r.ok) console.error(`telegram ${m.method}: ${r.error_code ?? "network"}`);
       await this.d.sleep(SEND_GAP_MS);
     }
@@ -574,22 +593,24 @@ export class Bot {
   private async star(q: Callback, sid: string) {
     const chat = q.from.id;
     await this.loadData();
-    const ix = this.ix;
-    const k = ix ? stopIndex(ix, sid) : -1;
-    if (!ix || k < 0) return this.answer(q.id, "Δεν βρήκα αυτή τη στάση.");
-    const key = String(chat), mine = this.favs[key] ?? [];
-    const at = mine.findIndex(f => f.id === sid);
-    if (at < 0 && mine.length >= FAV_MAX) return this.answer(q.id, `Έχεις ${FAV_MAX} αποθηκευμένες στάσεις. Αφαίρεσε μία πρώτα.`);
-    const list = at < 0 ? [...mine, { id: sid, name: ix.s[k][0] }] : mine.filter((_, i) => i !== at);
-    const before = this.state.favs;
-    const favs = { ...this.favs, [key]: list };
-    if (!list.length) delete favs[key];
-    this.state.favs = favs;
-    // Saved before the answer: a ⭐ must survive a restart.
-    if (!this.save()) { this.state.favs = before; this.answer(q.id, "Δεν αποθηκεύτηκε. Δοκίμασε σε λίγο."); this.queue.at(-1)!.keep = true; return; }
-    if (q.message && q.message.chat.id === chat)
-      this.queue.push({ method: "editMessageReplyMarkup", body: { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: this.boardButtons(chat, ix, k, sid) } } });
-    this.answer(q.id, at < 0 ? "Αποθηκεύτηκε." : "Αφαιρέθηκε.");
+    return this.mutate(async () => {
+      const ix = this.ix;
+      const k = ix ? stopIndex(ix, sid) : -1;
+      if (!ix || k < 0) return this.answer(q.id, "Δεν βρήκα αυτή τη στάση.");
+      const key = String(chat), mine = this.favs[key] ?? [];
+      const at = mine.findIndex(f => f.id === sid);
+      if (at < 0 && mine.length >= FAV_MAX) return this.answer(q.id, `Έχεις ${FAV_MAX} αποθηκευμένες στάσεις. Αφαίρεσε μία πρώτα.`);
+      const list = at < 0 ? [...mine, { id: sid, name: ix.s[k][0] }] : mine.filter((_, i) => i !== at);
+      const before = this.state.favs;
+      const favs = { ...this.favs, [key]: list };
+      if (!list.length) delete favs[key];
+      this.state.favs = favs;
+      // Saved before the answer: a ⭐ must survive a restart.
+      if (!await this.save()) { this.state.favs = before; this.answer(q.id, "Δεν αποθηκεύτηκε. Δοκίμασε σε λίγο."); this.queue.at(-1)!.keep = true; return; }
+      if (q.message && q.message.chat.id === chat)
+        this.queue.push({ method: "editMessageReplyMarkup", body: { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: this.boardButtons(chat, ix, k, sid) } } });
+      this.answer(q.id, at < 0 ? "Αποθηκεύτηκε." : "Αφαιρέθηκε.");
+    });
   }
 
   // 🔔 on a board: the same alert a map link would start, saved with the update offset as /start is.
@@ -664,42 +685,46 @@ export class Bot {
     }
     const id = req.method === "DELETE" && /^\/alerts\/([^/]{1,64})$/.exec(req.path)?.[1];
     if (id) {
-      const buses = this.state.alerts, rails = this.state.rails;
-      const gone = buses.find(a => a.id === id && (a.push || a.apns)), bus = !!gone, rail = !!rails?.some(a => a.id === id && a.push);
-      if (bus || rail) {
-        if (bus) this.state.alerts = buses.filter(a => a.id !== id);
-        if (rail) this.state.rails = rails!.filter(a => a.id !== id);
-        // Not saved: a restart would bring it back, so it stays, and the page tries again.
-        if (!this.save()) { this.state.alerts = buses; this.state.rails = rails; return { status: 503, body: { error: "save" } }; }
-        if (gone) this.endOwnCard(gone);
-      }
-      // A first-bus alert leaves the list when its hit is queued: a stop still takes that push back.
-      this.watches.delete(id);
-      this.queue = this.queue.filter(q => q.body.alert !== id);   // its pushes not sent yet
-      this.retries = this.retries.filter(r => r.m.body.alert !== id);
-      return { status: 204 };
+      return this.mutate(async () => {
+        const buses = this.state.alerts, rails = this.state.rails;
+        const gone = buses.find(a => a.id === id && (a.push || a.apns)), bus = !!gone, rail = !!rails?.some(a => a.id === id && a.push);
+        if (bus || rail) {
+          if (bus) this.state.alerts = buses.filter(a => a.id !== id);
+          if (rail) this.state.rails = rails!.filter(a => a.id !== id);
+          // Not saved: a restart would bring it back, so it stays, and the page tries again.
+          if (!await this.save()) { this.state.alerts = buses; this.state.rails = rails; return { status: 503, body: { error: "save" } }; }
+          if (gone) this.endOwnCard(gone);
+        }
+        // A first-bus alert leaves the list when its hit is queued: a stop still takes that push back.
+        this.watches.delete(id);
+        this.queue = this.queue.filter(q => q.body.alert !== id);   // its pushes not sent yet
+        this.retries = this.retries.filter(r => r.m.body.alert !== id);
+        return { status: 204 };
+      });
     }
     return { status: 404, body: { error: "not found" } };
   }
 
   // A rail alert: the page's own stop, line and direction, valid only as it stands (a new one is a new alert).
-  private startRail(raw: unknown, sub: PushSub): { status: number; body?: unknown } {
+  private async startRail(raw: unknown, sub: PushSub): Promise<{ status: number; body?: unknown }> {
     const spec = railSpec(raw);
     if (!spec) return { status: 400, body: { error: "bad" } };
-    const now = this.d.now();
-    if (now - (this.lastStart.get(sub.endpoint) ?? -Infinity) < START_GAP_MS) return { status: 429, body: { error: "soon" } };
-    // The oldest rail alerts of this subscription make room; then the limits for everyone.
-    const mine = this.rails.filter(a => a.push?.endpoint === sub.endpoint);
-    const drop = new Set(mine.slice(0, Math.max(0, mine.length - RAIL_PER_SUB + 1)));
-    const rest = this.rails.filter(a => !drop.has(a));
-    const stops = new Set([...rest.map(a => a.spec.stop), spec.stop]);
-    if (rest.length >= MAX_ALERTS || stops.size > MAX_RAIL_STOPS) return { status: 503, body: { error: "busy" } };
-    this.lastStart.set(sub.endpoint, now);
-    const before = this.state.rails;
-    const a: SavedRail = { id: crypto.randomUUID().replaceAll("-", ""), push: sub, spec: { ...spec, until: Math.floor((now + ALERT_MS) / 1000) }, fired: [] };
-    this.state.rails = [...rest, a];   // a new array: a failed save puts the old one back as it was
-    if (!this.save()) { this.state.rails = before; return { status: 503, body: { error: "busy" } }; }
-    return { status: 201, body: { id: a.id, until: a.spec.until } };
+    return this.mutate(async () => {
+      const now = this.d.now();
+      if (now - (this.lastStart.get(sub.endpoint) ?? -Infinity) < START_GAP_MS) return { status: 429, body: { error: "soon" } };
+      // The oldest rail alerts of this subscription make room; then the limits for everyone.
+      const mine = this.rails.filter(a => a.push?.endpoint === sub.endpoint);
+      const drop = new Set(mine.slice(0, Math.max(0, mine.length - RAIL_PER_SUB + 1)));
+      const rest = this.rails.filter(a => !drop.has(a));
+      const stops = new Set([...rest.map(a => a.spec.stop), spec.stop]);
+      if (rest.length >= MAX_ALERTS || stops.size > MAX_RAIL_STOPS) return { status: 503, body: { error: "busy" } };
+      this.lastStart.set(sub.endpoint, now);
+      const before = this.state.rails;
+      const a: SavedRail = { id: crypto.randomUUID().replaceAll("-", ""), push: sub, spec: { ...spec, until: Math.floor((now + ALERT_MS) / 1000) }, fired: [] };
+      this.state.rails = [...rest, a];   // a new array: a failed save puts the old one back as it was
+      if (!await this.save()) { this.state.rails = before; return { status: 503, body: { error: "busy" } }; }
+      return { status: 201, body: { id: a.id, until: a.spec.until } };
+    });
   }
 
   // A rail start payload for Telegram: the spec waits here until a chat sends /start with it. Anyone may share
@@ -799,32 +824,34 @@ export class Bot {
 
   // /start r…: the rail alert the page left under that payload, for this chat. Its id is the payload, so the
   // same link again is the same alert.
-  private startRailChat(chat: number, p: string) {
-    const now = this.d.now();
-    const link = this.railLinks.get(p);
-    if (this.rails.some(a => a.id === p && a.chat === chat)) return;
-    if (!link || now - link.at > RAIL_LINK_MS || this.rails.some(a => a.id === p))
-      return this.send(chat, "Ο σύνδεσμος έληξε. Πάτα πάλι 🔔 στη στάση στον χάρτη.");
-    if (now - (this.lastStart.get(chat) ?? -Infinity) < START_GAP_MS) return;
-    const mine = this.rails.filter(a => a.chat === chat);
-    const drop = new Set(mine.slice(0, Math.max(0, mine.length - RAIL_PER_SUB + 1)));
-    const rest = this.rails.filter(a => !drop.has(a));
-    const stops = new Set([...rest.map(a => a.spec.stop), link.spec.stop]);
-    if (rest.length >= MAX_ALERTS || stops.size > MAX_RAIL_STOPS) return this.send(chat, "Πολλές ειδοποιήσεις αυτή τη στιγμή. Δοκίμασε σε λίγο.");
-    this.lastStart.set(chat, now);
-    const a: SavedRail = { id: p, chat, spec: { ...link.spec, until: Math.floor((now + ALERT_MS) / 1000) }, fired: [] };
-    const before = this.state.rails;
-    this.state.rails = [...rest, a];
-    // Saved now, before the confirmation: a confirmed alert must survive a restart.
-    if (!this.save()) {
-      this.state.rails = before;
-      this.lastStart.delete(chat);
-      this.send(chat, "Δεν αποθηκεύτηκε. Δοκίμασε ξανά σε λίγο.");
-      this.queue.at(-1)!.keep = true;
-      return;
-    }
-    const s = a.spec;
-    this.send(chat, `🚇 Θα σου γράψω όταν το ${s.label} προς ${s.toward} είναι ${s.min}′ πριν από το ${s.name}.\nΈως ${clock(s.until).slice(0, 5)}.`, a.id);
+  private async startRailChat(chat: number, p: string) {
+    return this.mutate(async () => {
+      const now = this.d.now();
+      const link = this.railLinks.get(p);
+      if (this.rails.some(a => a.id === p && a.chat === chat)) return;
+      if (!link || now - link.at > RAIL_LINK_MS || this.rails.some(a => a.id === p))
+        return this.send(chat, "Ο σύνδεσμος έληξε. Πάτα πάλι 🔔 στη στάση στον χάρτη.");
+      if (now - (this.lastStart.get(chat) ?? -Infinity) < START_GAP_MS) return;
+      const mine = this.rails.filter(a => a.chat === chat);
+      const drop = new Set(mine.slice(0, Math.max(0, mine.length - RAIL_PER_SUB + 1)));
+      const rest = this.rails.filter(a => !drop.has(a));
+      const stops = new Set([...rest.map(a => a.spec.stop), link.spec.stop]);
+      if (rest.length >= MAX_ALERTS || stops.size > MAX_RAIL_STOPS) return this.send(chat, "Πολλές ειδοποιήσεις αυτή τη στιγμή. Δοκίμασε σε λίγο.");
+      this.lastStart.set(chat, now);
+      const a: SavedRail = { id: p, chat, spec: { ...link.spec, until: Math.floor((now + ALERT_MS) / 1000) }, fired: [] };
+      const before = this.state.rails;
+      this.state.rails = [...rest, a];
+      // Saved now, before the confirmation: a confirmed alert must survive a restart.
+      if (!await this.save()) {
+        this.state.rails = before;
+        this.lastStart.delete(chat);
+        this.send(chat, "Δεν αποθηκεύτηκε. Δοκίμασε ξανά σε λίγο.");
+        this.queue.at(-1)!.keep = true;
+        return;
+      }
+      const s = a.spec;
+      this.send(chat, `🚇 Θα σου γράψω όταν το ${s.label} προς ${s.toward} είναι ${s.min}′ πριν από το ${s.name}.\nΈως ${clock(s.until).slice(0, 5)}.`, a.id);
+    });
   }
 
   // A new alert from a link payload, for one chat or push subscription (owner: what the limits count).
@@ -841,46 +868,51 @@ export class Bot {
       d = decodeAlert(this.ix, payload);
     }
     if (!d.ok) return { ok: false, why: d.why };
-    const w = opts?.rule?.window;
-    if (w) d = { ...d, rep: { days: w.days, start: w.startMin, len: w.endMin - w.startMin } };
-    // A leave link carries its walk and margin; the bot follows the fix with the app's leave rule.
-    const rule = opts?.rule ?? (d.leave ? {
-      mode: "minutes" as const, n: d.n, kind: "leave" as const, marginMin: d.leave.marginMin, fallbackWalkMin: d.leave.walkMin, dynamicWalk: true,
-    } : undefined);
-    const ix = this.ix;
-    if (this.staticVer !== ix.v) return { ok: false, why: "updating" };
-    const now = this.d.now();
-    if (now - (this.lastStart.get(owner) ?? -Infinity) < START_GAP_MS) return { ok: false, why: "soon" };
-    // The oldest one-off alerts of this owner make room (recurring ones have their own limit); then the limits for everyone.
-    const mine = this.state.alerts.filter(a => owns(a, owner));
-    if (d.rep && mine.filter(a => a.rep).length >= REP_PER_CHAT) return { ok: false, why: "full" };
-    const oneOff = mine.filter(a => !a.rep);
-    const drop = new Set(d.rep ? [] : oneOff.slice(0, Math.max(0, oneOff.length - PER_CHAT + 1)));
-    const rest = this.state.alerts.filter(a => !drop.has(a));
-    const lines = new Set([...rest.flatMap(a => a.spec.lines.map(l => l.line)), ...d.lines.map(l => l.line)]);
-    if (rest.length >= MAX_ALERTS || lines.size > MAX_LINES) return { ok: false, why: "busy" };
-    this.lastStart.set(owner, now);
-    const before = this.state.alerts;
-    this.remove(a => drop.has(a));
-    const name = (line: string, id: string, i: number) => ix.s[ix.l[line][id][i]][0];
-    const nowS = Math.floor(now / 1000);
-    const until = d.rep ? windowEnd(d.rep, now) ?? nowS
-      : opts?.until != null ? Math.floor(Math.min(Math.max(opts.until, nowS + UNTIL_MIN_S), nowS + UNTIL_MAX_S)) : Math.floor((now + ALERT_MS) / 1000);
-    const spec: AlertSpec = {
-      n: d.n, until,
-      lines: d.lines.map(l => ({ line: l.line, variants: l.variants.map(v => ({ ...v, name: name(l.line, v.id, v.i) })) })),
-      ...(d.leave && { kind: "leave" as const, marginMin: d.leave.marginMin, walkMin: d.leave.walkMin }),
-    };
-    const id = "chat" in to ? Math.random().toString(36).slice(2, 10) : crypto.randomUUID().replaceAll("-", "");
-    const a: SavedAlert = { id, ...to, ver: ix.v, spec, label: spec.lines[0].variants[0].name!, ...(d.rep && { rep: d.rep }), watch: new AlertWatch().snapshot(),
-      ...(("push" in to || "apns" in to) && { everyBus: opts?.everyBus === true }), ...(rule && { rule }) };
-    this.state.alerts.push(a);
-    this.watches.set(a.id, new AlertWatch());
-    // Telegram saves it with the update offset (handle()); a push alert is answered now, so saved now.
-    // On a failed save all is as before (the dropped alerts' watches come back from their snapshots).
-    if (!("chat" in to) && !this.save()) { this.watches.delete(a.id); this.state.alerts = before; return { ok: false, why: "busy" }; }
-    for (const x of drop) this.endOwnCard(x);
-    return { ok: true, a, n: d.n };
+    const decoded = d;
+    return this.mutate(async () => {
+      let cur = decoded;
+      const w = opts?.rule?.window;
+      if (w) cur = { ...cur, rep: { days: w.days, start: w.startMin, len: w.endMin - w.startMin } };
+      // A leave link carries its walk and margin; the bot follows the fix with the app's leave rule.
+      const rule = opts?.rule ?? (cur.leave ? {
+        mode: "minutes" as const, n: cur.n, kind: "leave" as const, marginMin: cur.leave.marginMin, fallbackWalkMin: cur.leave.walkMin, dynamicWalk: true,
+      } : undefined);
+      const ix = this.ix;
+      if (!ix) return { ok: false, why: "data" };
+      if (this.staticVer !== ix.v) return { ok: false, why: "updating" };
+      const now = this.d.now();
+      if (now - (this.lastStart.get(owner) ?? -Infinity) < START_GAP_MS) return { ok: false, why: "soon" };
+      // The oldest one-off alerts of this owner make room (recurring ones have their own limit); then the limits for everyone.
+      const mine = this.state.alerts.filter(a => owns(a, owner));
+      if (cur.rep && mine.filter(a => a.rep).length >= REP_PER_CHAT) return { ok: false, why: "full" };
+      const oneOff = mine.filter(a => !a.rep);
+      const drop = new Set(cur.rep ? [] : oneOff.slice(0, Math.max(0, oneOff.length - PER_CHAT + 1)));
+      const rest = this.state.alerts.filter(a => !drop.has(a));
+      const lines = new Set([...rest.flatMap(a => a.spec.lines.map(l => l.line)), ...cur.lines.map(l => l.line)]);
+      if (rest.length >= MAX_ALERTS || lines.size > MAX_LINES) return { ok: false, why: "busy" };
+      this.lastStart.set(owner, now);
+      const before = this.state.alerts;
+      this.remove(a => drop.has(a));
+      const name = (line: string, id: string, i: number) => ix.s[ix.l[line][id][i]][0];
+      const nowS = Math.floor(now / 1000);
+      const until = cur.rep ? windowEnd(cur.rep, now) ?? nowS
+        : opts?.until != null ? Math.floor(Math.min(Math.max(opts.until, nowS + UNTIL_MIN_S), nowS + UNTIL_MAX_S)) : Math.floor((now + ALERT_MS) / 1000);
+      const spec: AlertSpec = {
+        n: cur.n, until,
+        lines: cur.lines.map(l => ({ line: l.line, variants: l.variants.map(v => ({ ...v, name: name(l.line, v.id, v.i) })) })),
+        ...(cur.leave && { kind: "leave" as const, marginMin: cur.leave.marginMin, walkMin: cur.leave.walkMin }),
+      };
+      const id = "chat" in to ? Math.random().toString(36).slice(2, 10) : crypto.randomUUID().replaceAll("-", "");
+      const a: SavedAlert = { id, ...to, ver: ix.v, spec, label: spec.lines[0].variants[0].name!, ...(cur.rep && { rep: cur.rep }), watch: new AlertWatch().snapshot(),
+        ...(("push" in to || "apns" in to) && { everyBus: opts?.everyBus === true }), ...(rule && { rule }) };
+      this.state.alerts.push(a);
+      this.watches.set(a.id, new AlertWatch());
+      // Telegram saves it with the update offset (handle()); a push alert is answered now, so saved now.
+      // On a failed save all is as before (the dropped alerts' watches come back from their snapshots).
+      if (!("chat" in to) && !await this.save()) { this.watches.delete(a.id); this.state.alerts = before; return { ok: false, why: "busy" }; }
+      for (const x of drop) this.endOwnCard(x);
+      return { ok: true, a, n: cur.n };
+    });
   }
 
   // Boards run apart (task()); 🔔 and ⭐ change state, so they finish here, in update order.
@@ -894,28 +926,34 @@ export class Bot {
     if (data === "all" || data.startsWith("stop:")) {
       const id = data.slice(5);
       const mine = (a: { chat?: number; id: string }) => a.chat === user && (data === "all" || a.id === id);
-      if (this.state.alerts.some(mine) || this.rails.some(mine)) {
-        this.remove(mine);
-        this.state.rails = this.rails.filter(a => !mine(a));
-        text = data === "all" ? "Σταμάτησαν όλες." : "Σταμάτησε.";
-        if (q.message && q.message.chat.id === user)
-          this.queue.push({ method: "editMessageReplyMarkup", body: { chat_id: user, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } } });
-      }
+      await this.mutate(async () => {
+        if (this.state.alerts.some(mine) || this.rails.some(mine)) {
+          this.remove(mine);
+          this.state.rails = this.rails.filter(a => !mine(a));
+          text = data === "all" ? "Σταμάτησαν όλες." : "Σταμάτησε.";
+          if (q.message && q.message.chat.id === user)
+            this.queue.push({ method: "editMessageReplyMarkup", body: { chat_id: user, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } } });
+        }
+      });
     }
     this.queue.push({ method: "answerCallbackQuery", body: { callback_query_id: q.id, text } });
   }
 
   // trips.json and the backend's static version, every 6 h (now, when forced). A new version ends the
   // alerts made from the old one: their stop positions may not hold.
-  private loadData(force = false): Promise<void> {
-    if (!force && this.d.now() - this.ixAt < (this.ix && this.staticVer !== this.ix.v ? MISMATCH_MS : REFRESH_MS)) return Promise.resolve();
-    this.loading ??= (async () => {
+  private async loadData(force = false): Promise<void> {
+    if (!force && this.d.now() - this.ixAt < (this.ix && this.staticVer !== this.ix.v ? MISMATCH_MS : REFRESH_MS)) return;
+    this.fetching ??= (async () => {
       const [t, s] = await Promise.all([this.d.get(this.d.urls.trips), this.d.get(`${this.d.urls.static}/lines.json`)]);
-      if (t.status !== 200 || s.status !== 200 || !isIndex(t.body)) return;
-      const sv = (s.body as { gtfs_version?: unknown }).gtfs_version;
-      this.ix = t.body;
+      if (t.status !== 200 || s.status !== 200 || !isIndex(t.body)) return null;
+      return { ix: t.body, sv: (s.body as { gtfs_version?: unknown }).gtfs_version };
+    })().catch(e => { console.error("data:", (e as Error).message); return null; }).finally(() => (this.fetching = null));
+    const fetched = await this.fetching;
+    if (!fetched) return;
+    await this.mutate(async () => {
+      this.ix = fetched.ix;
       this.ixAt = this.d.now();
-      if (typeof sv === "string" && sv !== this.staticVer) { this.staticVer = sv; this.statics.clear(); }
+      if (typeof fetched.sv === "string" && fetched.sv !== this.staticVer) { this.staticVer = fetched.sv; this.statics.clear(); }
       const ix = this.ix, same = this.staticVer === ix.v;
       const old: SavedAlert[] = [];
       let carried = false;
@@ -930,14 +968,13 @@ export class Bot {
       }
       if (old.length || carried) {
         this.remove(a => old.includes(a));
-        if (this.save()) for (const a of old) {
+        if (await this.save()) for (const a of old) {
           if (a.apns) this.apnsAlert(a, pushTitle(a.apns.lang), changedText(lineList(a), this.agency, a.apns.lang));
           else this.tell(a, `Τα δρομολόγια του ${this.agency} άλλαξαν: η ειδοποίηση για ${lineList(a)} σταμάτησε. Φτιάξε νέα από τον χάρτη.`);
           this.endOwnCard(a);
         }
       }
-    })().catch(e => console.error("data:", (e as Error).message)).finally(() => (this.loading = null));
-    return this.loading;
+    });
   }
 
   // One line: one request at a time, at the line's next update (2 s after), never within 5 s.
@@ -960,7 +997,7 @@ export class Bot {
       const after = this.d.now(), skew = r.date != null ? r.date - after : 0;
       st.errors = 0;
       st.next = Math.max(body.next_update_at * 1000 - skew + 2000, after + MIN_POLL_MS);
-      this.check(line, body, stat, (after + skew) / 1000);
+      await this.check(line, body, stat, (after + skew) / 1000);
     } catch (e) {
       st.errors++;
       st.next = this.d.now() + Math.min(60_000, 10_000 * 2 ** (st.errors - 1));
@@ -970,73 +1007,75 @@ export class Bot {
     }
   }
 
-  private check(line: string, live: LineLive, stat: LineStatic, nowS: number) {
-    this.lastLive.set(line, { live, stat, nowS });
-    const out: { a: SavedAlert; h: RuleHit; name: string; text: string; title?: string; body?: string; url?: string }[] = [];
-    const cards: SavedAlert[] = [];
-    const done: { a: SavedAlert; passed: boolean }[] = [];
-    let seen = false;   // a tracked bus seen coming: saved, so a restart does not count it lost
-    for (const a of this.state.alerts) {   // read now: alerts stopped during the request are gone
-      if (!a.spec.lines.some(l => l.line === line) || !this.live(a, this.d.now())) continue;
-      if (a.rule?.kind === "leave" || a.spec.kind === "leave") {
-        const r = this.leaveCheck(a, line, live, stat, nowS);
-        if (r.changed) seen = true;
-        if (r.passed) { done.push({ a, passed: true }); continue; }
-        for (const h of r.hits) {
-          const stop = stat.stops[h.stop], name = stop?.name.trim() ?? a.label;
-          const w = h.late ? ruleHitAlert(h, "leave", name, "el") : alertHitWording(h, name);
-          out.push({ a, h, name, text: `🚌 ${hitText(h, name)}`, title: w.title, body: w.body, url: stop ? walkUrl([stop.lat, stop.lon]) : undefined });
+  private async check(line: string, live: LineLive, stat: LineStatic, nowS: number) {
+    return this.mutate(async () => {
+      this.lastLive.set(line, { live, stat, nowS });
+      const out: { a: SavedAlert; h: RuleHit; name: string; text: string; title?: string; body?: string; url?: string }[] = [];
+      const cards: SavedAlert[] = [];
+      const done: { a: SavedAlert; passed: boolean }[] = [];
+      let seen = false;   // a tracked bus seen coming: saved, so a restart does not count it lost
+      for (const a of this.state.alerts) {   // read now: alerts stopped during the request are gone
+        if (!a.spec.lines.some(l => l.line === line) || !this.live(a, this.d.now())) continue;
+        if (a.rule?.kind === "leave" || a.spec.kind === "leave") {
+          const r = this.leaveCheck(a, line, live, stat, nowS);
+          if (r.changed) seen = true;
+          if (r.passed) { done.push({ a, passed: true }); continue; }
+          for (const h of r.hits) {
+            const stop = stat.stops[h.stop], name = stop?.name.trim() ?? a.label;
+            const w = h.late ? ruleHitAlert(h, "leave", name, "el") : alertHitWording(h, name);
+            out.push({ a, h, name, text: `🚌 ${hitText(h, name)}`, title: w.title, body: w.body, url: stop ? walkUrl([stop.lat, stop.lon]) : undefined });
+          }
+          if (a.apns?.la && a.leaveSent) cards.push(a);
+          continue;
         }
-        if (a.apns?.la && a.leaveSent) cards.push(a);
-        continue;
-      }
-      const first = (!!a.push || !!a.apns) && !a.everyBus;
-      if (first && a.hit) {   // its bus fired already: no more pushes, only that bus on the card
-        const was = a.hit.seenAt;
-        if (a.hit.line === line && this.follow(a, live, stat, nowS)) { done.push({ a, passed: true }); continue; }
-        seen ||= a.hit.seenAt !== was;
+        const first = (!!a.push || !!a.apns) && !a.everyBus;
+        if (first && a.hit) {   // its bus fired already: no more pushes, only that bus on the card
+          const was = a.hit.seenAt;
+          if (a.hit.line === line && this.follow(a, live, stat, nowS)) { done.push({ a, passed: true }); continue; }
+          seen ||= a.hit.seenAt !== was;
+          if (a.apns?.la) cards.push(a);
+          continue;
+        }
+        let hits: (RuleHit & { key?: string })[];
+        if (a.rule) {
+          const before = a.watch.fired.length;
+          hits = this.ruleCheck(a, a.rule, line, live, stat, nowS);
+          if (a.watch.fired.length !== before) seen = true;
+        } else {
+          const w = this.watches.get(a.id) ?? new AlertWatch(a.watch);
+          this.watches.set(a.id, w);
+          hits = w.check(a.spec, { [line]: live }, { [line]: stat }, nowS, this.citybus);
+          a.watch = w.snapshot();
+        }
+        // The first bus: the nearest arrival alone; without a card the alert is done. A delay warning is not the
+        // bus's arrival: it goes out, and neither ends the alert nor follows a bus (endsRule in the app's rules.dart).
+        const arrivals = hits.filter(x => !x.late);
+        if (first && arrivals.length) {
+          const r = a.rule;
+          const h = r ? arrivals.reduce((b, x) => (nearer(r.mode, x, b) ? x : b)) : arrivals.reduce((b, x) => (x.left < b.left ? x : b));
+          const dropped = new Set(arrivals.filter(x => x !== h).map(x => x.key));
+          if (r && dropped.size) a.watch = { ...a.watch, fired: a.watch.fired.filter(([k]) => !dropped.has(k)) };   // those buses may alert later
+          hits = hits.filter(x => x.late || x === h);
+          if (a.apns?.la) a.hit = { vehicle: h.vehicle, line: h.line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
+          else done.push({ a, passed: false });
+        }
+        for (const h of hits) {
+          const stop = stat.stops[h.stop], name = stop?.name.trim() ?? a.label;
+          out.push({ a, h, name, text: `🚌 ${hitText(h, name)}`, url: stop ? walkUrl([stop.lat, stop.lon]) : undefined });
+        }
         if (a.apns?.la) cards.push(a);
-        continue;
       }
-      let hits: (RuleHit & { key?: string })[];
-      if (a.rule) {
-        const before = a.watch.fired.length;
-        hits = this.ruleCheck(a, a.rule, line, live, stat, nowS);
-        if (a.watch.fired.length !== before) seen = true;
-      } else {
-        const w = this.watches.get(a.id) ?? new AlertWatch(a.watch);
-        this.watches.set(a.id, w);
-        hits = w.check(a.spec, { [line]: live }, { [line]: stat }, nowS, this.citybus);
-        a.watch = w.snapshot();
+      const ends = this.close(done);
+      if ((out.length || done.length || seen) && await this.save()) for (const m of out) {
+        if (m.a.apns) this.apnsHit(m.a, m.h, m.name, live, stat);
+        else if (m.title != null) {
+          if (m.a.push) this.tell(m.a, m.body ?? m.text, m.url, m.title);
+          else this.tell(m.a, `${m.title}\n${m.body ?? m.text}`, m.url);
+        } else this.tell(m.a, m.text, m.url, alertTitle(m.h.line, m.name));
       }
-      // The first bus: the nearest arrival alone; without a card the alert is done. A delay warning is not the
-      // bus's arrival: it goes out, and neither ends the alert nor follows a bus (endsRule in the app's rules.dart).
-      const arrivals = hits.filter(x => !x.late);
-      if (first && arrivals.length) {
-        const r = a.rule;
-        const h = r ? arrivals.reduce((b, x) => (nearer(r.mode, x, b) ? x : b)) : arrivals.reduce((b, x) => (x.left < b.left ? x : b));
-        const dropped = new Set(arrivals.filter(x => x !== h).map(x => x.key));
-        if (r && dropped.size) a.watch = { ...a.watch, fired: a.watch.fired.filter(([k]) => !dropped.has(k)) };   // those buses may alert later
-        hits = hits.filter(x => x.late || x === h);
-        if (a.apns?.la) a.hit = { vehicle: h.vehicle, line: h.line, at: Math.floor(nowS), seenAt: Math.floor(nowS) };
-        else done.push({ a, passed: false });
-      }
-      for (const h of hits) {
-        const stop = stat.stops[h.stop], name = stop?.name.trim() ?? a.label;
-        out.push({ a, h, name, text: `🚌 ${hitText(h, name)}`, url: stop ? walkUrl([stop.lat, stop.lon]) : undefined });
-      }
-      if (a.apns?.la) cards.push(a);
-    }
-    const ends = this.close(done);
-    if ((out.length || done.length || seen) && this.save()) for (const m of out) {
-      if (m.a.apns) this.apnsHit(m.a, m.h, m.name, live, stat);
-      else if (m.title != null) {
-        if (m.a.push) this.tell(m.a, m.body ?? m.text, m.url, m.title);
-        else this.tell(m.a, `${m.title}\n${m.body ?? m.text}`, m.url);
-      } else this.tell(m.a, m.text, m.url, alertTitle(m.h.line, m.name));
-    }
-    ends();
-    for (const a of cards) this.updateCard(a, nowS);
+      ends();
+      for (const a of cards) this.updateCard(a, nowS);
+    });
   }
 
   // «Πες μου πότε να φύγω» (RuleKind.leave): the first bus within n minutes fires once ("leave now"); the bot
@@ -1294,8 +1333,10 @@ export class Bot {
       const after = this.d.now(), skew = r.date != null ? r.date - after : 0;
       // The server does not know the stop: its alerts are of nothing. Any other 404 (an edge, a proxy) is an error.
       if (r.status === 404 && (r.body as { error?: unknown } | null)?.error === "unknown_stop") {
-        this.state.rails = this.rails.filter(a => a.spec.stop !== stop);
-        this.save();
+        await this.mutate(async () => {
+          this.state.rails = this.rails.filter(a => a.spec.stop !== stop);
+          await this.save();
+        });
         st.next = after + STOP_GAP_MS;
         return;
       }
@@ -1307,7 +1348,7 @@ export class Bot {
       if (src?.state === "warming_up" || src?.state === "down") throw new Error(`stop ${own} ${src.state}`);
       st.errors = 0;
       st.next = after + STOP_GAP_MS;
-      this.checkStop(stop, body.arrivals as V2Arrival[], (after + skew) / 1000);
+      await this.checkStop(stop, body.arrivals as V2Arrival[], (after + skew) / 1000);
     } catch (e) {
       st.errors++;
       st.next = this.d.now() + Math.min(60_000, 10_000 * 2 ** (st.errors - 1));
@@ -1317,24 +1358,26 @@ export class Bot {
     }
   }
 
-  private checkStop(stop: string, arrivals: V2Arrival[], nowS: number) {
-    const out: { a: SavedRail; text: string }[] = [];
-    for (const a of this.rails) {   // read now: alerts stopped during the request are gone
-      if (a.spec.stop !== stop) continue;
-      const fired = new Map(a.fired);
-      const r = railCheck(a.spec, arrivals, nowS, fired);
-      a.fired = [...fired];
-      for (const h of r.hits) out.push({ a, text: `🚇 ${railHitText(a.spec, h, nowS)}` });
-      if (r.none && !a.said && !a.spec.run) {
-        a.said = true;
-        out.push({ a, text: `⚠️ ${railNoneText(a.spec)}` });
+  private async checkStop(stop: string, arrivals: V2Arrival[], nowS: number) {
+    return this.mutate(async () => {
+      const out: { a: SavedRail; text: string }[] = [];
+      for (const a of this.rails) {   // read now: alerts stopped during the request are gone
+        if (a.spec.stop !== stop) continue;
+        const fired = new Map(a.fired);
+        const r = railCheck(a.spec, arrivals, nowS, fired);
+        a.fired = [...fired];
+        for (const h of r.hits) out.push({ a, text: `🚇 ${railHitText(a.spec, h, nowS)}` });
+        if (r.none && !a.said && !a.spec.run) {
+          a.said = true;
+          out.push({ a, text: `⚠️ ${railNoneText(a.spec)}` });
+        }
       }
-    }
-    if (out.length && this.save())   // as check(): nothing goes out when the save fails
-      for (const { a, text } of out) {
-        if (a.push) this.queue.push({ method: "push", body: { alert: a.id, sub: a.push, data: JSON.stringify({ title: a.spec.label, body: text, tag: a.id }) } });
-        else if (a.chat != null) this.send(a.chat, text, a.id);
-      }
+      if (out.length && await this.save())   // as check(): nothing goes out when the save fails
+        for (const { a, text } of out) {
+          if (a.push) this.queue.push({ method: "push", body: { alert: a.id, sub: a.push, data: JSON.stringify({ title: a.spec.label, body: text, tag: a.id }) } });
+          else if (a.chat != null) this.send(a.chat, text, a.id);
+        }
+    });
   }
 
   // To the alert's chat (with its stop buttons) or push subscription. The push title names the line and stop.
@@ -1347,10 +1390,12 @@ export class Bot {
   private async pushOne(sub: PushSub, data: string) {
     const status = await this.d.push(sub, data);
     if (status === 404 || status === 410) {
-      this.remove(a => a.push?.endpoint === sub.endpoint);
-      this.state.rails = this.rails.filter(a => a.push?.endpoint !== sub.endpoint);
-      this.queue = this.queue.filter(q => (q.body.sub as PushSub | undefined)?.endpoint !== sub.endpoint);
-      this.save();
+      await this.mutate(async () => {
+        this.remove(a => a.push?.endpoint === sub.endpoint);
+        this.state.rails = this.rails.filter(a => a.push?.endpoint !== sub.endpoint);
+        this.queue = this.queue.filter(q => (q.body.sub as PushSub | undefined)?.endpoint !== sub.endpoint);
+        await this.save();
+      });
     } else if (status < 200 || status >= 300) console.error(`push: ${status || "network"}`);
   }
 
@@ -1363,16 +1408,18 @@ export class Bot {
     const p = m.body.push as ApnsPush;
     const r = await this.d.apns(p);
     if (r.status === 410 || (r.reason && APNS_GONE.has(r.reason))) {
-      if (p.type === "alert") {
-        for (const a of this.state.alerts) if (a.apns?.token === p.token) this.cards.delete(a.id);
-        this.remove(a => a.apns?.token === p.token);
-        this.queue = this.queue.filter(q => (q.body.push as ApnsPush | undefined)?.token !== p.token);
-        this.retries = this.retries.filter(x => (x.m.body.push as ApnsPush).token !== p.token);
-      } else {
-        for (const a of this.state.alerts) if (a.apns?.la === p.token) { delete a.apns.la; this.cards.delete(a.id); }
-        this.queue = this.queue.filter(q => (q.body.push as ApnsPush | undefined)?.token !== p.token);
-      }
-      this.save();
+      await this.mutate(async () => {
+        if (p.type === "alert") {
+          for (const a of this.state.alerts) if (a.apns?.token === p.token) this.cards.delete(a.id);
+          this.remove(a => a.apns?.token === p.token);
+          this.queue = this.queue.filter(q => (q.body.push as ApnsPush | undefined)?.token !== p.token);
+          this.retries = this.retries.filter(x => (x.m.body.push as ApnsPush).token !== p.token);
+        } else {
+          for (const a of this.state.alerts) if (a.apns?.la === p.token) { delete a.apns.la; this.cards.delete(a.id); }
+          this.queue = this.queue.filter(q => (q.body.push as ApnsPush | undefined)?.token !== p.token);
+        }
+        await this.save();
+      });
     } else if (r.status < 200 || r.status >= 300) {
       console.error(`apns ${p.type}: ${r.status || "network"} ${r.reason ?? ""}`);
       const tries = (m.body.tries as number | undefined) ?? 0, now = this.d.now();
@@ -1397,9 +1444,9 @@ export class Bot {
     this.state.alerts = this.state.alerts.filter(a => !f(a));
   }
 
-  private save(): boolean {
+  private async save(): Promise<boolean> {
     try {
-      this.d.save(this.state);
+      await this.d.save(this.state);
       if (this.mark) this.mark = this.snap();
       return true;
     } catch (e) {

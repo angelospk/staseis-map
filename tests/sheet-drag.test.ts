@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { band, nextPlace, pickDetent, rubber, sheetPlaces, springStep } from "../src/lib/sheetDrag";
+import { band, dragRange, fullCapHeight, nextPlace, pickDetent, rubber, sheetPlaces, springStep } from "../src/lib/sheetDrag";
 
 // The home sheet's places on a phone 800 px tall, as px from the top.
 const places = { full: 60, half: 376, peek: 640 };
@@ -72,5 +72,25 @@ describe("nextPlace (a tap on the handle)", () => {
     expect(nextPlace("peek", { full: 0, peek: 300 })).toBe("full");
     expect(nextPlace("half", { full: 0, half: 300, peek: 600 })).toBe("full");
     expect(nextPlace("full", { full: 0, half: 300, peek: 600 })).toBe("peek");
+  });
+});
+
+describe("fullCapHeight (top strip for map credits/controls)", () => {
+  it("caps a full sheet below the 96px top strip on a 640px phone", () => {
+    // 600px or 624px card, 8px bottom: visible height capped to 640 - 96 - 8 = 536px, top stays at 96px.
+    expect(fullCapHeight(640, 8)).toBe(536);
+    expect(fullCapHeight(844, 8)).toBe(740);
+  });
+  it("includes the phone's top safe-area inset", () => {
+    expect(fullCapHeight(640, 8, 47)).toBe(489);
+    expect(fullCapHeight(844, 8, 59)).toBe(681);
+  });
+  it("accounts for a bar sheet's bottom offset", () => {
+    expect(fullCapHeight(640, 90)).toBe(454);
+  });
+  it("keeps drag bounds ordered even when peek is absent or below full", () => {
+    expect(dragRange({ full: 0, half: 300, peek: 528 })).toEqual([0, 528]);
+    expect(dragRange({ full: 0 })).toEqual([0, 0]);
+    expect(dragRange({ full: 0, half: 100 })).toEqual([0, 100]);
   });
 });

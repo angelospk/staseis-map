@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./net";
 
 const BOARD = /\/v1\/stops\/240039(?:\?|$)/;
-type Net = { replay(n: string): Promise<void>; edit(m: RegExp, f: (b: any) => any): void; fail(m: RegExp): void };
+type Net = { replay(n: string): Promise<void>; edit(m: RegExp, f: (b: any) => any): void; fail(m: RegExp): void; hold(m: RegExp): () => void };
 type Bus = { headsign: string; inS: number; age: number; extra?: object };
 
 const FRESH: Bus = { headsign: "ΑΛΦΑ", inS: 310, age: 20 };
@@ -49,6 +49,25 @@ test("a fresh bus is live, an old GPS fix says its age and has no live plate", a
 test("only old fixes: the board is an estimate, not live", async ({ page, net }) => {
   await open(page, net, [OLD]);
   await expect(label(page)).toHaveText("Εκτίμηση");
+});
+
+test("only estimated rows: the board is an estimate, never live", async ({ page, net }) => {
+  await open(page, net, [{ headsign: "ΑΛΦΑ", inS: 310, age: 20, extra: { trip_id: null, scheduled: null } }]);
+  await expect(row(page, "ΑΛΦΑ").locator(".mid small")).toContainText("εκτίμηση");
+  await expect(row(page, "ΑΛΦΑ").locator(".eta .digits")).toHaveText("~5′");
+  await expect(label(page)).toHaveText("Εκτίμηση");
+});
+
+test("a cached board with rows is an estimate with its time while it refreshes", async ({ page, net }) => {
+  await open(page, net, [FRESH]);
+  await expect(label(page)).toHaveText("Ζωντανά");
+  const release = net.hold(BOARD);
+  await page.reload();
+  await expect(row(page, "ΑΛΦΑ")).toBeVisible();
+  await expect(label(page)).toHaveText("Εκτίμηση");
+  await expect(card(page).locator(".fresh")).toContainText(/στοιχεία από \d\d:\d\d/);
+  release();
+  await expect(label(page)).toHaveText("Ζωντανά");
 });
 
 test("no bus yet: the board says it is the timetable", async ({ page, net }) => {

@@ -2,6 +2,7 @@
   // A searched place on the map: pinned and centred by MapView (stopPin), with a prominent «Διαδρομή προς εδώ»
   // button as the default action and the nearest bus stops underneath.
   import { needsAddressPin } from "../geo";
+  import { walkPlaceUrl } from "../maps";
   import { placeKey, placeKindLabel, savedPlaceEmoji, savedPlaceLabel, type PlaceKind } from "../savedPlaces";
   import { busId } from "../busNs";
   import { nearbyGroups, nearbyPlatforms, titleCase } from "../nearby";
@@ -118,6 +119,11 @@
           <span>Διαδρομή προς εδώ</span>
         </button>
         <button type="button" class="secondary" onclick={() => go("from")}>Από εδώ</button>
+        <a class="secondary" href={walkPlaceUrl(place.pts)} target="_blank" rel="noopener"
+          title="Οδηγίες με τα πόδια στο Google Maps"
+          aria-label="Οδηγίες με τα πόδια στο Google Maps για {place.label}">
+          <Icon name="walk" size={16} /><span>Με τα πόδια</span>
+        </a>
       </div>
 
       <div class="save">
@@ -169,9 +175,9 @@
   .hint { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
   .hint.warn { color: var(--bad-text); }
   .pick-hint { margin: 0 0 10px; color: var(--fg); font-size: 13px; }
-  .actions { display: flex; gap: 8px; margin: 4px 0 12px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
   .primary, .secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    min-height: 44px; padding: 0 14px; border-radius: 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+    min-height: 44px; padding: 0 14px; border-radius: 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; }
   .primary { flex: 1; border: 0; background: var(--accent); color: var(--on-accent); }
   .primary:hover { filter: brightness(1.06); }
   .secondary { flex: none; border: 1px solid var(--border); background: var(--control); color: var(--fg); }

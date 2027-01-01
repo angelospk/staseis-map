@@ -121,8 +121,8 @@ test("without WebGL the browser warning leaves the live arrival board usable", a
   await expect(arrivals.locator(".eta.plate")).toBeVisible();
   const warning = page.getByRole("alert");
   await expect(warning).toHaveText(browserError);
-  const tools = (await page.getByRole("toolbar", { name: "Εργαλεία χάρτη" }).boundingBox())!;
-  expect((await warning.boundingBox())!.y).toBeGreaterThan(tools.y + tools.height);
+  const panel = (await page.locator(".panel").boundingBox())!;
+  expect((await warning.boundingBox())!.y).toBeGreaterThan(panel.y + panel.height);
   expect(await warning.evaluate(el => {
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -130,6 +130,9 @@ test("without WebGL the browser warning leaves the live arrival board usable", a
   })).toBe(1);
   await arrivals.getByRole("button", { name: /^040/ }).click();
   await expect(page.getByRole("button", { name: "Η γραμμή 040" })).toBeVisible();
+  await page.getByRole("button", { name: "Κλείσιμο" }).first().click();
+  const tools = (await page.getByRole("toolbar", { name: "Εργαλεία χάρτη" }).boundingBox())!;
+  expect((await warning.boundingBox())!.y).toBeGreaterThan(tools.y + tools.height);
 });
 
 test("a non-bubbling WebGL creation error on the map is reported", async ({ page }) => {
@@ -200,7 +203,7 @@ test("stopfix pin can be nudged by keyboard arrows past 3 m to enable submit and
 });
 
 test("the map's auto-zoom switch sits top-right as a lock toggle and is remembered", async ({ page, net }) => {
-  await page.goto(stop);
+  await page.goto("/athens/");
   const toggle = page.getByRole("toolbar", { name: "Εργαλεία χάρτη" }).getByRole("button", { name: /Αυτόματο ζουμ/ });
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");

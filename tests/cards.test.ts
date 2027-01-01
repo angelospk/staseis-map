@@ -13,6 +13,21 @@ describe("pushCard", () => {
     const s = [vehicle("v", "l"), stop("s"), line("l")];
     expect(pushCard(s, stop("s", "Σύνταγμα"))).toEqual([vehicle("v", "l"), stop("s", "Σύνταγμα")]);
   });
+  it("keeps a vehicle below its own line when that line is already in the stack", () => {
+    const s = [line("l"), vehicle("v", "l")];
+    expect(pushCard(s, line("l", { pattern: "p" }))).toEqual([line("l"), vehicle("v", "l"), line("l", { pattern: "p" })]);
+  });
+  it("still unwinds to a different line already below the vehicle", () => {
+    const s = [line("l1"), vehicle("v", "l2")];
+    expect(pushCard(s, line("l1"))).toEqual([line("l1")]);
+  });
+  it("still deduplicates repeated opposite stops (A → B → A)", () => {
+    expect(pushCard([stop("a"), stop("b")], stop("a"))).toEqual([stop("a")]);
+  });
+  it("updates a repeated top card in place without dropping the vehicle below it", () => {
+    const s = [line("l", { dir: 0 }), vehicle("v", "l"), line("l", { pattern: "p" })];
+    expect(pushCard(s, line("l", { dir: 1 }))).toEqual([line("l", { dir: 0 }), vehicle("v", "l"), line("l", { dir: 1 })]);
+  });
   it("matches a card by kind and id only", () => {
     expect(sameCard(line("l", { dir: 0 }), line("l", { dir: 1 }))).toBe(true);
     expect(sameCard(stop("x"), line("x"))).toBe(false);
@@ -109,6 +124,50 @@ describe("CardNav", () => {
     expect(nav.stack).toEqual([vehicle("v", "l")]);
     expect(h.url).toBe("/?top=v");
     expect(seen[seen.length - 1]).toEqual([vehicle("v", "l")]);
+  });
+  it("Back from a bus's own line restores the bus, then the original line", () => {
+    nav.start(null);
+    nav.open(line("l", { dir: 0 }));
+    nav.push(vehicle("v", "l"));
+    nav.push(line("l", { pattern: "p" }));
+    expect(nav.stack).toEqual([line("l", { dir: 0 }), vehicle("v", "l"), line("l", { pattern: "p" })]);
+    expect(h.entries).toHaveLength(4);
+    nav.back(); pop();
+    expect(nav.stack).toEqual([line("l", { dir: 0 }), vehicle("v", "l")]);
+    expect(h.url).toBe("/?top=v");
+    nav.back(); pop();
+    expect(nav.stack).toEqual([line("l", { dir: 0 })]);
+    expect(h.url).toBe("/?top=l");
+  });
+  it("the browser's Back from a bus's own line also restores the bus", () => {
+    nav.start(null);
+    nav.open(line("l"));
+    nav.push(vehicle("v", "l"));
+    nav.push(line("l", { pattern: "p" }));
+    h.go(-1); pop();
+    expect(nav.stack).toEqual([line("l"), vehicle("v", "l")]);
+    expect(h.url).toBe("/?top=v");
+    h.go(1); pop();
+    expect(nav.stack).toEqual([line("l"), vehicle("v", "l"), line("l", { pattern: "p" })]);
+  });
+  it("repeated opposite stops still unwind in the history", () => {
+    nav.start(null);
+    nav.open(stop("a"));
+    nav.push(stop("b"));
+    nav.push(stop("a")); pop();
+    expect(nav.stack).toEqual([stop("a")]);
+    expect(h.i).toBe(1);
+  });
+  it("updating the reopened line keeps the bus below it and adds no entry", () => {
+    nav.start(null);
+    nav.open(line("l", { dir: 0 }));
+    nav.push(vehicle("v", "l"));
+    nav.push(line("l", { pattern: "p" }));
+    nav.push(line("l", { dir: 1 }));
+    expect(nav.stack).toEqual([line("l", { dir: 0 }), vehicle("v", "l"), line("l", { dir: 1 })]);
+    expect(h.entries).toHaveLength(4);
+    nav.back(); pop();
+    expect(nav.stack).toEqual([line("l", { dir: 0 }), vehicle("v", "l")]);
   });
   it("the browser's own Back and Forward move through the same cards", () => {
     nav.start(null);

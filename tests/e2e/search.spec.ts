@@ -41,11 +41,16 @@ test("searching a place opens it on the map with «Διαδρομή προς ε�
   await page.goto("/athens/");
   await openSearch(page);
   await page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Κολωνάκι");
+  const walkUrl = "https://www.google.com/maps/dir/?api=1&destination=37.9773%2C23.7414&travelmode=walking&dir_action=navigate";
+  const searchWalk = page.getByRole("link", { name: "Οδηγίες με τα πόδια στο Google Maps για Πλατεία Κολωνακίου" });
+  await expect(searchWalk).toBeVisible();
+  await expect(searchWalk).toHaveAttribute("href", walkUrl);
   await page.getByRole("button", { name: /Πλατεία Κολωνακίου/ }).first().click();
   // The place opens on the map with a pin, nearby stops, and the primary «Διαδρομή προς εδώ» button.
   await expect(page.locator(".stop-pin")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Πλατεία Κολωνακίου" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Διαδρομή προς εδώ" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Οδηγίες με τα πόδια στο Google Maps για Πλατεία Κολωνακίου", exact: true })).toHaveAttribute("href", walkUrl);
   await page.getByRole("button", { name: "Διαδρομή προς εδώ" }).click();
   await expect(page.getByRole("combobox", { name: "Προς" })).toHaveValue("Πλατεία Κολωνακίου");
 });
@@ -400,7 +405,7 @@ test("searching a city suggests switching to it and brings search back in the ne
   await openSearch(page);
   const input = page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους");
   await input.fill("Πάτρα");
-  const hit = page.getByRole("button", { name: "Αλλαγή πόλης: Πάτρα" });
+  const hit = page.getByRole("button", { name: /Πόλη · πάτα για αλλαγή πόλης.*Πάτρα/ });
   await expect(hit).toBeVisible();
   await expect(hit).toContainText("Πόλη · πάτα για αλλαγή πόλης");
   await net.replay("patras-line");
@@ -470,7 +475,7 @@ test("a city hit is not a no-result", async ({ page, net }) => {
   const status = dialog.getByRole("status");
   await expect(status).toHaveText("1 αποτέλεσμα");
   await expectStatusHidden(status);
-  await expect(dialog.getByRole("button", { name: "Αλλαγή πόλης: Πάτρα" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Πόλη · πάτα για αλλαγή πόλης.*Πάτρα/ })).toBeVisible();
   await expect(dialog.getByText(/Τίποτα για/)).toHaveCount(0);
   await shot(page, "4-patra");
 });

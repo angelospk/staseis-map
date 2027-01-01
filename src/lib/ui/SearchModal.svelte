@@ -12,6 +12,7 @@
   import { fetchV2Lines, fetchV2Stops } from "../api";
   import { placeSearch, type PlaceAnswer } from "../placeSearch";
   import { needsAddressPin } from "../geo";
+  import { walkPlaceUrl } from "../maps";
   import { savedPlaceEmoji, savedPlaceOf, savedSuggestions } from "../savedPlaces";
   import { geocode } from "../geocode";
   import type { Place } from "../geo";
@@ -417,6 +418,10 @@
     </div>
     {#if !saveHomeMode && (!p.address || p.address === "matched")}
       <div class="cell-act" role="gridcell">
+        <a class="go-btn" href={walkPlaceUrl(p.pts)} target="_blank" rel="noopener" title="Οδηγίες με τα πόδια στο Google Maps"
+          aria-label="Οδηγίες με τα πόδια στο Google Maps για {p.label}{p.hint ? `, ${p.hint}` : ''}">
+          <Icon name="walk" size={18} />
+        </a>
         <button type="button" class="go-btn" onclick={() => planTo(p)} title="Διαδρομή προς εδώ" aria-label="Διαδρομή προς {p.label}{p.hint ? `, ${p.hint}` : ''}">
           <Icon name="directions" size={18} />
         </button>
@@ -473,7 +478,7 @@
                 {#each cityHits.slice(0, 3) as id (id)}
                   <div class="row" role="row" aria-selected="false">
                     <div class="cell-pick" role="gridcell">
-                      <button type="button" class="cityhit" onclick={() => changeCity(id)} aria-label="Αλλαγή πόλης: {CITIES[id].name}">
+                      <button type="button" class="cityhit" onclick={() => changeCity(id)}>
                         <span class="cityico"><Icon name="pin" size={22} /></span>
                         <span class="citytxt"><small>Πόλη · πάτα για αλλαγή πόλης</small><b>{CITIES[id].name}</b><span class="caps">{cityCapabilities(CITIES[id]).join(" · ")}</span></span>
                         <span class="chev" aria-hidden="true">›</span>
@@ -629,7 +634,7 @@
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .name small { display: block; color: var(--muted); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; }
   .go-btn { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center;
-    border: 0; border-radius: 8px; background: none; color: var(--accent); cursor: pointer; }
+    border: 0; border-radius: 8px; background: none; color: var(--accent); cursor: pointer; text-decoration: none; }
   .go-btn:hover { background: var(--control); }
   .modes { flex: none; display: inline-flex; justify-content: center; gap: 4px; min-width: 44px;   /* centred under the badges */
     color: var(--muted); }

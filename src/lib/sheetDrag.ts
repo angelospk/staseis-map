@@ -144,6 +144,31 @@ export function sheetPlaces(H: number, head: number, half: number, atMax: boolea
 }
 
 /** A tap on the handle: from the header up to the default place, from half to all, from all down to the header. */
+/** Top strip kept clear above a fully expanded mobile sheet for the map's search, locate and credits controls. */
+export const SHEET_TOP_STRIP = 96;
+
+/** Available height for a sheet whose top must stay below the top strip and the phone's safe-area inset. */
+export function fullCapHeight(viewportH: number, bottom: number, safeTop = 0): number {
+  return Math.max(0, viewportH - (SHEET_TOP_STRIP + safeTop) - bottom);
+}
+
+/** Ordered rubber-band bounds for drag: full is the upper (least y) bound, peek the lower one. */
+export function dragRange(ps: Places): [number, number] {
+  const lo = ps.full ?? 0;
+  const hi = Math.max(lo, ps.peek ?? ps.half ?? lo);
+  return [lo, hi];
+}
+
+function measureSafeTop(): number {
+  if (typeof document === "undefined" || !document.body) return 0;
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none";
+  document.body.appendChild(probe);
+  const h = probe.getBoundingClientRect().height;
+  probe.remove();
+  return Number.isFinite(h) ? h : 0;
+}
+
 export function nextPlace(place: Place, places: Places): Place {
   if (place === "peek") return places.half != null ? "half" : "full";
   if (place === "half") return "full";
@@ -158,11 +183,25 @@ export interface BottomSheet {
   onplace?: (p: Place) => void;
 }
 
+let activeSheet: HTMLElement | null = null;
+
 /** A bottom sheet on a phone: moved by its handles with a translateY between its places, the finger followed (past
  *  its ends, iOS's band), let go it springs to the place it was heading for. A sheet at its most gets room at the foot
  *  of its scrolling part (--sheet-room) as large as the part off the screen, so all of it can still be scrolled to. */
 export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
   let o = opts, want: Place = "half", place: Place = "half", y = 0, start = 0, stop = () => {}, key = opts.key;
+  const clearTop = () => {
+    if (activeSheet !== node) return;
+    activeSheet = null;
+    if (typeof document !== "undefined") document.documentElement.style.removeProperty("--sheet-top");
+  };
+  const syncTop = () => {
+    if (!o.on || typeof document === "undefined" || typeof innerHeight !== "number") return;
+    const r = node.getBoundingClientRect();
+    if (r.height <= 0) { clearTop(); return; }
+    activeSheet = node;
+    document.documentElement.style.setProperty("--sheet-top", `${Math.max(0, Math.round(innerHeight - r.top))}px`);
+  };
   const half = () => Math.min((typeof innerHeight === "number" ? innerHeight : 844) * 0.46, 420);
   const head = () => {
     const hs = node.querySelectorAll<HTMLElement>(o.handle);
@@ -172,30 +211,108 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
     for (const h of hs) b = Math.max(b, h.getBoundingClientRect().bottom - top);
     return b + 10;
   };
+  let safeTop = measureSafeTop();
+  let capped = false;
+  let naturalAtMax = false;
+  let suppressRo = false;
+  let suppressTimer: ReturnType<typeof setTimeout> | undefined;
   const atMax = () => {
+    if (capped) return naturalAtMax;
     const mh = parseFloat(getComputedStyle(node).maxHeight);
     return Number.isFinite(mh) && node.offsetHeight >= mh - 1;
   };
+  const bottomNow = () => {
+    if (typeof getComputedStyle !== "function") return 0;
+    const b = parseFloat(getComputedStyle(node).bottom);
+    return Number.isFinite(b) ? b : 0;
+  };
+  const releaseSuppress = () => {
+    if (suppressTimer !== undefined) clearTimeout(suppressTimer);
+    suppressTimer = setTimeout(() => { suppressRo = false; suppressTimer = undefined; }, 0);
+  };
+  // At the fully open place, cap the sheet's height instead of translating it down: the top strip stays
+  // clear and the foot stays on screen (content scrolls inside). Keep the visual top fixed while toggling.
+  const setCap = (on: boolean) => {
+    if (!o.on || typeof innerHeight !== "number" || on === capped) return;
+    const before = node.getBoundingClientRect().top;
+    if (on) {
+      const available = fullCapHeight(innerHeight, bottomNow(), safeTop);
+      if (!(available > 0) || node.offsetHeight <= available + 0.5) return;
+      naturalAtMax = atMax();
+      suppressRo = true;
+      node.style.maxHeight = `${Math.round(available)}px`;
+      capped = true;
+    } else {
+      suppressRo = true;
+      node.style.maxHeight = "";
+      capped = false;
+    }
+    const naturalTop = innerHeight - bottomNow() - node.offsetHeight;
+    y = before - naturalTop;
+    node.style.transform = y ? `translateY(${y}px)` : "";
+    syncTop();
+    releaseSuppress();
+  };
+  const remeasureTop = () => {
+    safeTop = measureSafeTop();
+    if (!o.on || typeof innerHeight !== "number") return;
+    if (place === "full") {
+      // Re-measure uncapped so a tighter stylesheet max-height is respected and shrunk viewports re-cap.
+      suppressRo = true;
+      node.style.maxHeight = "";
+      capped = false;
+      naturalAtMax = atMax();
+      const available = fullCapHeight(innerHeight, bottomNow(), safeTop);
+      if (available > 0 && node.offsetHeight > available + 0.5) {
+        node.style.maxHeight = `${Math.round(available)}px`;
+        capped = true;
+      }
+      releaseSuppress();
+    } else if (capped) {
+      suppressRo = true;
+      node.style.maxHeight = "";
+      capped = false;
+      releaseSuppress();
+    }
+    const ps = places(), r = resolve(ps, place);
+    settleAt(r);
+    stop();
+    if (r === "full" && !capped) {
+      const available = fullCapHeight(innerHeight, bottomNow(), safeTop);
+      if (available > 0 && node.offsetHeight > available + 0.5) {
+        naturalAtMax = atMax();
+        suppressRo = true;
+        node.style.maxHeight = `${Math.round(available)}px`;
+        capped = true;
+        releaseSuppress();
+      }
+    }
+    put(places()[r] ?? 0);
+  };
+  if (typeof window !== "undefined") window.addEventListener("resize", remeasureTop);
   const places = () => sheetPlaces(node.offsetHeight, head(), half(), atMax());
   const resolve = (p: Places, w: Place): Place => (p[w] != null ? w : w === "half" ? "full" : p.peek != null ? "peek" : "full");
   const put = (to: number) => {
     y = to;
     node.style.transform = to ? `translateY(${to}px)` : "";
     node.style.setProperty("--sheet-room", atMax() && to > 0 ? `${Math.round(to)}px` : "0px");
+    syncTop();
   };
   const settleAt = (p: Place) => { if (p !== place) { place = p; o.onplace?.(p); } };
   const go = (p: Place, v = 0) => {
     const ps = places(), r = resolve(ps, p);
     settleAt(r);
     stop();
-    stop = springTo(y, ps[r] ?? 0, v, put);
+    setCap(r === "full");
+    const next = places();
+    stop = springTo(y, next[r] ?? 0, v, put);
   };
   const drag: SheetDrag = {
     ignore: "button:not(.grab), a, input, select",
     start: () => { stop(); start = y; },
-    move: dy => { const ps = places(); put(rubber(start + dy, 0, ps.peek ?? 0)); },
+    move: dy => { const ps = places(), [lo, hi] = dragRange(ps); put(rubber(start + dy, lo, hi)); },
     end: (dy, v) => {
-      const ps = places(), at = rubber(start + dy, 0, ps.peek ?? 0);
+      const ps = places(), [lo, hi] = dragRange(ps), at = rubber(start + dy, lo, hi);
       put(at);
       want = pickDetent(ps as Record<Place, number>, at, v);
       go(want, v);
@@ -207,7 +324,10 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
   const key0 = (e: MouseEvent) => { if (e.detail === 0 && o.on) drag.tap!(); };
   const bind = () => {
     while (bound.length) bound.pop()!.destroy();
-    if (!o.on) { stop(); node.style.transform = ""; node.style.removeProperty("--sheet-room"); y = 0; settleAt("full"); return; }
+    if (!o.on) {
+      stop(); node.style.transform = ""; node.style.maxHeight = ""; capped = false;
+      node.style.removeProperty("--sheet-room"); clearTop(); y = 0; settleAt("full"); return;
+    }
     for (const h of node.querySelectorAll<HTMLElement>(o.handle)) bound.push(sheetDrag(h, drag));
     const g = grab();
     if (g && !g.closest(o.handle)) bound.push(sheetDrag(g, drag));
@@ -215,23 +335,45 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
   // Content that grows or shrinks (a board loading): the sheet stays at the place it was left at.
   // Its border box only: its own --sheet-room (padding) never changes it at its most.
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
-    if (!o.on) return;
+    if (!o.on || suppressRo) return;
     const ps = places(), r = resolve(ps, want);
     settleAt(r);
     stop();
-    put(ps[r] ?? 0);
+    setCap(r === "full");
+    put(places()[r] ?? 0);
   }) : null;
   ro?.observe(node, { box: "border-box" });
   node.addEventListener("click", e => { if ((e.target as Element | null)?.closest?.(".grab")) key0(e); });
   bind();
-  if (o.on) { const ps = places(), r = resolve(ps, want); settleAt(r); put(ps[r] ?? 0); }
+  if (o.on) {
+    const ps = places(), r = resolve(ps, want);
+    settleAt(r);
+    setCap(r === "full");
+    put(places()[r] ?? 0);
+  }
   return {
     update(next: BottomSheet) {
       const was = o.on;
       o = next;
-      if (next.key !== key) { key = next.key; want = "half"; if (o.on) go(want); }
+      if (next.key !== key) {
+        key = next.key; want = "half";
+        if (o.on) {
+          // A new card can have a different natural height: clear the old inline cap before measuring it.
+          suppressRo = true;
+          node.style.maxHeight = "";
+          capped = false;
+          releaseSuppress();
+          go(want);
+        }
+      }
       if (was !== o.on || o.on) bind();
     },
-    destroy() { stop(); ro?.disconnect(); while (bound.length) bound.pop()!.destroy(); },
+    destroy() {
+      stop(); ro?.disconnect();
+      if (suppressTimer !== undefined) clearTimeout(suppressTimer);
+      node.style.maxHeight = "";
+      if (typeof window !== "undefined") window.removeEventListener("resize", remeasureTop);
+      while (bound.length) bound.pop()!.destroy(); clearTop();
+    },
   };
 }

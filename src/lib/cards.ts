@@ -21,9 +21,18 @@ export function sameCard(a: Card, b: Card): boolean {
   return a.kind === b.kind && a.id === b.id;
 }
 
+// Index of the earlier card to cut back to, or -1 to put the card on top. A vehicle's own line opens as a
+// new step above it, so Back returns to that vehicle even when the line is already in the stack.
+function cutIndex(stack: readonly Card[], card: Card): number {
+  const top = stack[stack.length - 1];
+  if (top && sameCard(top, card)) return stack.length - 1;
+  if (top?.kind === "vehicle" && card.kind === "line" && top.line === card.id) return -1;
+  return stack.findIndex(c => sameCard(c, card));
+}
+
 // A card already in the stack cuts the stack back to it (with the new details); otherwise it goes on top.
 export function pushCard(stack: readonly Card[], card: Card): Card[] {
-  const i = stack.findIndex(c => sameCard(c, card));
+  const i = cutIndex(stack, card);
   if (i >= 0) return [...stack.slice(0, i), card];
   return [...stack, card].slice(-MAX_DEPTH);
 }
@@ -106,8 +115,8 @@ export class CardNav {
 
   push(card: Card): void {
     if (this.wait(() => this.push(card))) return;
+    const i = cutIndex(this.stack, card);
     const next = pushCard(this.stack, card);
-    const i = this.stack.findIndex(c => sameCard(c, card));
     if (i < 0) return this.pushEntry(next);
     if (i < this.stack.length - 1) return this.go(-(this.stack.length - 1 - i), { mode: "replace", cards: next });
     this.h.replaceState({ cards: next, depth: this.depth }, "", this.url(next));

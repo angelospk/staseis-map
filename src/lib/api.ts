@@ -116,7 +116,7 @@ export const fetchLineStatic = (line: string, fresh = false) =>
 
 // The cards' data goes through one cache: a card opened again shows the last answer at once (peek)
 // and asks again only past the server's cache time.
-export const railCache = new SwrCache();
+export const railCache = new SwrCache(() => Date.now());
 const railGet = (url: string, ttl: number, mock: () => Promise<FetchResult>) =>
   railCache.get(url, ttl, () => (import.meta.env.VITE_MOCK === "1" ? mock() : getJSON(url, AbortSignal.timeout(10_000))));
 
@@ -234,13 +234,18 @@ export const peekStop = (id: string): CachedStopResult | undefined =>
 // A body without its main field (a source still warming up: `line: null`), or with a field of the wrong type,
 // counts as a 503 (so does a body whose source says warming_up, held.ts), so it is not cached and no card maps over a string. No mock: with VITE_MOCK=1 they answer
 // as offline (status 0).
-const v2Get = (path: string, ttl: number, ok: (b: Record<string, unknown>) => boolean) => {
+const v2Get = (path: string, ttl: number, ok: (b: Record<string, unknown>) => boolean, signal?: AbortSignal): Promise<FetchResult> => {
+  if (signal?.aborted) return Promise.resolve({ status: 0, body: null });
   const url = `${API_BASE}/v2/${path}`;
-  return railCache.get(url, ttl, async () => {
+  const load = async (reqSignal: AbortSignal): Promise<FetchResult> => {
     if (import.meta.env.VITE_MOCK === "1") return { status: 0, body: null };
-    const r = await getJSON(url, AbortSignal.timeout(10_000));
+    const r = await getJSON(url, reqSignal);
     return r.status === 200 && !(isObj(r.body) && ok(r.body) && !isWarmingBody(r.body)) ? { ...r, status: 503 } : r;
-  });
+  };
+  // A caller with an AbortSignal (planner board polling) must not abort a shared cache flight used by
+  // other consumers: keep its cancellation private and leave the shared cache untouched.
+  if (signal) return load(AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+  return railCache.get(url, ttl, () => load(AbortSignal.timeout(10_000)));
 };
 const enc = encodeURIComponent;
 const arr = (f: string) => (b: Record<string, unknown>) => Array.isArray(b[f]);
@@ -251,8 +256,8 @@ export const fetchV2LineVehicles = (id: string) => v2Get(`lines/${enc(id)}/vehic
 // The last good answers, of any age: a line card opened again shows them at once, then asks again.
 export const peekV2Line = (id: string) => railCache.peek(`${API_BASE}/v2/lines/${enc(id)}`);
 export const peekV2LineVehicles = (id: string) => railCache.peek(`${API_BASE}/v2/lines/${enc(id)}/vehicles`);
-export const fetchV2Stop = (id: string) =>
-  v2Get(`stops/${enc(id)}`, 15_000, b => isObj(b.stop) && optArr(b.lines) && optArr(b.arrivals));
+export const fetchV2Stop = (id: string, signal?: AbortSignal) =>
+  v2Get(`stops/${enc(id)}`, 15_000, b => isObj(b.stop) && optArr(b.lines) && optArr(b.arrivals), signal);
 export const peekV2Stop = (id: string) => railCache.peek(`${API_BASE}/v2/stops/${enc(id)}`);
 export const fetchV2Run = (id: string) => v2Get(`runs/${enc(id)}`, 15_000, b => isObj(b.run) && Array.isArray(b.run.stops));
 // The search indexes (B8): every Line and every Stop of every mode.

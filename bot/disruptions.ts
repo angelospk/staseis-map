@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ApnsSend } from "./apns";
+import type { ApnsPush, ApnsResult, ApnsSend } from "./apns";
 import { apnsTarget, type ApnsTarget, type Fetched } from "./bot";
 
 const minute = 60;
@@ -15,6 +15,7 @@ const serviceDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Athens",
 const athensTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hour12: false });
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 const serviceStartHour = 9;
+const defaultConcurrency = 32;
 export const disruptionPath = "/line-disruptions";
 
 type Retry = { id: string; attempts: number; after: number };
@@ -118,20 +119,45 @@ function currentFeed(body: unknown, now: number): { fetched: number | null; disr
   return { fetched: freshDisruptions ? fetched! : null, disruptions, services };
 }
 
+async function runPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const idx = next++;
+      results[idx] = await fn(items[idx]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 export class DisruptionPush {
   private due = 0;
   private running = false;
+  private mutating: Promise<unknown> = Promise.resolve();
+  private readonly concurrency: number;
 
   constructor(private deps: {
     now(): number;
     get(): Promise<Fetched>;
-    save(state: DisruptionState): void;
+    save(state: DisruptionState): void | Promise<void>;
     apns?: ApnsSend;
-  }, private state: DisruptionState = {}) {}
+    concurrency?: number;
+  }, private state: DisruptionState = {}) {
+    const limit = deps.concurrency ?? defaultConcurrency;
+    this.concurrency = Number.isSafeInteger(limit) && limit > 0 ? limit : defaultConcurrency;
+  }
 
-  private commit(next: DisruptionState): boolean {
+  private mutate<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.mutating.then(fn, fn);
+    this.mutating = run.then(() => {}, () => {});
+    return run;
+  }
+
+  private async commit(next: DisruptionState): Promise<boolean> {
     try {
-      this.deps.save(next);
+      await this.deps.save(next);
       this.state = next;
       return true;
     } catch (e) {
@@ -144,134 +170,210 @@ export class DisruptionPush {
     return Object.fromEntries(Object.entries(this.state).filter(([, s]) => s.expires > now));
   }
 
-  web(req: Request) {
+  async web(req: Request): Promise<{ status: number }> {
     if (req.path !== disruptionPath || (req.method !== "DELETE" && req.method !== "POST")) return { status: 404 };
     const key = capability.exec(req.authorization ?? "")?.[1];
     if (!key) return { status: 401 };
     const id = createHash("sha256").update(key).digest("hex");
-    const now = this.deps.now();
-    const next = this.live(now);
-    const kept = next[id];
-    if (req.method === "DELETE") {
-      // A timed-out POST can arrive even after DELETE, including the first POST.
-      // Keep just the key hash until every previously valid revision is too old.
-      if (kept && !("apns" in kept)) return { status: 204 };
-      if (!kept && Object.keys(next).length >= 3000) return { status: 503 };
-      next[id] = { expires: now + 2 * clockWindow + 1 };
-      return { status: this.commit(next) ? 204 : 503 };
-    }
-    if (!this.deps.apns) return { status: 503 };
-    const b = req.body as { revision?: unknown; apns?: unknown; lines?: unknown } | null;
-    const apns = apnsTarget(b?.apns), revision = b?.revision, lines = b?.lines;
-    if (typeof revision !== "number" || !Number.isSafeInteger(revision) || !apns || apns.la !== undefined ||
-        !Array.isArray(lines) || lines.length === 0 || lines.length > 30 ||
-        !lines.every(l => typeof l === "string" && lineId.test(l))) return { status: 400 };
-    if (Math.abs(now - revision / 1000) > clockWindow) return { status: 408 };
-    if (kept && !("apns" in kept)) return { status: 410 };
-    if (kept && kept.revision >= revision) return { status: 409 };
-    let active = 0;
-    for (const [other, sub] of Object.entries(next)) {
-      if (!("apns" in sub)) continue;
-      active++;
-      if (other !== id && sub.apns.token === apns.token && sub.apns.env === apns.env) return { status: 409 };
-    }
-    if (!kept && active >= 1000) return { status: 503 };
-    next[id] = {
-      apns,
-      revision,
-      lines: [...new Set<string>(lines)],
-      since: kept?.since ?? now,
-      expires: now + lease,
-      lastSent: kept?.lastSent,
-      sent: kept?.sent ?? [],
-      retry: kept?.retry,
-      serviceLastSent: kept?.serviceLastSent,
-      serviceSent: kept?.serviceSent,
-      serviceRetry: kept?.serviceRetry,
-    };
-    return this.commit(next) ? { status: 201 } : { status: 503 };
+    return this.mutate(async () => {
+      const now = this.deps.now();
+      const next = this.live(now);
+      const kept = next[id];
+      if (req.method === "DELETE") {
+        // A timed-out POST can arrive even after DELETE, including the first POST.
+        // Keep just the key hash until every previously valid revision is too old.
+        if (kept && !("apns" in kept)) return { status: 204 };
+        if (!kept && Object.keys(next).length >= 3000) return { status: 503 };
+        next[id] = { expires: now + 2 * clockWindow + 1 };
+        return { status: await this.commit(next) ? 204 : 503 };
+      }
+      if (!this.deps.apns) return { status: 503 };
+      const b = req.body as { revision?: unknown; apns?: unknown; lines?: unknown } | null;
+      const apns = apnsTarget(b?.apns), revision = b?.revision, lines = b?.lines;
+      if (typeof revision !== "number" || !Number.isSafeInteger(revision) || !apns || apns.la !== undefined ||
+          !Array.isArray(lines) || lines.length === 0 || lines.length > 30 ||
+          !lines.every(l => typeof l === "string" && lineId.test(l))) return { status: 400 };
+      if (Math.abs(now - revision / 1000) > clockWindow) return { status: 408 };
+      if (kept && !("apns" in kept)) return { status: 410 };
+      if (kept && kept.revision >= revision) return { status: 409 };
+      let active = 0;
+      for (const [other, sub] of Object.entries(next)) {
+        if (!("apns" in sub)) continue;
+        active++;
+        if (other !== id && sub.apns.token === apns.token && sub.apns.env === apns.env) return { status: 409 };
+      }
+      if (!kept && active >= 1000) return { status: 503 };
+      next[id] = {
+        apns,
+        revision,
+        lines: [...new Set<string>(lines)],
+        since: kept?.since ?? now,
+        expires: now + lease,
+        lastSent: kept?.lastSent,
+        sent: kept?.sent ?? [],
+        retry: kept?.retry,
+        serviceLastSent: kept?.serviceLastSent,
+        serviceSent: kept?.serviceSent,
+        serviceRetry: kept?.serviceRetry,
+      };
+      return await this.commit(next) ? { status: 201 } : { status: 503 };
+    });
   }
 
-  private async deliverDisruption(id: string, sub: Sub, feed: ReturnType<typeof currentFeed>, send: ApnsSend): Promise<boolean> {
-    const at = this.deps.now();
-    if (feed.fetched === null || at - feed.fetched >= freshness) return true;
-    if (at - (sub.lastSent ?? -Infinity) < cooldown) return true;
-    const seen = sub.sent.filter(([, published]) => at - published <= maxAge);
-    const today = serviceDay.format(at * 1000);
-    const notice = feed.disruptions.find(n =>
-      n.published >= sub.since && at - n.published <= maxAge && n.until >= today &&
-      n.lines.some(l => sub.lines.includes(l)) && !seen.some(([key]) => n.id === key));
-    if (!notice || (sub.retry?.id === notice.id && sub.retry.after > at)) return true;
-    const line = notice.lines.find(l => sub.lines.includes(l))!;
-    seen.push([notice.id, notice.published]);
-    // Reserve delivery before APNs. Unknown delivery is never retried.
-    const reserved = { ...sub, lastSent: at, sent: seen, retry: undefined };
-    if (!this.commit({ ...this.state, [id]: reserved })) return false;
-    const result = await send({
-      token: sub.apns.token, env: sub.apns.env, type: "alert", priority: 10, expires: 0,
-      payload: { aps: { alert: {
-        title: sub.apns.lang === "el" ? "Ανακοίνωση ΟΑΣΑ" : "OASA service notice",
-        body: Array.from(notice.title.trim()).slice(0, 180).join(""),
-      } }, open: "disruption:" + line + "|" + notice.url },
+  // A queued broadcast may outlive an unsubscribe: check the subscription is still current and active
+  // right before sending so a finished DELETE never gets a late notification.
+  private async activeForDelivery(job: { id: string; sub: Sub; reserved: Sub }, field: "sent" | "serviceSent"): Promise<boolean> {
+    return this.mutate(async () => {
+      const cur = this.state[job.id];
+      if (!cur || !("apns" in cur) || cur.expires <= this.deps.now()) return false;
+      if (cur[field] === job.reserved[field] &&
+          cur.apns.token === job.sub.apns.token && cur.apns.env === job.sub.apns.env) return true;
+      // A concurrent POST rotated the device token after we reserved this notice: nothing was sent,
+      // so drop our reservation and let the new target receive it on the next tick.
+      if (cur[field] === job.reserved[field]) {
+        const restored = field === "sent"
+          ? { ...cur, sent: job.sub.sent, lastSent: job.sub.lastSent, retry: job.sub.retry }
+          : { ...cur, serviceSent: job.sub.serviceSent, serviceLastSent: job.sub.serviceLastSent, serviceRetry: job.sub.serviceRetry };
+        await this.commit({ ...this.state, [job.id]: restored });
+      }
+      return false;
     });
-    const current = this.state[id];
-    if (!current || !("apns" in current) || current.sent !== reserved.sent ||
-        current.apns.token !== sub.apns.token || current.apns.env !== sub.apns.env) return true;
-    if (result.status === 410 || result.reason === "BadDeviceToken") {
-      const remaining = { ...this.state };
-      delete remaining[id];
-      return this.commit(remaining);
-    }
-    if (result.status === 429 || result.status >= 500) {
-      const attempts = sub.retry?.id === notice.id ? sub.retry.attempts + 1 : 1;
-      const delay = result.status === 429 ? attempts * 5 * minute : 15 * minute;
-      const retry = attempts < 3 ? { id: notice.id, attempts, after: this.deps.now() + delay } : undefined;
-      return this.commit({ ...this.state, [id]: { ...current, lastSent: sub.lastSent, retry, sent: retry ? sub.sent : seen } });
-    }
-    return true;
   }
 
-  private async deliverServiceNotice(id: string, sub: Sub, services: ServiceNotice[], send: ApnsSend): Promise<boolean> {
+  private async deliverDisruptions(feed: ReturnType<typeof currentFeed>, send: ApnsSend): Promise<boolean> {
     const at = this.deps.now();
-    if (athensHour(at) < serviceStartHour) return true;
-    if (at - (sub.serviceLastSent ?? -Infinity) < cooldown) return true;
+    if (feed.disruptions.length === 0 || feed.fetched === null || at - feed.fetched >= freshness) return true;
     const today = serviceDay.format(at * 1000);
-    const seen = (sub.serviceSent ?? []).filter(([, until]) => until >= today);
-    const notice = services.find(n =>
-      n.from <= today && n.until >= today && n.cutoff_at > at &&
-      !seen.some(([key]) => n.id === key));
-    if (!notice || (sub.serviceRetry?.id === notice.id && sub.serviceRetry.after > at)) return true;
-    const line = sub.lines[0];
-    if (!line) return true;
-    seen.push([notice.id, notice.until]);
-    const reserved: Sub = { ...sub, serviceLastSent: at, serviceSent: seen, serviceRetry: undefined };
-    if (!this.commit({ ...this.state, [id]: reserved })) return false;
-    const cutoff = formatAthensClock(notice.cutoff_at);
-    const body = sub.apns.lang === "el"
-      ? `Λήξη δρομολογίων λεωφορείων & τρόλεϊ στις ${cutoff} · ${notice.title.trim()}`
-      : `Bus & trolley service ends at ${cutoff} · ${notice.title.trim()}`;
-    const result = await send({
-      token: sub.apns.token, env: sub.apns.env, type: "alert", priority: 10, expires: 0,
-      payload: { aps: { alert: {
-        title: sub.apns.lang === "el" ? "Εορταστικό ωράριο ΟΑΣΑ" : "OASA holiday hours",
-        body: Array.from(body).slice(0, 180).join(""),
-      } }, open: "disruption:" + line + "|" + notice.url },
+    type Job = { id: string; sub: Sub; reserved: Sub; notice: DisruptionNotice; push: ApnsPush };
+    const jobs = await this.mutate(async (): Promise<Job[] | null> => {
+      const nextState: DisruptionState = { ...this.state };
+      const list: Job[] = [];
+      for (const [id, sub] of Object.entries(this.state)) {
+        if (!sub || !("apns" in sub) || sub.expires <= at) continue;
+        if (at - (sub.lastSent ?? -Infinity) < cooldown) continue;
+        const seen = sub.sent.filter(([, published]) => at - published <= maxAge);
+        const notice = feed.disruptions.find(n =>
+          n.published >= sub.since && at - n.published <= maxAge && n.until >= today &&
+          n.lines.some(l => sub.lines.includes(l)) && !seen.some(([key]) => n.id === key));
+        if (!notice || (sub.retry?.id === notice.id && sub.retry.after > at)) continue;
+        const line = notice.lines.find(l => sub.lines.includes(l))!;
+        seen.push([notice.id, notice.published]);
+        // Reserve delivery before APNs. Unknown delivery is never retried.
+        const reserved: Sub = { ...sub, lastSent: at, sent: seen, retry: undefined };
+        nextState[id] = reserved;
+        list.push({
+          id, sub, reserved, notice,
+          push: {
+            token: sub.apns.token, env: sub.apns.env, type: "alert", priority: 10, expires: 0,
+            payload: { aps: { alert: {
+              title: sub.apns.lang === "el" ? "Ανακοίνωση ΟΑΣΑ" : "OASA service notice",
+              body: Array.from(notice.title.trim()).slice(0, 180).join(""),
+            } }, open: "disruption:" + line + "|" + notice.url },
+          },
+        });
+      }
+      if (list.length === 0) return [];
+      if (!await this.commit(nextState)) return null;
+      return list;
     });
-    const current = this.state[id];
-    if (!current || !("apns" in current) || current.serviceSent !== reserved.serviceSent ||
-        current.apns.token !== sub.apns.token || current.apns.env !== sub.apns.env) return true;
-    if (result.status === 410 || result.reason === "BadDeviceToken") {
-      const remaining = { ...this.state };
-      delete remaining[id];
-      return this.commit(remaining);
-    }
-    if (result.status === 429 || result.status >= 500) {
-      const attempts = sub.serviceRetry?.id === notice.id ? sub.serviceRetry.attempts + 1 : 1;
-      const delay = result.status === 429 ? attempts * 5 * minute : 15 * minute;
-      const serviceRetry = attempts < 3 ? { id: notice.id, attempts, after: this.deps.now() + delay } : undefined;
-      return this.commit({ ...this.state, [id]: { ...current, serviceLastSent: sub.serviceLastSent, serviceRetry, serviceSent: serviceRetry ? sub.serviceSent : seen } });
-    }
-    return true;
+    if (jobs === null) return false;
+    if (jobs.length === 0) return true;
+    const rawOutcomes = await runPool(jobs, this.concurrency, async (job): Promise<{ job: Job; result: ApnsResult; finishedAt: number } | null> => {
+      if (!await this.activeForDelivery(job, "sent")) return null;
+      const result = await send(job.push);
+      return { job, result, finishedAt: this.deps.now() };
+    });
+    const outcomes = rawOutcomes.filter((o): o is NonNullable<typeof o> => o !== null);
+    return this.mutate(async () => {
+      let changed = false;
+      const merged: DisruptionState = { ...this.state };
+      for (const { job, result, finishedAt } of outcomes) {
+        const current = merged[job.id];
+        if (!current || !("apns" in current) || current.sent !== job.reserved.sent ||
+            current.apns.token !== job.sub.apns.token || current.apns.env !== job.sub.apns.env) continue;
+        if (result.status === 410 || result.reason === "BadDeviceToken") {
+          delete merged[job.id];
+          changed = true;
+        } else if (result.status === 429 || result.status >= 500) {
+          const attempts = job.sub.retry?.id === job.notice.id ? job.sub.retry.attempts + 1 : 1;
+          const delay = result.status === 429 ? attempts * 5 * minute : 15 * minute;
+          const retry = attempts < 3 ? { id: job.notice.id, attempts, after: finishedAt + delay } : undefined;
+          merged[job.id] = { ...current, lastSent: job.sub.lastSent, retry, sent: retry ? job.sub.sent : job.reserved.sent };
+          changed = true;
+        }
+      }
+      return changed ? await this.commit(merged) : true;
+    });
+  }
+
+  private async deliverServiceNotices(services: ServiceNotice[], send: ApnsSend): Promise<boolean> {
+    const at = this.deps.now();
+    if (services.length === 0 || athensHour(at) < serviceStartHour) return true;
+    const today = serviceDay.format(at * 1000);
+    type Job = { id: string; sub: Sub; reserved: Sub; notice: ServiceNotice; push: ApnsPush };
+    const jobs = await this.mutate(async (): Promise<Job[] | null> => {
+      const nextState: DisruptionState = { ...this.state };
+      const list: Job[] = [];
+      for (const [id, sub] of Object.entries(this.state)) {
+        if (!sub || !("apns" in sub) || sub.expires <= at) continue;
+        if (at - (sub.serviceLastSent ?? -Infinity) < cooldown) continue;
+        const seen = (sub.serviceSent ?? []).filter(([, until]) => until >= today);
+        const notice = services.find(n =>
+          n.from <= today && n.until >= today && n.cutoff_at > at &&
+          !seen.some(([key]) => n.id === key));
+        if (!notice || (sub.serviceRetry?.id === notice.id && sub.serviceRetry.after > at)) continue;
+        const line = sub.lines[0];
+        if (!line) continue;
+        seen.push([notice.id, notice.until]);
+        const reserved: Sub = { ...sub, serviceLastSent: at, serviceSent: seen, serviceRetry: undefined };
+        nextState[id] = reserved;
+        const cutoff = formatAthensClock(notice.cutoff_at);
+        const body = sub.apns.lang === "el"
+          ? `Λήξη δρομολογίων λεωφορείων & τρόλεϊ στις ${cutoff} · ${notice.title.trim()}`
+          : `Bus & trolley service ends at ${cutoff} · ${notice.title.trim()}`;
+        list.push({
+          id, sub, reserved, notice,
+          push: {
+            token: sub.apns.token, env: sub.apns.env, type: "alert", priority: 10, expires: 0,
+            payload: { aps: { alert: {
+              title: sub.apns.lang === "el" ? "Εορταστικό ωράριο ΟΑΣΑ" : "OASA holiday hours",
+              body: Array.from(body).slice(0, 180).join(""),
+            } }, open: "disruption:" + line + "|" + notice.url },
+          },
+        });
+      }
+      if (list.length === 0) return [];
+      if (!await this.commit(nextState)) return null;
+      return list;
+    });
+    if (jobs === null) return false;
+    if (jobs.length === 0) return true;
+    const rawOutcomes = await runPool(jobs, this.concurrency, async (job): Promise<{ job: Job; result: ApnsResult; finishedAt: number } | null> => {
+      if (!await this.activeForDelivery(job, "serviceSent")) return null;
+      const result = await send(job.push);
+      return { job, result, finishedAt: this.deps.now() };
+    });
+    const outcomes = rawOutcomes.filter((o): o is NonNullable<typeof o> => o !== null);
+    return this.mutate(async () => {
+      let changed = false;
+      const merged: DisruptionState = { ...this.state };
+      for (const { job, result, finishedAt } of outcomes) {
+        const current = merged[job.id];
+        if (!current || !("apns" in current) || current.serviceSent !== job.reserved.serviceSent ||
+            current.apns.token !== job.sub.apns.token || current.apns.env !== job.sub.apns.env) continue;
+        if (result.status === 410 || result.reason === "BadDeviceToken") {
+          delete merged[job.id];
+          changed = true;
+        } else if (result.status === 429 || result.status >= 500) {
+          const attempts = job.sub.serviceRetry?.id === job.notice.id ? job.sub.serviceRetry.attempts + 1 : 1;
+          const delay = result.status === 429 ? attempts * 5 * minute : 15 * minute;
+          const serviceRetry = attempts < 3 ? { id: job.notice.id, attempts, after: finishedAt + delay } : undefined;
+          merged[job.id] = { ...current, serviceLastSent: job.sub.serviceLastSent, serviceRetry, serviceSent: serviceRetry ? job.sub.serviceSent : job.reserved.serviceSent };
+          changed = true;
+        }
+      }
+      return changed ? await this.commit(merged) : true;
+    });
   }
 
   async tick() {
@@ -280,21 +382,18 @@ export class DisruptionPush {
     this.running = true;
     this.due = now + 5 * minute;
     try {
-      const next = this.live(now);
-      if (Object.keys(next).length !== Object.keys(this.state).length && !this.commit(next)) return;
+      const active = await this.mutate(async () => {
+        const next = this.live(now);
+        if (Object.keys(next).length !== Object.keys(this.state).length && !await this.commit(next)) return false;
+        return Object.values(this.state).some(s => "apns" in s);
+      });
       const send = this.deps.apns;
-      if (!send || !Object.values(this.state).some(s => "apns" in s)) return;
+      if (!send || !active) return;
       const answer = await this.deps.get();
       const feed = answer.status === 200 ? currentFeed(answer.body, this.deps.now()) : null;
       if (!feed || (feed.disruptions.length === 0 && feed.services.length === 0)) return;
-      for (const id of Object.keys(this.state)) {
-        const sub = this.state[id];
-        if (!sub || !("apns" in sub) || sub.expires <= this.deps.now()) continue;
-        if (!await this.deliverDisruption(id, sub, feed, send)) return;
-        const afterDisruption = this.state[id];
-        if (!afterDisruption || !("apns" in afterDisruption) || afterDisruption.expires <= this.deps.now()) continue;
-        if (!await this.deliverServiceNotice(id, afterDisruption, feed.services, send)) return;
-      }
+      if (!await this.deliverDisruptions(feed, send)) return;
+      await this.deliverServiceNotices(feed.services, send);
     } finally {
       this.running = false;
     }
