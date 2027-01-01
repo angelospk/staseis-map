@@ -58,6 +58,30 @@ describe("createJsonStore", () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
+  it("captures the JSON snapshot at save() call time even when the caller mutates state before the write starts", async () => {
+    const dir = tempDir();
+    const file = join(dir, "state.json");
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    const writes: string[] = [];
+    const store = createJsonStore({
+      writeFile: async (path, data, options) => {
+        writes.push(String(data));
+        if (writes.length === 1) await gate;
+        await writeFile(path, data, options);
+      },
+    });
+    const save = store.saver(file);
+    const state = { v: 1 };
+    const p1 = save(state);
+    state.v = 2;
+    const p2 = save(state);
+    release();
+    await Promise.all([p1, p2]);
+    expect(writes).toEqual(['{"v":1}', '{"v":2}']);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ v: 2 });
+  });
+
   it("propagates write errors to callers, cleans up .tmp, and keeps subsequent saves working", async () => {
     const dir = tempDir();
     const file = join(dir, "state.json");

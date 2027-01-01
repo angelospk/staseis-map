@@ -220,6 +220,17 @@ export class DisruptionPush {
     });
   }
 
+  // A queued broadcast may outlive an unsubscribe: check the subscription is still current and active
+  // right before sending so a finished DELETE never gets a late notification.
+  private async activeForDelivery(job: { id: string; sub: Sub; reserved: Sub }, field: "sent" | "serviceSent"): Promise<boolean> {
+    return this.mutate(async () => {
+      const cur = this.state[job.id];
+      if (!cur || !("apns" in cur) || cur.expires <= this.deps.now()) return false;
+      return cur[field] === job.reserved[field] &&
+        cur.apns.token === job.sub.apns.token && cur.apns.env === job.sub.apns.env;
+    });
+  }
+
   private async deliverDisruptions(feed: ReturnType<typeof currentFeed>, send: ApnsSend): Promise<boolean> {
     const at = this.deps.now();
     if (feed.disruptions.length === 0 || feed.fetched === null || at - feed.fetched >= freshness) return true;
@@ -258,10 +269,12 @@ export class DisruptionPush {
     });
     if (jobs === null) return false;
     if (jobs.length === 0) return true;
-    const outcomes = await runPool(jobs, this.concurrency, async (job): Promise<{ job: Job; result: ApnsResult; finishedAt: number }> => {
+    const rawOutcomes = await runPool(jobs, this.concurrency, async (job): Promise<{ job: Job; result: ApnsResult; finishedAt: number } | null> => {
+      if (!await this.activeForDelivery(job, "sent")) return null;
       const result = await send(job.push);
       return { job, result, finishedAt: this.deps.now() };
     });
+    const outcomes = rawOutcomes.filter((o): o is NonNullable<typeof o> => o !== null);
     return this.mutate(async () => {
       let changed = false;
       const merged: DisruptionState = { ...this.state };
@@ -326,10 +339,12 @@ export class DisruptionPush {
     });
     if (jobs === null) return false;
     if (jobs.length === 0) return true;
-    const outcomes = await runPool(jobs, this.concurrency, async (job): Promise<{ job: Job; result: ApnsResult; finishedAt: number }> => {
+    const rawOutcomes = await runPool(jobs, this.concurrency, async (job): Promise<{ job: Job; result: ApnsResult; finishedAt: number } | null> => {
+      if (!await this.activeForDelivery(job, "serviceSent")) return null;
       const result = await send(job.push);
       return { job, result, finishedAt: this.deps.now() };
     });
+    const outcomes = rawOutcomes.filter((o): o is NonNullable<typeof o> => o !== null);
     return this.mutate(async () => {
       let changed = false;
       const merged: DisruptionState = { ...this.state };

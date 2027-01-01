@@ -209,6 +209,19 @@ describe("api", () => {
     expect(seenSignal?.aborted).toBe(true);
     await expect(pending).resolves.toEqual({ status: 0, body: null });
   });
+  it("does not abort another fetchV2Stop consumer when one caller cancels", async () => {
+    vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+      const gate = new Promise<void>(r => setTimeout(r, 5));
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+      void gate.then(() => resolve(new Response(JSON.stringify({ stop: { id: "qa:shared" }, lines: [], arrivals: [] }), { status: 200 })));
+    }));
+    const ac = new AbortController();
+    const cancelled = fetchV2Stop("qa:shared", ac.signal);
+    const kept = fetchV2Stop("qa:shared");
+    ac.abort();
+    await expect(cancelled).resolves.toEqual({ status: 0, body: null });
+    await expect(kept).resolves.toMatchObject({ status: 200 });
+  });
   it("preserves the 15-second cache TTL for fetchV2Stop without a signal", async () => {
     vi.useFakeTimers();
     try {

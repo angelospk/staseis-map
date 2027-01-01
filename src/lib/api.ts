@@ -237,12 +237,15 @@ export const peekStop = (id: string): CachedStopResult | undefined =>
 const v2Get = (path: string, ttl: number, ok: (b: Record<string, unknown>) => boolean, signal?: AbortSignal): Promise<FetchResult> => {
   if (signal?.aborted) return Promise.resolve({ status: 0, body: null });
   const url = `${API_BASE}/v2/${path}`;
-  return railCache.get(url, ttl, async () => {
+  const load = async (reqSignal: AbortSignal): Promise<FetchResult> => {
     if (import.meta.env.VITE_MOCK === "1") return { status: 0, body: null };
-    const reqSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000);
     const r = await getJSON(url, reqSignal);
     return r.status === 200 && !(isObj(r.body) && ok(r.body) && !isWarmingBody(r.body)) ? { ...r, status: 503 } : r;
-  });
+  };
+  // A caller with an AbortSignal (planner board polling) must not abort a shared cache flight used by
+  // other consumers: keep its cancellation private and leave the shared cache untouched.
+  if (signal) return load(AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+  return railCache.get(url, ttl, () => load(AbortSignal.timeout(10_000)));
 };
 const enc = encodeURIComponent;
 const arr = (f: string) => (b: Record<string, unknown>) => Array.isArray(b[f]);

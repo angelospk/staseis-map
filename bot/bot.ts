@@ -926,13 +926,15 @@ export class Bot {
     if (data === "all" || data.startsWith("stop:")) {
       const id = data.slice(5);
       const mine = (a: { chat?: number; id: string }) => a.chat === user && (data === "all" || a.id === id);
-      if (this.state.alerts.some(mine) || this.rails.some(mine)) {
-        this.remove(mine);
-        this.state.rails = this.rails.filter(a => !mine(a));
-        text = data === "all" ? "Σταμάτησαν όλες." : "Σταμάτησε.";
-        if (q.message && q.message.chat.id === user)
-          this.queue.push({ method: "editMessageReplyMarkup", body: { chat_id: user, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } } });
-      }
+      await this.mutate(async () => {
+        if (this.state.alerts.some(mine) || this.rails.some(mine)) {
+          this.remove(mine);
+          this.state.rails = this.rails.filter(a => !mine(a));
+          text = data === "all" ? "Σταμάτησαν όλες." : "Σταμάτησε.";
+          if (q.message && q.message.chat.id === user)
+            this.queue.push({ method: "editMessageReplyMarkup", body: { chat_id: user, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } } });
+        }
+      });
     }
     this.queue.push({ method: "answerCallbackQuery", body: { callback_query_id: q.id, text } });
   }

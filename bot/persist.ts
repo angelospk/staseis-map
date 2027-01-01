@@ -21,9 +21,16 @@ export function createJsonStore(ops: JsonStoreOps = {}): JsonStore {
   const chains = new Map<string, Promise<void>>();
 
   const saver = (file: string) => (state: unknown): Promise<void> => {
+    // Serialize now, not when an earlier write finishes: the caller may mutate the state object while
+    // this write waits in the chain, and this snapshot must reflect the moment save() was called.
+    let json: string;
+    try {
+      json = JSON.stringify(state);
+    } catch (e) {
+      return Promise.reject(e);
+    }
     const prev = chains.get(file) ?? Promise.resolve();
     const run = prev.then(async () => {
-      const json = JSON.stringify(state);
       const tmp = `${file}.tmp`;
       try {
         await write(tmp, json, { mode: 0o600 });
