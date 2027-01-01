@@ -79,6 +79,29 @@ test.describe("bus card (citybus.gr)", () => {
     expect(net.missing.filter(u => !/\/vehicles\/tiles\//.test(u))).toEqual([]);
   });
 
+  test("Back from a bus's line badge returns to that bus, in-app and in browser history", async ({ page, net }) => {
+    await net.replay("patras-line");
+    await page.goto("/patras/line/pat-609?dir=1");
+    await expect(page.getByText(/Οχήματα τώρα · [1-9]/)).toBeVisible();
+    await page.locator(".strip button.veh").first().click();
+    await expect(page).toHaveURL(/vehicle=pat%3A/);
+    const badge = page.getByRole("button", { name: "Η γραμμή 609" });
+    await badge.click();
+    await expect(page).toHaveURL(/\/patras\/line\/pat-609/);
+    await expect(page.getByText(/Οχήματα τώρα · [1-9]/)).toBeVisible();
+    // In-app Back: the line badge opens a new step above the bus.
+    await page.getByRole("button", { name: /^Πίσω στο / }).click();
+    await expect(page).toHaveURL(/vehicle=pat%3A/);
+    await expect(badge).toBeVisible();
+    // The browser's own Back returns to the bus as well.
+    await badge.click();
+    await expect(page).toHaveURL(/\/patras\/line\/pat-609/);
+    await page.goBack();
+    await expect(page).toHaveURL(/vehicle=pat%3A/);
+    await expect(badge).toBeVisible();
+    expect(net.missing.filter(u => !/\/vehicles\/tiles\//.test(u))).toEqual([]);
+  });
+
   test("a run the bus's own code names reads «Δρομολόγιο»", async ({ page, net }) => {
     await net.replay("patras-line");
     net.edit(/staseis-rt\.haroldpoi\.dev\/pat\/v1\/lines\/609$/, b => ({
