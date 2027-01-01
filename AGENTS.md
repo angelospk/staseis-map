@@ -166,4 +166,5 @@ as above.
 Google Stitch Loop reads this file and PR feedback. Treat reviewer comments on Stitch PRs as durable rules for this repo (Stitch's own cross-loop memory is periodic and not guaranteed; this file is the reliable record).
 
 - Do not re-propose a change that a PR comment already rejected. Do not add refactors or ornaments that do not help riders or fit the existing web/design system.
+- **Map credits/attribution**: never hide or remove the MapLibre attribution control (`.maplibregl-ctrl-bottom-right`), even behind open sheets; credits must stay visible/reachable (rejected on #195).
 - **Feed line badge text colour**: keep a feed's `text_color` when its contrast against the line colour is at least 4.5:1; fall back to pure black or white only when it fails.
