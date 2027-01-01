@@ -147,14 +147,9 @@ export function sheetPlaces(H: number, head: number, half: number, atMax: boolea
 /** Top strip kept clear above a fully expanded mobile sheet for the map's search, locate and credits controls. */
 export const SHEET_TOP_STRIP = 96;
 
-/** Places with the full place moved below the top strip (and the phone's top safe-area inset), keeping detents ordered. */
-export function fitSheetPlaces(ps: Places, naturalTop: number, safeTop = 0): Places {
-  const full = Math.max(0, SHEET_TOP_STRIP + safeTop - naturalTop);
-  const out: Places = { ...ps, full };
-  if (out.half != null && out.half <= full) delete out.half;
-  const belowHalf = out.half ?? full;
-  if (out.peek != null && out.peek <= belowHalf) delete out.peek;
-  return out;
+/** Available height for a sheet whose top must stay below the top strip and the phone's safe-area inset. */
+export function fullCapHeight(viewportH: number, bottom: number, safeTop = 0): number {
+  return Math.max(0, viewportH - (SHEET_TOP_STRIP + safeTop) - bottom);
 }
 
 /** Ordered rubber-band bounds for drag: full is the upper (least y) bound, peek the lower one. */
@@ -162,11 +157,6 @@ export function dragRange(ps: Places): [number, number] {
   const lo = ps.full ?? 0;
   const hi = Math.max(lo, ps.peek ?? ps.half ?? lo);
   return [lo, hi];
-}
-
-/** Space to add at the foot of a scrolling sheet translated `to` px down, so its last content can scroll into view. */
-export function sheetRoom(to: number): string {
-  return to > 0 ? `${Math.round(to)}px` : "0px";
 }
 
 function measureSafeTop(): number {
@@ -226,20 +216,60 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
     return Number.isFinite(mh) && node.offsetHeight >= mh - 1;
   };
   let safeTop = measureSafeTop();
-  const remeasureTop = () => { safeTop = measureSafeTop(); };
-  if (typeof window !== "undefined") window.addEventListener("resize", remeasureTop);
-  const places = () => {
-    const ps = sheetPlaces(node.offsetHeight, head(), half(), atMax());
-    if (typeof innerHeight !== "number" || typeof getComputedStyle !== "function") return ps;
-    const bottom = parseFloat(getComputedStyle(node).bottom);
-    const naturalTop = innerHeight - (Number.isFinite(bottom) ? bottom : 0) - node.offsetHeight;
-    return fitSheetPlaces(ps, naturalTop, safeTop);
+  let capped = false;
+  let suppressRo = false;
+  const bottomNow = () => {
+    if (typeof getComputedStyle !== "function") return 0;
+    const b = parseFloat(getComputedStyle(node).bottom);
+    return Number.isFinite(b) ? b : 0;
   };
+  const releaseSuppress = () => {
+    setTimeout(() => { suppressRo = false; }, 0);
+  };
+  // At the fully open place, cap the sheet's height instead of translating it down: the top strip stays
+  // clear and the foot stays on screen (content scrolls inside). Keep the visual top fixed while toggling.
+  const setCap = (on: boolean) => {
+    if (!o.on || typeof innerHeight !== "number" || on === capped) return;
+    const before = node.getBoundingClientRect().top;
+    if (on) {
+      const available = fullCapHeight(innerHeight, bottomNow(), safeTop);
+      if (!(available > 0) || node.offsetHeight <= available + 0.5) return;
+      suppressRo = true;
+      node.style.maxHeight = `${Math.round(available)}px`;
+      capped = true;
+    } else {
+      suppressRo = true;
+      node.style.maxHeight = "";
+      capped = false;
+    }
+    const naturalTop = innerHeight - bottomNow() - node.offsetHeight;
+    y = before - naturalTop;
+    node.style.transform = y ? `translateY(${y}px)` : "";
+    syncTop();
+    releaseSuppress();
+  };
+  const remeasureTop = () => {
+    safeTop = measureSafeTop();
+    if (!o.on || typeof innerHeight !== "number") return;
+    if (capped) {
+      const available = fullCapHeight(innerHeight, bottomNow(), safeTop);
+      if (available > 0) {
+        suppressRo = true;
+        node.style.maxHeight = `${Math.round(available)}px`;
+        releaseSuppress();
+      }
+    }
+    const ps = places(), r = resolve(ps, place);
+    stop();
+    put(ps[r] ?? 0);
+  };
+  if (typeof window !== "undefined") window.addEventListener("resize", remeasureTop);
+  const places = () => sheetPlaces(node.offsetHeight, head(), half(), atMax());
   const resolve = (p: Places, w: Place): Place => (p[w] != null ? w : w === "half" ? "full" : p.peek != null ? "peek" : "full");
   const put = (to: number) => {
     y = to;
     node.style.transform = to ? `translateY(${to}px)` : "";
-    node.style.setProperty("--sheet-room", sheetRoom(to));
+    node.style.setProperty("--sheet-room", atMax() && to > 0 ? `${Math.round(to)}px` : "0px");
     syncTop();
   };
   const settleAt = (p: Place) => { if (p !== place) { place = p; o.onplace?.(p); } };
@@ -247,7 +277,9 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
     const ps = places(), r = resolve(ps, p);
     settleAt(r);
     stop();
-    stop = springTo(y, ps[r] ?? 0, v, put);
+    setCap(r === "full");
+    const next = places();
+    stop = springTo(y, next[r] ?? 0, v, put);
   };
   const drag: SheetDrag = {
     ignore: "button:not(.grab), a, input, select",
@@ -266,7 +298,10 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
   const key0 = (e: MouseEvent) => { if (e.detail === 0 && o.on) drag.tap!(); };
   const bind = () => {
     while (bound.length) bound.pop()!.destroy();
-    if (!o.on) { stop(); node.style.transform = ""; node.style.removeProperty("--sheet-room"); clearTop(); y = 0; settleAt("full"); return; }
+    if (!o.on) {
+      stop(); node.style.transform = ""; node.style.maxHeight = ""; capped = false;
+      node.style.removeProperty("--sheet-room"); clearTop(); y = 0; settleAt("full"); return;
+    }
     for (const h of node.querySelectorAll<HTMLElement>(o.handle)) bound.push(sheetDrag(h, drag));
     const g = grab();
     if (g && !g.closest(o.handle)) bound.push(sheetDrag(g, drag));
@@ -274,16 +309,22 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
   // Content that grows or shrinks (a board loading): the sheet stays at the place it was left at.
   // Its border box only: its own --sheet-room (padding) never changes it at its most.
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
-    if (!o.on) return;
+    if (!o.on || suppressRo) return;
     const ps = places(), r = resolve(ps, want);
     settleAt(r);
     stop();
-    put(ps[r] ?? 0);
+    setCap(r === "full");
+    put(places()[r] ?? 0);
   }) : null;
   ro?.observe(node, { box: "border-box" });
   node.addEventListener("click", e => { if ((e.target as Element | null)?.closest?.(".grab")) key0(e); });
   bind();
-  if (o.on) { const ps = places(), r = resolve(ps, want); settleAt(r); put(ps[r] ?? 0); }
+  if (o.on) {
+    const ps = places(), r = resolve(ps, want);
+    settleAt(r);
+    setCap(r === "full");
+    put(places()[r] ?? 0);
+  }
   return {
     update(next: BottomSheet) {
       const was = o.on;
@@ -293,6 +334,7 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
     },
     destroy() {
       stop(); ro?.disconnect();
+      node.style.maxHeight = "";
       if (typeof window !== "undefined") window.removeEventListener("resize", remeasureTop);
       while (bound.length) bound.pop()!.destroy(); clearTop();
     },

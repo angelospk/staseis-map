@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { band, dragRange, fitSheetPlaces, nextPlace, pickDetent, rubber, sheetPlaces, sheetRoom, springStep } from "../src/lib/sheetDrag";
+import { band, dragRange, fullCapHeight, nextPlace, pickDetent, rubber, sheetPlaces, springStep } from "../src/lib/sheetDrag";
 
 // The home sheet's places on a phone 800 px tall, as px from the top.
 const places = { full: 60, half: 376, peek: 640 };
@@ -75,30 +75,22 @@ describe("nextPlace (a tap on the handle)", () => {
   });
 });
 
-describe("fitSheetPlaces (top strip for map credits/controls)", () => {
-  it("lifts a max-height sheet by 88px on a 640px screen so its top stays at 96px", () => {
-    // 624px card, bottom 8px: natural top 8px -> full translate 88px.
-    expect(fitSheetPlaces({ full: 0, half: 330, peek: 528 }, 8)).toEqual({ full: 88, half: 330, peek: 528 });
+describe("fullCapHeight (top strip for map credits/controls)", () => {
+  it("caps a full sheet below the 96px top strip on a 640px phone", () => {
+    // 600px or 624px card, 8px bottom: visible height capped to 640 - 96 - 8 = 536px, top stays at 96px.
+    expect(fullCapHeight(640, 8)).toBe(536);
+    expect(fullCapHeight(844, 8)).toBe(740);
   });
-  it("includes the top safe-area inset so notched phones keep the strip clear", () => {
-    expect(fitSheetPlaces({ full: 0, half: 330, peek: 528 }, 55, 47)).toEqual({ full: 88, half: 330, peek: 528 });
-    expect(fitSheetPlaces({ full: 0, peek: 528 }, 32, 47).full).toBe(111);
+  it("includes the phone's top safe-area inset", () => {
+    expect(fullCapHeight(640, 8, 47)).toBe(489);
+    expect(fullCapHeight(844, 8, 59)).toBe(681);
   });
-  it("does not move a short sheet that already leaves the strip free", () => {
-    expect(fitSheetPlaces({ full: 0, peek: 200 }, 300)).toEqual({ full: 0, peek: 200 });
-  });
-  it("drops half/peek detents that would sit above the lifted full place", () => {
-    expect(fitSheetPlaces({ full: 0, half: 40, peek: 80 }, 0)).toEqual({ full: 96 });
-    expect(fitSheetPlaces({ full: 0, half: 100, peek: 80 }, 0)).toEqual({ full: 96, half: 100 });
+  it("accounts for a bar sheet's bottom offset", () => {
+    expect(fullCapHeight(640, 90)).toBe(454);
   });
   it("keeps drag bounds ordered even when peek is absent or below full", () => {
-    expect(dragRange({ full: 88, half: 330, peek: 528 })).toEqual([88, 528]);
-    expect(dragRange({ full: 96 })).toEqual([96, 96]);
-    expect(dragRange({ full: 96, half: 100 })).toEqual([96, 100]);
-  });
-  it("adds foot room for any translated sheet, not only max-height ones", () => {
-    // 600px card on a 640px screen: full offset 64px leaves 56px below the screen; room=64 lets it scroll.
-    expect(sheetRoom(64)).toBe("64px");
-    expect(sheetRoom(0)).toBe("0px");
+    expect(dragRange({ full: 0, half: 300, peek: 528 })).toEqual([0, 528]);
+    expect(dragRange({ full: 0 })).toEqual([0, 0]);
+    expect(dragRange({ full: 0, half: 100 })).toEqual([0, 100]);
   });
 });
