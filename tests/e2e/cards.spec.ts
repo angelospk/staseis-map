@@ -17,6 +17,24 @@ test.describe("line card", () => {
     expect(net.errors).toEqual([]);
   });
 
+  // B5, 2027-01-01: /v2 may number the two directions the other way round than the card's labels do.
+  for (const turned of [false, true]) {
+    test(`each direction's stops end where its label says${turned ? ", with /v2's two directions turned round" : ""}`, async ({ page, net }) => {
+      await net.replay("athens-line");
+      if (turned) net.edit(/\/v2\/lines\/oasa%3A040$/, body => {
+        const b = body as { patterns: { direction: number }[] };
+        return { ...b, patterns: b.patterns.map(p => ({ ...p, direction: 1 - p.direction })) };
+      });
+      await page.goto("/athens/line/oasa-040");
+      const dirs = page.getByRole("group", { name: "Κατεύθυνση" }).getByRole("button");
+      await expect(dirs).toHaveText(["Σύνταγμα", "Πειραιάς"]);
+      for (const end of ["Σύνταγμα", "Πειραιάς"]) {
+        await dirs.filter({ hasText: end }).click();
+        await expect(page.locator(".strip .stop .nm").last()).toHaveText(end);
+      }
+    });
+  }
+
   test("a line whose live poll is still warming up keeps its stops", async ({ page, net }) => {
     await net.replay("athens-line");
     // After a restart the server answers a line it has not polled yet with 503 warming_up (staseis-rt http.go).
@@ -81,7 +99,7 @@ test.describe("bus card (citybus.gr)", () => {
 
   test("Back from a bus's line badge returns to that bus, in-app and in browser history", async ({ page, net }) => {
     await net.replay("patras-line");
-    await page.goto("/patras/line/pat-609?dir=1");
+    await page.goto("/patras/line/pat-609?dir=0");   // to Ερμού, where its buses go
     await expect(page.getByText(/Οχήματα τώρα · [1-9]/)).toBeVisible();
     await page.locator(".strip button.veh").first().click();
     await expect(page).toHaveURL(/vehicle=pat%3A/);

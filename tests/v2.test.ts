@@ -3,6 +3,8 @@ import {
   dirLabels, dirOf, firstDir, freshness, timesNote, headsignName, lineVehicleRows, withDirections, nextStops, stopRows, vehicleDir,
   type V2Arrival, type V2Pattern, type V2Run, type V2Stop, type V2Vehicle,
 } from "../src/lib/v2";
+import { directionGroups } from "../src/lib/directions";
+import type { LineStatic } from "../src/lib/types";
 
 const pat = (id: string, direction: 0 | 1, headsign: string, n = 10): V2Pattern =>
   ({ id, direction, headsign, stops: Array.from({ length: n }, (_, i) => `s${i}`), shape: [] });
@@ -123,13 +125,41 @@ describe("line card", () => {
 });
 
 describe("bus directions", () => {
-  // /v2 gives every OASA pattern direction 0 (2026-10-30); the line's two direction groups of /v1 split them.
   const bus = [pat("oasa:5512", 0, "ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ"), pat("oasa:5513", 0, "ΣΥΝΤΑΓΜΑ - ΠΕΙΡΑΙΑΣ"), pat("oasa:5535", 0, "ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ")];
   const groups = [{ to: "ΣΥΝΤΑΓΜΑ", variants: ["5512", "5535"] }, { to: "ΠΕΙΡΑΙΑΣ", variants: ["5513"] }];
   it("takes each pattern's direction from the group of its variant", () => {
     expect(withDirections(bus, groups).map(p => p.direction)).toEqual([0, 1, 0]);
   });
-  it("keeps the patterns' own directions when they differ, or without two groups", () => {
+  // B5, 2027-01-01: «→ Αγ. Παρασκευή» listed the stops from Αγ. Παρασκευή to Στ. Λαρίσης, because /v2's numbers
+  // were kept under the groups' labels. However /v2 numbers the patterns, a label is the last stop of its direction.
+  it.each([["all 0", 0, 0], ["all 1", 1, 1], ["as the groups", 0, 1], ["the other way round", 1, 0]] as const)(
+    "a label is where its direction's stops end, with /v2 directions %s", (_, a, b) => {
+      const st: LineStatic = { id: "Β5", stops: { lar: { name: "ΣΤ. ΛΑΡΙΣΗΣ", lat: 37.99, lon: 23.72 }, par: { name: "ΑΓ. ΠΑΡΑΣΚΕΥΗ", lat: 38.01, lon: 23.82 } },
+        variants: { 2168: { headsign: "x", direction: 0, shape: [], stops: ["par", "lar"] }, 4549: { headsign: "y", direction: 0, shape: [], stops: ["lar", "par"] } } } as unknown as LineStatic;
+      const g = directionGroups(st);
+      const ps = withDirections([{ ...pat("oasa:2168", a, "x"), stops: ["oasa:par", "oasa:lar"] }, { ...pat("oasa:4549", b, "y"), stops: ["oasa:lar", "oasa:par"] }], g);
+      expect(ps.map(p => p.direction).sort()).toEqual([0, 1]);
+      for (const p of ps) expect(st.stops[p.stops.at(-1)!.slice(5)].name).toBe(g[p.direction].to);
+    });
+  it("finds a pattern by its last stop when the static file is from another feed (new variant ids)", () => {
+    const ps = [{ ...pat("oasa:1", 0, "a"), stops: ["oasa:x", "oasa:pir"] }, { ...pat("oasa:2", 1, "b"), stops: ["oasa:y", "oasa:syn"] }];
+    expect(withDirections(ps, groups, { 5512: { headsign: "", stops: ["syn"] }, 5513: { headsign: "", stops: ["pir"] } }).map(p => p.direction)).toEqual([1, 0]);
+  });
+  it("then by its headsign, when the last stop moved too", () => {
+    const ps = [{ ...pat("oasa:1", 0, "ΣΥΝΤΑΓΜΑ - ΠΕΙΡΑΙΑΣ"), stops: ["oasa:n1"] }, { ...pat("oasa:2", 0, "ΠΕΙΡΑΙΑΣ - ΣΥΝΤΑΓΜΑ"), stops: ["oasa:n2"] }];
+    expect(withDirections(ps, groups, { 5512: { headsign: "Πειραιάς - Σύνταγμα", stops: ["syn"] }, 5513: { headsign: "Σύνταγμα - Πειραιάς", stops: ["pir"] } })
+      .map(p => p.direction)).toEqual([1, 0]);
+  });
+  it("does not guess from a headsign both groups have: the pattern turns with the others", () => {
+    const ps = [pat("oasa:5512", 1, ""), pat("oasa:5513", 0, ""), pat("oasa:9", 0, "")];
+    const same = { headsign: "", stops: ["z"] };
+    expect(withDirections(ps, groups, { 5512: same, 5513: same }).map(p => p.direction)).toEqual([0, 1, 1]);
+  });
+  it("turns a pattern the static file does not know with the ones it knows", () => {
+    const ps = [pat("oasa:5512", 1, "a"), pat("oasa:5513", 0, "b"), pat("oasa:9999", 1, "c")];
+    expect(withDirections(ps, groups).map(p => p.direction)).toEqual([0, 1, 0]);
+  });
+  it("keeps the patterns as they are without two groups, or when the groups name none of them", () => {
     expect(withDirections(m3, groups)).toBe(m3);
     expect(withDirections(bus, groups.slice(0, 1))).toBe(bus);
   });

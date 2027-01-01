@@ -92,9 +92,11 @@
 
   const nativeLine = $derived(card ? native(card.id) : "");
   const isBus = $derived(!!card && isBusId(card.id));
-  // A bus line's directions come from its /v1 direction groups (withDirections), with their termini as labels.
-  const groups = $derived(isBus && app.statics[nativeLine] ? directionGroups(app.statics[nativeLine]) : []);
-  const patterns = $derived(withDirections(detail?.patterns ?? [], groups));
+  // A bus line's directions come from its static direction groups (withDirections), with their termini as labels:
+  // the labels and the patterns are always numbered by the same groups, or neither is.
+  const byEnd = $derived(isBus && app.statics[nativeLine] ? directionGroups(app.statics[nativeLine]) : []);
+  const patterns = $derived(withDirections(detail?.patterns ?? [], byEnd, app.statics[nativeLine]?.variants));
+  const groups = $derived(patterns === detail?.patterns ? [] : byEnd);
   const labels = $derived<(string | null)[]>(groups.length === 2 ? groups.map(g => g.to) : dirLabels(patterns, detail?.stops));
   const dir = $derived<0 | 1>(card?.dir ?? (card?.pattern ? patterns.find(p => p.id === card.pattern)?.direction : undefined) ?? firstDir(labels));
   const label = $derived(detail?.line.label ?? detail?.line.name ?? nativeLine);
@@ -102,7 +104,7 @@
   // A bus line asks for the index anyway: its card shows the rider's stop (LineStop).
   const tc = $derived.by(() => { void app.stopIx; return (x: string | null | undefined) => titleCase(x ?? ""); });
   $effect(() => { if (isBus) void app.loadStops(); });
-  // With the /v1 directions, a vehicle's own (OASA: 0) direction is no better than its pattern's: its headsign decides.
+  // With the groups' numbers, a vehicle's own direction (/v2's number) does not fit: its headsign decides.
   const own = $derived(patterns === detail?.patterns ? vehicles : vehicles?.map(v => ({ ...v, direction: null })));
   const rows = $derived(detail && own ? lineVehicleRows(own, patterns, detail.stops, dir) : null);
   // Every stop of the direction with its vehicles on it (StopStrip); a vehicle that cannot be placed is listed under it.

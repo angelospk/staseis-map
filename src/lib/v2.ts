@@ -166,15 +166,30 @@ export function lineVehicleRows(vehicles: V2Vehicle[], patterns: V2Pattern[], st
     }));
 }
 
-// /v2 gives every OASA pattern direction 0 (2026-10-30). Then the line's two direction groups (directions.ts,
-// from /v1) set each pattern's direction, by its variant (pattern id "oasa:<variant>"). Real directions stay.
-export function withDirections(patterns: V2Pattern[], groups: { variants: string[] }[]): V2Pattern[] {
-  if (groups.length !== 2 || new Set(patterns.map(p => p.direction)).size !== 1) return patterns;
-  return patterns.map(p => {
-    const v = p.id.slice(p.id.indexOf(":") + 1);
-    const d = groups.findIndex(g => g.variants.includes(v));
-    return d < 0 ? p : { ...p, direction: d as 0 | 1 };
-  });
+// A bus line's directions are numbered by its two direction groups (directions.ts, from the static file): the card's
+// labels, the map's route, the links' ?dir= and the app all use that order. /v2 numbers them its own way (all 0 until
+// 2026-11-03, since then 0 is the way of the line's name), so a pattern takes the number of its variant's group
+// (pattern id "oasa:<variant>"), else of the group that ends at its last stop or has its headsign (around a feed swap
+// the two come from different feeds: no variant id fits). Any other pattern turns with the ones that were found.
+// The same array back: there are not two groups, or none of these patterns is in them.
+export function withDirections(
+  patterns: V2Pattern[], groups: { variants: string[] }[], variants: Record<string, { headsign: string; stops: string[] }> = {},
+): V2Pattern[] {
+  const bare = (id: string) => id.slice(id.indexOf(":") + 1);
+  // Only a match in one group tells the way: a loop's ends or an empty headsign can be in both.
+  const groupWith = (fits: (v: string) => boolean) => {
+    const hits = [0, 1].filter(d => groups[d].variants.some(fits));
+    return hits.length === 1 ? hits[0] : null;
+  };
+  if (groups.length !== 2) return patterns;
+  const at = patterns.map(p => groupWith(v => v === bare(p.id))
+    ?? groupWith(v => variants[v]?.stops.at(-1) === bare(p.stops.at(-1) ?? ""))
+    ?? groupWith(v => !!variants[v] && key(variants[v].headsign) === key(p.headsign)));
+  const known = patterns.filter((_, i) => at[i] !== null).length;
+  if (!known) return patterns;
+  const turned = patterns.filter((p, i) => at[i] !== null && at[i] !== p.direction).length * 2 > known;
+  const real = new Set(patterns.map(p => p.direction)).size === 2;
+  return patterns.map((p, i) => ({ ...p, direction: (at[i] ?? (real && turned ? 1 - p.direction : p.direction)) as 0 | 1 }));
 }
 
 // The note over a card's times: live times are bold, timetable times italic (RailStopCard, VehicleCard).
