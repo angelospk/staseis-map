@@ -48,12 +48,13 @@ test("a card takes the bar's place; the map tools are one capsule under the loca
   await page.goto("/athens/line/oasa-040");
   await expect(page.getByText("Σκαλάκια")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Κύρια" })).toHaveCount(0);
+  await expect(page.getByRole("toolbar", { name: "Εργαλεία χάρτη" })).toBeHidden();
+  await page.getByRole("button", { name: "Κλείσιμο" }).first().click();
+  await expect(page.getByRole("navigation", { name: "Κύρια" })).toBeVisible();
   const loc = await page.locator(".maplibregl-ctrl-group:has(.locate)").boundingBox();
   const rail = await page.getByRole("toolbar", { name: "Εργαλεία χάρτη" }).boundingBox();
   expect(Math.abs(rail!.y - (loc!.y + loc!.height))).toBeLessThanOrEqual(1);   // no gap: one capsule
   expect(Math.abs(rail!.x - loc!.x)).toBeLessThanOrEqual(1);
-  await page.getByRole("button", { name: "Κλείσιμο" }).first().click();
-  await expect(page.getByRole("navigation", { name: "Κύρια" })).toBeVisible();
 });
 
 test("city switch from Settings without location", async ({ page, net }) => {
