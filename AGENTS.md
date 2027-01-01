@@ -160,3 +160,11 @@ the scenario (`bun run e2e:video -- -g "<test title>"` → `e2e-video/<test>.mp4
 (`ffmpeg -ss <s> -i <mp4> -frames:v 1 <png>`). Then show it in the
 reply as a Markdown image with the absolute path (T3 plays it inline), one line on what it shows. Add the branch preview link too (`https://<branch>.athens-transit-map.pages.dev`, preview.yml). Before asking Harold's OK, verify the preview comment SHA matches the batch PR head and use synthetic data. Merge to `main` only after Harold's OK. Fixes and small UI tweaks need no film and go straight to `main`
 as above.
+
+## Stitch loop feedback
+
+Google Stitch Loop reads this file and PR feedback. Treat reviewer comments on Stitch PRs as durable rules for this repo (Stitch's own cross-loop memory is periodic and not guaranteed; this file is the reliable record).
+
+- Do not re-propose a change that a PR comment already rejected. Do not add refactors or ornaments that do not help riders or fit the existing web/design system.
+- **Map credits/attribution**: never hide or remove the MapLibre attribution control (`.maplibregl-ctrl-bottom-right`), even behind open sheets; credits must stay visible/reachable (rejected on #195).
+- **Feed line badge text colour**: keep a feed's `text_color` when its contrast against the line colour is at least 4.5:1; fall back to pure black or white only when it fails.
