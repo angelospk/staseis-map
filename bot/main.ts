@@ -189,6 +189,11 @@ async function updates() {
 }
 
 const timers: ReturnType<typeof setInterval>[] = [];
+const activeTicks = new Set<Promise<void>>();
+function trackTick(p: Promise<unknown>) {
+  const done = p.then(() => {}, () => {}).finally(() => { activeTicks.delete(done); });
+  activeTicks.add(done);
+}
 
 // One gate per city: a slow city does not pause the other.
 for (const [name, b] of cities) {
@@ -197,10 +202,10 @@ for (const [name, b] of cities) {
     if (ticking || shuttingDown) return;
     ticking = true;
     // Sending runs apart from the tick: a slow send or a Telegram wait must not pause polling.
-    b.tick().catch(e => console.error(`tick ${name}:`, (e as Error).message)).finally(() => {
+    trackTick(b.tick().catch(e => console.error(`tick ${name}:`, (e as Error).message)).finally(() => {
       ticking = false;
       void b.flush();
-    });
+    }));
   }, 1000));
 }
 
@@ -209,15 +214,15 @@ let railTicking = false;
 timers.push(setInterval(() => {
   if (railTicking || shuttingDown) return;
   railTicking = true;
-  bot.tickRails().catch(e => console.error("rail tick:", (e as Error).message)).finally(() => {
+  trackTick(bot.tickRails().catch(e => console.error("rail tick:", (e as Error).message)).finally(() => {
     railTicking = false;
     void bot.flush();
-  });
+  }));
 }, 1000));
 
 timers.push(setInterval(() => {
-  if (shuttingDown) return;
-  void disruptions?.tick().catch(e => console.error("disruption tick:", (e as Error).message));
+  if (shuttingDown || !disruptions) return;
+  trackTick(disruptions.tick().catch(e => console.error("disruption tick:", (e as Error).message)));
 }, 1000));
 
 async function shutdown() {
@@ -230,6 +235,9 @@ async function shutdown() {
     await closed;
   }
   await handling.catch(() => {});
+  while (activeTicks.size > 0) await Promise.all([...activeTicks]);
+  await Promise.all(bots.map(b => b.settle().catch(() => {})));
+  await Promise.all(bots.map(b => b.flush().catch(() => {})));
   await store.drain();
   process.exit(0);
 }

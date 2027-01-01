@@ -58,6 +58,41 @@ describe("createJsonStore", () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
+  it("snapshots JSON synchronously at save() call time even if state is mutated in-place afterward", async () => {
+    const dir = tempDir();
+    const file = join(dir, "snapshot.json");
+    const written: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>(r => { releaseFirst = r; });
+
+    const store = createJsonStore({
+      writeFile: async (path, data, options) => {
+        written.push(String(data));
+        if (written.length === 1) await firstGate;
+        await writeFile(path, data, options);
+      },
+      rename,
+    });
+
+    const save = store.saver(file);
+    const state = { v: 1 };
+    const p1 = save(state);
+    state.v = 2;
+    const p2 = save(state);
+    state.v = 3;
+
+    releaseFirst();
+    await Promise.all([p1, p2]);
+    expect(written).toEqual(['{"v":1}', '{"v":2}']);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ v: 2 });
+
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    await expect(save(circular)).rejects.toThrow(TypeError);
+    await expect(save({ v: 4 })).resolves.toBeUndefined();
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ v: 4 });
+  });
+
   it("propagates write errors to callers, cleans up .tmp, and keeps subsequent saves working", async () => {
     const dir = tempDir();
     const file = join(dir, "state.json");
@@ -264,6 +299,60 @@ describe("concurrent async save serialization", () => {
     expect(r2.status).toBe(201);
     expect(persisted?.alerts).toHaveLength(1);
     expect(persisted?.alerts[0].push?.endpoint).toBe(sub2.endpoint);
+  });
+
+  it("serializes Telegram stop: callback through mutate() so a failed concurrent web DELETE cannot restore the cancelled alert", async () => {
+    const T0 = Date.UTC(2026, 9, 8, 7, 0, 0);
+    const sub1: PushSub = { endpoint: "https://fcm.googleapis.com/fcm/send/a", keys: { p256dh: "a".repeat(87), auth: "b".repeat(22) } };
+    const spec = { n: 1, until: Math.floor(T0 / 1000) + 3600, lines: [{ line: "022", variants: [{ id: "A", i: 1, name: "ΚΗΦΙΣΙΑ" }] }] };
+    const initial: BotState = {
+      offset: 0,
+      alerts: [
+        { id: "tg1", chat: 42, ver: "2026-07-08", spec, label: "ΚΗΦΙΣΙΑ", watch: { until: spec.until, fired: [] } },
+        { id: "web1", push: sub1, ver: "2026-07-08", spec, label: "ΚΗΦΙΣΙΑ", watch: { until: spec.until, fired: [] }, everyBus: false },
+      ],
+    };
+
+    let persisted: BotState | undefined;
+    let saveCalls = 0;
+    let releaseFirst!: () => void;
+    let firstStarted!: () => void;
+    const firstGate = new Promise<void>(r => { releaseFirst = r; });
+    const firstRunning = new Promise<void>(r => { firstStarted = r; });
+
+    const bot = new Bot({
+      urls: { trips: "https://t/trips.json", static: "https://t/s", api: "https://t/a" },
+      now: () => T0,
+      sleep: async () => {},
+      tg: async () => ({ ok: true }),
+      push: async () => 201,
+      get: async () => ({ status: 404, body: null }),
+      save: async (state) => {
+        const call = ++saveCalls;
+        if (call === 1) {
+          firstStarted();
+          await firstGate;
+          throw new Error("ENOSPC");
+        }
+        persisted = structuredClone(state);
+      },
+    }, initial);
+
+    const webDelete = bot.web({ method: "DELETE", path: "/alerts/web1", body: null });
+    await firstRunning;
+
+    const tgStop = bot.handle([{
+      update_id: 1,
+      callback_query: { id: "cb1", from: { id: 42 }, data: "stop:tg1" },
+    }] as never);
+
+    releaseFirst();
+    const [delRes, stopOk] = await Promise.all([webDelete, tgStop]);
+
+    expect(delRes.status).toBe(503);
+    expect(stopOk).toBe(true);
+    expect(bot.offset).toBe(2);
+    expect(persisted?.alerts.map(a => a.id)).toEqual(["web1"]);
   });
 
   it("awaits async Router save before queuing replies and rolls back on rejection", async () => {

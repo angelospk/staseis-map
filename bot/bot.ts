@@ -273,7 +273,7 @@ export class Bot {
     if (!updates.length) return true;
     // What the batch starts from, moved on by every save inside it: a failed save at the end puts it back, so
     // nothing the batch changed or queued unsaved is left behind.
-    this.mark = this.snap();
+    await this.mutate(async () => { this.mark = this.snap(); });
     let offset = this.state.offset;
     for (const u of updates) {
       offset = Math.max(offset, u.update_id + 1);
@@ -445,10 +445,12 @@ export class Bot {
     const [cmd, ...words] = text ? text.split(/\s+/) : [""];
     const arg = words[0];
     if (cmd === "/stop") {
-      const had = this.state.alerts.some(a => a.chat === chat) || this.rails.some(a => a.chat === chat);
-      this.remove(a => a.chat === chat);
-      this.state.rails = this.rails.filter(a => a.chat !== chat);
-      return this.send(chat, had ? "Σταμάτησαν όλες οι ειδοποιήσεις." : "Δεν είχες ειδοποιήσεις.");
+      return this.mutate(async () => {
+        const had = this.state.alerts.some(a => a.chat === chat) || this.rails.some(a => a.chat === chat);
+        this.remove(a => a.chat === chat);
+        this.state.rails = this.rails.filter(a => a.chat !== chat);
+        this.send(chat, had ? "Σταμάτησαν όλες οι ειδοποιήσεις." : "Δεν είχες ειδοποιήσεις.");
+      });
     }
     if (cmd === "/list") return this.list(chat);
     if (cmd === "/start" && arg?.startsWith("t")) return this.startTripChat(chat, arg);
@@ -926,13 +928,15 @@ export class Bot {
     if (data === "all" || data.startsWith("stop:")) {
       const id = data.slice(5);
       const mine = (a: { chat?: number; id: string }) => a.chat === user && (data === "all" || a.id === id);
-      if (this.state.alerts.some(mine) || this.rails.some(mine)) {
-        this.remove(mine);
-        this.state.rails = this.rails.filter(a => !mine(a));
-        text = data === "all" ? "Σταμάτησαν όλες." : "Σταμάτησε.";
-        if (q.message && q.message.chat.id === user)
-          this.queue.push({ method: "editMessageReplyMarkup", body: { chat_id: user, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } } });
-      }
+      await this.mutate(async () => {
+        if (this.state.alerts.some(mine) || this.rails.some(mine)) {
+          this.remove(mine);
+          this.state.rails = this.rails.filter(a => !mine(a));
+          text = data === "all" ? "Σταμάτησαν όλες." : "Σταμάτησε.";
+          if (q.message && q.message.chat.id === user)
+            this.queue.push({ method: "editMessageReplyMarkup", body: { chat_id: user, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } } });
+        }
+      });
     }
     this.queue.push({ method: "answerCallbackQuery", body: { callback_query_id: q.id, text } });
   }
