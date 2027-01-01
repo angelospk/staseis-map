@@ -184,6 +184,59 @@ describe("api", () => {
     for (const r of await Promise.all([fetchV2LineVehicles("qa:good"), fetchV2Line("qa:good"), fetchV2Stop("qa:good"), fetchV2Run("qa:good")]))
       expect(r.status).toBe(200);
   });
+  it("short-circuits fetchV2Stop without calling fetch when signal is already aborted", async () => {
+    const f = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", f);
+    const ac = new AbortController();
+    ac.abort();
+    const res = await fetchV2Stop("qa:pre-aborted", ac.signal);
+    expect(res).toEqual({ status: 0, body: null });
+    expect(f).not.toHaveBeenCalled();
+  });
+  it("forwards AbortSignal from fetchV2Stop to fetch and cancels in-flight requests", async () => {
+    let seenSignal: AbortSignal | undefined;
+    const f = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      seenSignal = init?.signal ?? undefined;
+      seenSignal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    }));
+    vi.stubGlobal("fetch", f);
+    const ac = new AbortController();
+    const pending = fetchV2Stop("qa:abort-inflight", ac.signal);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(seenSignal).toBeInstanceOf(AbortSignal);
+    expect(seenSignal?.aborted).toBe(false);
+    ac.abort();
+    expect(seenSignal?.aborted).toBe(true);
+    await expect(pending).resolves.toEqual({ status: 0, body: null });
+  });
+  it("preserves the 15-second cache TTL for fetchV2Stop without a signal", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-10-05T09:00:00Z"));
+      let calls = 0;
+      vi.stubGlobal("fetch", async () => {
+        calls++;
+        return new Response(JSON.stringify({ stop: { id: "qa:ttl" }, lines: [], arrivals: [{ at: calls }] }), { status: 200 });
+      });
+      const first = await fetchV2Stop("qa:ttl");
+      expect(first.status).toBe(200);
+      expect(calls).toBe(1);
+
+      // Within 15s TTL: served from railCache without another network fetch.
+      vi.advanceTimersByTime(14_999);
+      const cached = await fetchV2Stop("qa:ttl");
+      expect(cached.status).toBe(200);
+      expect(calls).toBe(1);
+
+      // At 15s TTL boundary: misses cache and fetches fresh board.
+      vi.advanceTimersByTime(1);
+      const refreshed = await fetchV2Stop("qa:ttl");
+      expect(refreshed.status).toBe(200);
+      expect(calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 // citybus (staseis-rt#136): a stale board comes with `refreshing`; the next ask must reach the server, not the 15 s cache.

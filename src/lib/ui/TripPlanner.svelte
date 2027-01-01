@@ -7,6 +7,7 @@
   import { savedPlaceEmoji, savedPlaceOf, savedSuggestions } from "../savedPlaces";
   import { tick, untrack } from "svelte";
   import { fetchLines, fetchV2Stop, getJSON } from "../api";
+  import { startBoardPoller } from "../boardPoll";
   import { API_BASE } from "../config";
   import { loadAccents, titleCase } from "../nearby";
   import { boardStops, liveAdjust, planItKey as itKey, rankLive, type Arrival, type LiveItinerary } from "../liveFirst";
@@ -435,25 +436,30 @@
   $effect(() => {
     if (!stopsKey) { untrack(() => { boards = null; order = null; }); return; }
     const [key, initial, all] = JSON.parse(stopsKey) as [string, string[], string[]];
-    let gone = false;
-    let generation = 0;
-    let cap: ReturnType<typeof setTimeout> | undefined;
-    const load = (refresh: boolean) => {
-      const seq = ++generation;
-      const by: Record<string, Arrival[]> = {};
-      const stops = refresh ? all : initial;
-      if (!refresh) cap = setTimeout(() => {
-        if (!gone && seq === generation && untrack(() => boards?.key) !== key) boards = { key, by: { ...by }, refresh };
-      }, BOARD_WAIT_MS);
-      return Promise.all(stops.map(async stop => {
-        const res = await fetchV2Stop(stop);
+    const poller = startBoardPoller<Arrival[]>({
+      initialStops: initial,
+      refreshStops: all,
+      loadStop: async (stop, signal) => {
+        const res = await fetchV2Stop(stop, signal);
         const list = res.status === 200 ? (res.body as { arrivals?: unknown } | null)?.arrivals : null;
-        by[stop] = Array.isArray(list) ? (list as Arrival[]) : [];
-      })).then(() => { clearTimeout(cap); if (!gone && seq === generation) boards = { key, by, refresh }; });
+        return Array.isArray(list) ? (list as Arrival[]) : [];
+      },
+      pollMs: BOARD_POLL_MS,
+      waitMs: BOARD_WAIT_MS,
+      isVisible: () => document.visibilityState !== "hidden",
+      onPartial: by => {
+        if (untrack(() => boards?.key) !== key) boards = { key, by, refresh: false };
+      },
+      onBatch: (by, refresh) => {
+        boards = { key, by, refresh };
+      },
+    });
+    const wake = () => { if (document.visibilityState !== "hidden") poller.wake(); };
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      document.removeEventListener("visibilitychange", wake);
+      poller.stop();
     };
-    void load(false);
-    const poll = setInterval(() => { if (!document.hidden) void load(true); }, BOARD_POLL_MS);
-    return () => { gone = true; clearInterval(poll); clearTimeout(cap); };
   });
   const adjusted = $derived.by((): LiveItinerary[] => {
     if (!plan) return [];
