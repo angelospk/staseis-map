@@ -166,5 +166,10 @@ as above.
 Google Stitch Loop reads this file and PR feedback. Treat reviewer comments on Stitch PRs as durable rules for this repo (Stitch's own cross-loop memory is periodic and not guaranteed; this file is the reliable record).
 
 - Do not re-propose a change that a PR comment already rejected. Do not add refactors or ornaments that do not help riders or fit the existing web/design system.
-- **Map credits/attribution**: never hide or remove the MapLibre attribution control (`.maplibregl-ctrl-bottom-right`), even behind open sheets; credits must stay visible/reachable (rejected on #195).
+- **Map credits/attribution**: never hide or remove the MapLibre attribution control (`.maplibregl-ctrl-bottom-right`), even behind open sheets; credits must stay visible/reachable above any mobile sheet, including its fully expanded state (reserve the top strip; rejected on #195, full-sheet case caught in review).
 - **Feed line badge text colour**: keep a feed's `text_color` when its contrast against the line colour is at least 4.5:1; fall back to pure black or white only when it fails.
+
+
+- **Bot concurrency & persistence**: every bot state mutation, including Telegram `stop:` / `all` cancellations in `onCallback`, must run through the `mutate()` queue. JSON persistence must snapshot synchronously at `save()` call time, and graceful shutdown must await active broadcast ticks and queue flushes before draining and exiting.
+- **Push broadcasts**: revalidate that a queued subscription is still active immediately before each APNs send. A completed DELETE must never receive a late notification; if a concurrent POST rotated the device token/env before send, release the reservation so the new target still gets the notice.
+- **Shared request cancellation**: never attach one caller's `AbortSignal` to a shared/deduped in-flight cache request; signal-bearing callers must use a private fetch while non-signal callers keep the shared cache.
