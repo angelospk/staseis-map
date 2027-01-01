@@ -424,34 +424,40 @@
   // and tracked trips come first. The order is settled when the first arrivals are in, so no card jumps later.
   // A stop slower than BOARD_WAIT_MS does not hold the cards back: they show with what is in.
   const BOARD_POLL_MS = 30_000, BOARD_STOPS = 16, BOARD_WAIT_MS = 2500;
-  let boards = $state.raw<{ key: string; by: Record<string, Arrival[]> } | null>(null);
+  let boards = $state.raw<{ key: string; by: Record<string, Arrival[]>; refresh: boolean } | null>(null);
   let order = $state.raw<{ key: string; n: number; its: string[] } | null>(null);
   const live = $derived(departure == null && !last);
   const ridden = $derived(plan ? filterModes(plan.r, modes).itineraries : []);
-  const stopsKey = $derived(plan && live ? JSON.stringify([plan.key, boardStops(ridden).slice(0, BOARD_STOPS)]) : null);
+  const stopsKey = $derived(plan && live ? JSON.stringify([plan.key,
+    boardStops(ridden).slice(0, BOARD_STOPS), boardStops(ridden, true).slice(0, BOARD_STOPS)]) : null);
   // The arrivals are in (or none are asked for): only then is a first trip drawn and ranked.
   const ready = $derived(!!plan && (!live || boards?.key === plan.key));
   $effect(() => {
     if (!stopsKey) { untrack(() => { boards = null; order = null; }); return; }
-    const [key, stops] = JSON.parse(stopsKey) as [string, string[]];
+    const [key, initial, all] = JSON.parse(stopsKey) as [string, string[], string[]];
     let gone = false;
-    const by: Record<string, Arrival[]> = {};
+    let generation = 0;
     let cap: ReturnType<typeof setTimeout> | undefined;
-    const load = () => {
+    const load = (refresh: boolean) => {
+      const seq = ++generation;
+      const by: Record<string, Arrival[]> = {};
+      const stops = refresh ? all : initial;
+      if (!refresh) cap = setTimeout(() => {
+        if (!gone && seq === generation && untrack(() => boards?.key) !== key) boards = { key, by: { ...by }, refresh };
+      }, BOARD_WAIT_MS);
       return Promise.all(stops.map(async stop => {
         const res = await fetchV2Stop(stop);
         const list = res.status === 200 ? (res.body as { arrivals?: unknown } | null)?.arrivals : null;
         by[stop] = Array.isArray(list) ? (list as Arrival[]) : [];
-      })).then(() => { clearTimeout(cap); if (!gone) boards = { key, by: { ...by } }; });
+      })).then(() => { clearTimeout(cap); if (!gone && seq === generation) boards = { key, by, refresh }; });
     };
-    cap = setTimeout(() => { if (!gone && untrack(() => boards?.key) !== key) boards = { key, by: { ...by } }; }, BOARD_WAIT_MS);
-    void load();
-    const poll = setInterval(() => { if (!document.hidden) void load(); }, BOARD_POLL_MS);
+    void load(false);
+    const poll = setInterval(() => { if (!document.hidden) void load(true); }, BOARD_POLL_MS);
     return () => { gone = true; clearInterval(poll); clearTimeout(cap); };
   });
   const adjusted = $derived.by((): LiveItinerary[] => {
     if (!plan) return [];
-    if (live && boards?.key === plan.key) return liveAdjust(ridden, boards.by, nowS);
+    if (live && boards?.key === plan.key) return liveAdjust(ridden, boards.by, nowS, boards.refresh);
     return ridden.map(it => ({ ...it, key: itKey(it) }));
   });
   $effect(() => {

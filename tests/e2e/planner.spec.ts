@@ -682,6 +682,37 @@ test("a tracked bus goes first, with its own time, over a faster one known only 
   await expect(page.getByRole("list", { name: "Βήματα" }).locator(".st.ride")).toContainText("ζωντανά");
 });
 
+test("a confirmed departure appears without a redundant stop lookup and still refreshes", async ({ page, net }) => {
+  await net.replay("athens-trip");
+  let now = 0, requests = 0, refreshed = false;
+  const stop = "oasa:900001";
+  const line = "oasa:901";
+  net.edit(PLAN, b => {
+    now = Math.floor(b.after / 60) * 60;   // same minute as the planner clock
+    const from = { stop, lat: 37.9755, lon: 23.7348 }, to = { stop: "oasa:900009", lat: 37.99, lon: 23.75 };
+    const depart_at = now + 600, arrive_at = now + 1800;
+    return { ...b, itineraries: [{ depart_at, arrive_at, duration_s: 1200, transfers: 0, walk_m: 0, modes: ["bus"],
+      legs: [{ kind: "ride", mode: "bus", from, to, line, headsign: "ΤΕΡΜΑ", run: "confirmed", source: "live",
+        depart_at, arrive_at, hops: 8, shape: [[from.lat, from.lon], [to.lat, to.lon]] }] }],
+      lines: { [line]: { id: line, mode: "bus", label: "901", color: "#153ce0", text_color: "#ffffff" } },
+      stops: { [stop]: { name: "Αφετηρία" }, [to.stop]: { name: "Τέρμα" } } };
+  });
+  await page.route(/\/v2\/stops\/oasa%3A900001/, async route => {
+    requests++;
+    await route.fulfill({ json: { stop: { id: stop }, arrivals: [{
+      line, source: "live", run: "confirmed", headsign: "Τέρμα", at: now + (refreshed ? 900 : 540),
+    }] } });
+  });
+  await plan(page);
+  const label = page.locator(".cards .card .live-departure");
+  await expect(label).toHaveText("σε 10′ · live");
+  expect(requests).toBe(0);
+  refreshed = true;
+  await page.clock.fastForward(31_000);
+  await expect.poll(() => requests).toBe(1);
+  await expect(label).toHaveText("σε 14′ · live");
+});
+
 test("an opposite-direction live arrival does not label the planned bus live", async ({ page, net }) => {
   const { board, now } = await stageBuses(net);
   await page.route(/\/v2\/stops\/oasa%3A900001/, route => route.fulfill({ json: board("oasa:900001", [{
