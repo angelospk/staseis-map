@@ -5,6 +5,7 @@ import type { FeatureCollection, LineString } from "geojson";
 import { clock } from "./format";
 import { badgeTextColor } from "./lineColors";
 import { titleCase } from "./nearby";
+import { fold } from "./search";
 import type { V2Line, V2Stop } from "./v2";
 
 export interface PlanPoint {
@@ -110,8 +111,16 @@ export interface PlannerBoardInfo {
   warning?: string;
 }
 
-type PlannerArrival = { line: string; at: number; source: string; run?: string | null };
+export interface PlannerArrival { line: string; at: number; source: string; run?: string | null; headsign?: string | null; status?: string }
 const BOARD_MATCH_WINDOW_S = 10 * 60;
+
+// A stop can serve both directions. Share this check between boarding, labels and walking warnings.
+export function matchesLiveRide(leg: PlanLeg, a: PlannerArrival): boolean {
+  if (a.source !== "live" || a.status === "cancelled") return false;
+  if (a.line !== leg.line && !leg.alt_lines?.includes(a.line)) return false;
+  const head = fold(a.headsign).trim();
+  return !head || head === fold(leg.headsign).trim();
+}
 
 /** The first transit leg is the one whose boarding stop determines the visible departure label. */
 export function firstRideLeg(it: Itinerary): PlanLeg | null {
@@ -128,22 +137,21 @@ export function plannerBoardInfo(it: Itinerary, r: PlanResponse, nowS: number, a
   }
   // A leg liveFirst.ts has already moved to a tracked bus: that is its time, whatever the run ids say.
   const moved = leg.source === "live";
-  const lines = new Set([leg.line, ...(leg.alt_lines ?? [])].filter((x): x is string => !!x));
-  const liveArrivals = arrivals.filter(a => {
-    if (a.source !== "live" || !lines.has(a.line) || a.at < nowS - 60) return false;
+  const near = arrivals.filter(a => {
+    if (a.at < nowS - 60 || !matchesLiveRide(leg, a)) return false;
+    if (moved) return a.at <= leg.depart_at;
     // A run id is the strongest match. Older boards can omit it, so use the
     // planned boarding time as a bounded fallback instead of sharing a later
     // arrival with every itinerary at this stop and line.
     const sameRun = leg.run && a.run && a.line === leg.line;
     return sameRun ? leg.run === a.run : Math.abs(a.at - leg.depart_at) <= BOARD_MATCH_WINDOW_S;
   }).sort((a, b) => a.at - b.at);
-  if (!moved && !liveArrivals.length) return { kind: "scheduled" };
+  if (!moved && !near.length) return { kind: "scheduled" };
   const walk = it.legs.find(l => l.kind === "walk" && l.to.stop === leg.from.stop);
   const walkS = walk ? Math.max(0, walk.arrive_at - walk.depart_at) : 0;
   // Keep the first bus that can be reached. If the first live run is too tight, retain its
   // short warning while showing the later catchable run on the card.
-  const near = moved ? arrivals.filter(a => a.source === "live" && lines.has(a.line) && a.at >= nowS - 60 && a.at <= leg.depart_at).sort((a, b) => a.at - b.at) : liveArrivals;
-  const live = moved ? leg.depart_at : (liveArrivals.find(a => !walkS || a.at - nowS >= walkS) ?? liveArrivals[0]).at;
+  const live = moved ? leg.depart_at : (near.find(a => !walkS || a.at - nowS >= walkS) ?? near[0]).at;
   const missed = near.find(a => walkS > 0 && a.at - nowS < walkS && a.at - nowS >= walkS - 180);
   const warning = missed ? justMissedWalkingWarning(nowS, walkS, missed.at) : undefined;
   return {
