@@ -333,4 +333,255 @@ describe("favourite line disruption pushes", () => {
     expect(both.sent).toHaveLength(2);
     expect(s.sent).toHaveLength(0);
   });
+
+  it("delivers 500 matching subscribers at 50 ms RTT under 1.5 s with bounded concurrency <= 32", async () => {
+    let now = start;
+    let state: DisruptionState = {};
+    let saves = 0;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const sent: ApnsPush[] = [];
+    const service = new DisruptionPush({
+      now: () => now,
+      get: async () => ({ status: 200, body: { line_disruptions: { fetched_at: now, notices: [notice] }, service_notices: [] } }),
+      save: (next) => { saves++; state = structuredClone(next); },
+      apns: async (p) => {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        sent.push(p);
+        await new Promise(r => setTimeout(r, 50));
+        inFlight--;
+        return { status: 200 };
+      },
+    }, state);
+
+    for (let i = 0; i < 500; i++) {
+      const hex = i.toString(16).padStart(64, "0");
+      const tok = (i + 1).toString(16).padStart(64, "0");
+      expect(service.web({
+        method: "POST",
+        path,
+        authorization: "Bearer " + hex,
+        body: { lines: ["oasa:154"], apns: { token: tok, env: "sandbox", lang: "el" }, revision: now * 1000 + i },
+      }).status).toBe(201);
+    }
+
+    saves = 0;
+    now += fiveMinutes;
+    const t0 = performance.now();
+    await service.tick();
+    const elapsedMs = performance.now() - t0;
+
+    expect(sent).toHaveLength(500);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(32);
+    expect(elapsedMs).toBeLessThan(1500);
+    // One batched reservation save; zero post-send saves when all succeed.
+    expect(saves).toBe(1);
+  });
+
+  it("does not let one 2,000 ms slow APNs stream block other subscribers in a 500-subscriber broadcast", async () => {
+    let now = start;
+    let state: DisruptionState = {};
+    const slowToken = (1).toString(16).padStart(64, "0");
+    let slowDoneAt = 0;
+    let maxFastDoneAt = 0;
+    let sentCount = 0;
+    const service = new DisruptionPush({
+      now: () => now,
+      get: async () => ({ status: 200, body: { line_disruptions: { fetched_at: now, notices: [notice] }, service_notices: [] } }),
+      save: (next) => { state = structuredClone(next); },
+      apns: async (p) => {
+        sentCount++;
+        const isSlow = p.token === slowToken;
+        await new Promise(r => setTimeout(r, isSlow ? 2000 : 50));
+        const doneAt = performance.now();
+        if (isSlow) slowDoneAt = doneAt;
+        else maxFastDoneAt = Math.max(maxFastDoneAt, doneAt);
+        return { status: 200 };
+      },
+    }, state);
+
+    for (let i = 0; i < 500; i++) {
+      const hex = i.toString(16).padStart(64, "0");
+      const tok = (i + 1).toString(16).padStart(64, "0");
+      expect(service.web({
+        method: "POST",
+        path,
+        authorization: "Bearer " + hex,
+        body: { lines: ["oasa:154"], apns: { token: tok, env: "sandbox", lang: "el" }, revision: now * 1000 + i },
+      }).status).toBe(201);
+    }
+
+    now += fiveMinutes;
+    const t0 = performance.now();
+    await service.tick();
+    const elapsedMs = performance.now() - t0;
+
+    expect(sentCount).toBe(500);
+    expect(maxFastDoneAt).toBeLessThan(slowDoneAt);
+    expect(elapsedMs).toBeLessThan(2500);
+  });
+
+  it("evicts 410 and BadDeviceToken in phase 1 before phase 2 and aborts on failed reservation save", async () => {
+    const midnightAthens = Date.UTC(2027, 0, 14, 22, 0, 0) / 1000;
+    let now = midnightAthens + 10 * 3600;
+    const cutoffAthens = Date.UTC(2027, 0, 15, 21, 0, 0) / 1000;
+    const serviceNotice = {
+      id: "oasa:15269:bus-2027-01-15",
+      title: "Λειτουργία ΜΜΜ",
+      url: "https://www.oasa.gr/blog/holiday-hours/",
+      from: "2027-01-15",
+      until: "2027-01-15",
+      cutoff_at: cutoffAthens,
+      modes: ["bus", "trolley"],
+    };
+    const disruption = { ...notice, published: now + 1, lines: ["oasa:154"] };
+    let state: DisruptionState = {};
+    let failSave = false;
+    const sent: ApnsPush[] = [];
+    const tok410 = "11".repeat(32);
+    const tokBad = "22".repeat(32);
+    const tokOk = "33".repeat(32);
+    const service = new DisruptionPush({
+      now: () => now,
+      get: async () => ({
+        status: 200,
+        body: { line_disruptions: { fetched_at: now, notices: [disruption] }, service_notices: [serviceNotice] },
+      }),
+      save: (next) => { if (failSave) throw new Error("disk"); state = structuredClone(next); },
+      apns: async (p) => {
+        sent.push(p);
+        if (p.token === tok410) return { status: 410, reason: "Unregistered" };
+        if (p.token === tokBad) return { status: 400, reason: "BadDeviceToken" };
+        return { status: 200 };
+      },
+    }, state);
+
+    for (const [idx, tok] of [[1, tok410], [2, tokBad], [3, tokOk]] as const) {
+      expect(service.web({
+        method: "POST",
+        path,
+        authorization: "Bearer " + idx.toString(16).padStart(64, "a"),
+        body: { lines: ["oasa:154"], apns: { token: tok, env: "sandbox", lang: "el" }, revision: now * 1000 + idx },
+      }).status).toBe(201);
+    }
+
+    // Failed pre-send reservation save sends zero APNs pushes across both phases.
+    failSave = true;
+    now += 5;
+    await service.tick();
+    expect(sent).toHaveLength(0);
+
+    // With persistence working, phase 1 evicts 410 and BadDeviceToken before phase 2 sends service notices.
+    failSave = false;
+    now += fiveMinutes;
+    await service.tick();
+    expect(sent).toHaveLength(4);
+    expect(sent.filter(p => p.token === tok410)).toHaveLength(1);
+    expect(sent.filter(p => p.token === tokBad)).toHaveLength(1);
+    expect(sent.filter(p => p.token === tokOk)).toHaveLength(2);
+    expect(Object.keys(state)).toHaveLength(1);
+  });
+
+  it("schedules 429/5xx backoff from response time while preserving concurrent POST edits and DELETE tombstones", async () => {
+    let now = start;
+    let state: DisruptionState = {};
+    const sent: ApnsPush[] = [];
+    const key429 = "a1".repeat(32);
+    const key503 = "b2".repeat(32);
+    const keyDel = "c3".repeat(32);
+    const tok429 = "11".repeat(32);
+    const tok503 = "22".repeat(32);
+    const tokDel = "33".repeat(32);
+    let mode: "fail" | "ok" = "fail";
+
+    const service = new DisruptionPush({
+      now: () => now,
+      get: async () => ({ status: 200, body: { line_disruptions: { fetched_at: now, notices: [notice] }, service_notices: [] } }),
+      save: (next) => { state = structuredClone(next); },
+      apns: async (p) => {
+        sent.push(p);
+        if (mode === "ok") return { status: 200 };
+        if (p.token === tok429) {
+          await new Promise(r => setTimeout(r, 10));
+          now += 2;
+          expect(service.web({
+            method: "POST",
+            path,
+            authorization: "Bearer " + key429,
+            body: { lines: ["oasa:155"], apns: { token: tok429, env: "sandbox", lang: "el" }, revision: now * 1000 + 1 },
+          }).status).toBe(201);
+          return { status: 429 };
+        }
+        if (p.token === tok503) {
+          await new Promise(r => setTimeout(r, 25));
+          now += 3;
+          expect(service.web({
+            method: "POST",
+            path,
+            authorization: "Bearer " + key503,
+            body: { lines: ["oasa:155"], apns: { token: tok503, env: "sandbox", lang: "el" }, revision: now * 1000 + 2 },
+          }).status).toBe(201);
+          return { status: 503 };
+        }
+        // keyDel is deleted while its APNs push is in flight and fails with 503.
+        await new Promise(r => setTimeout(r, 15));
+        expect(service.web({
+          method: "DELETE",
+          path,
+          authorization: "Bearer " + keyDel,
+          body: null,
+        }).status).toBe(204);
+        return { status: 503 };
+      },
+    }, state);
+
+    for (const [k, tok, i] of [[key429, tok429, 1], [key503, tok503, 2], [keyDel, tokDel, 3]] as const) {
+      expect(service.web({
+        method: "POST",
+        path,
+        authorization: "Bearer " + k,
+        body: { lines: ["oasa:154"], apns: { token: tok, env: "sandbox", lang: "el" }, revision: now * 1000 + i },
+      }).status).toBe(201);
+    }
+
+    now += fiveMinutes; // start + 300
+    await service.tick();
+    expect(sent).toHaveLength(3);
+
+    // keyDel must stay tombstoned (POST returns 410) and must not be restored by post-send outcome commit.
+    expect(service.web({
+      method: "POST",
+      path,
+      authorization: "Bearer " + keyDel,
+      body: { lines: ["oasa:154"], apns: { token: tokDel, env: "sandbox", lang: "el" }, revision: now * 1000 + 99 },
+    }).status).toBe(410);
+
+    // Both surviving subscribers must keep their concurrent line edits ("oasa:155").
+    const activeSubs = Object.values(state).filter((s): s is Extract<DisruptionState[string], { apns: unknown }> => "apns" in s);
+    expect(activeSubs).toHaveLength(2);
+    const sub429 = activeSubs.find(s => s.apns.token === tok429)!;
+    const sub503 = activeSubs.find(s => s.apns.token === tok503)!;
+    expect(sub429.lines).toEqual(["oasa:155"]);
+    expect(sub503.lines).toEqual(["oasa:155"]);
+    // Backoff is anchored to each subscriber's captured response time (start + 302 for 429, start + 305 for 503).
+    expect(sub429.retry).toEqual({ id: notice.id, attempts: 1, after: start + fiveMinutes + 2 + 5 * 60 });
+    expect(sub503.retry).toEqual({ id: notice.id, attempts: 1, after: start + fiveMinutes + 5 + 15 * 60 });
+
+    // After 5m from 429 response (but before 15m from 503 response), only sub429 retries with updated line oasa:155.
+    mode = "ok";
+    now = start + fiveMinutes + 2 + 5 * 60;
+    await service.tick();
+    expect(sent).toHaveLength(4);
+    expect(sent[3].token).toBe(tok429);
+    expect(sent[3].payload).toMatchObject({ open: "disruption:oasa:155|" + notice.url });
+
+    // After 15m from 503 response, sub503 retries with updated line oasa:155.
+    now = start + fiveMinutes + 5 + 15 * 60;
+    await service.tick();
+    expect(sent).toHaveLength(5);
+    expect(sent[4].token).toBe(tok503);
+    expect(sent[4].payload).toMatchObject({ open: "disruption:oasa:155|" + notice.url });
+  });
 });
