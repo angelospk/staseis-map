@@ -11,7 +11,7 @@
   import { loadAccents, titleCase } from "../nearby";
   import { boardStops, liveAdjust, planItKey as itKey, rankLive, type Arrival, type LiveItinerary } from "../liveFirst";
   import { PLAN_RETRY_MS, changesText, departAfter, firstRideLeg, hasRail, laterAfter, leaveText, mergePlan, otherRoutes, parsePlan, planAlternative, planFC, planRetry, planShareText,
-    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, timeBreakdown, timeBreakdownText, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep, type RideKind, hhmm } from "../plan";
+    planChangeWait, planSteps, planStops, planSummary, planTight, plannerBoardInfo, planUrl, timeBreakdown, timeBreakdownText, walkText, type Itinerary, type PlanResponse, type PlanRide, type PlanStep, type PlanSummary, type RideKind, hhmm } from "../plan";
   import { stopCardOf } from "../legacy";
   import { MAX_LINES } from "../selection";
   import { needsAddressPin } from "../geo";
@@ -424,34 +424,40 @@
   // and tracked trips come first. The order is settled when the first arrivals are in, so no card jumps later.
   // A stop slower than BOARD_WAIT_MS does not hold the cards back: they show with what is in.
   const BOARD_POLL_MS = 30_000, BOARD_STOPS = 16, BOARD_WAIT_MS = 2500;
-  let boards = $state.raw<{ key: string; by: Record<string, Arrival[]> } | null>(null);
+  let boards = $state.raw<{ key: string; by: Record<string, Arrival[]>; refresh: boolean } | null>(null);
   let order = $state.raw<{ key: string; n: number; its: string[] } | null>(null);
   const live = $derived(departure == null && !last);
   const ridden = $derived(plan ? filterModes(plan.r, modes).itineraries : []);
-  const stopsKey = $derived(plan && live ? JSON.stringify([plan.key, boardStops(ridden).slice(0, BOARD_STOPS)]) : null);
+  const stopsKey = $derived(plan && live ? JSON.stringify([plan.key,
+    boardStops(ridden).slice(0, BOARD_STOPS), boardStops(ridden, true).slice(0, BOARD_STOPS)]) : null);
   // The arrivals are in (or none are asked for): only then is a first trip drawn and ranked.
   const ready = $derived(!!plan && (!live || boards?.key === plan.key));
   $effect(() => {
     if (!stopsKey) { untrack(() => { boards = null; order = null; }); return; }
-    const [key, stops] = JSON.parse(stopsKey) as [string, string[]];
+    const [key, initial, all] = JSON.parse(stopsKey) as [string, string[], string[]];
     let gone = false;
-    const by: Record<string, Arrival[]> = {};
+    let generation = 0;
     let cap: ReturnType<typeof setTimeout> | undefined;
-    const load = () => {
+    const load = (refresh: boolean) => {
+      const seq = ++generation;
+      const by: Record<string, Arrival[]> = {};
+      const stops = refresh ? all : initial;
+      if (!refresh) cap = setTimeout(() => {
+        if (!gone && seq === generation && untrack(() => boards?.key) !== key) boards = { key, by: { ...by }, refresh };
+      }, BOARD_WAIT_MS);
       return Promise.all(stops.map(async stop => {
         const res = await fetchV2Stop(stop);
         const list = res.status === 200 ? (res.body as { arrivals?: unknown } | null)?.arrivals : null;
         by[stop] = Array.isArray(list) ? (list as Arrival[]) : [];
-      })).then(() => { clearTimeout(cap); if (!gone) boards = { key, by: { ...by } }; });
+      })).then(() => { clearTimeout(cap); if (!gone && seq === generation) boards = { key, by, refresh }; });
     };
-    cap = setTimeout(() => { if (!gone && untrack(() => boards?.key) !== key) boards = { key, by: { ...by } }; }, BOARD_WAIT_MS);
-    void load();
-    const poll = setInterval(() => { if (!document.hidden) void load(); }, BOARD_POLL_MS);
+    void load(false);
+    const poll = setInterval(() => { if (!document.hidden) void load(true); }, BOARD_POLL_MS);
     return () => { gone = true; clearInterval(poll); clearTimeout(cap); };
   });
   const adjusted = $derived.by((): LiveItinerary[] => {
     if (!plan) return [];
-    if (live && boards?.key === plan.key) return liveAdjust(ridden, boards.by, nowS);
+    if (live && boards?.key === plan.key) return liveAdjust(ridden, boards.by, nowS, boards.refresh);
     return ridden.map(it => ({ ...it, key: itKey(it) }));
   });
   $effect(() => {
@@ -492,7 +498,10 @@
     const next: Record<string, ReturnType<typeof plannerBoardInfo>> = {};
     for (const it of planIts) {
       const first = firstRideLeg(it);
-      const arrivals = first?.from.stop ? boards?.by[first.from.stop] ?? [] : [];
+      // liveAdjust has already assigned each tracked departure to one trip on this path.
+      // A timetable card must not claim it a second time from the raw board.
+      if (first?.source !== "live") continue;
+      const arrivals = first.from.stop ? boards?.by[first.from.stop] ?? [] : [];
       const info = plannerBoardInfo(it, plan.r, nowS, arrivals);
       if (info) next[itKey(it)] = info;
     }
@@ -644,6 +653,11 @@
       url: `${location.origin}/${app.cityId}/${tripQuery(from, to)}`, city: app.cityId,
     };
   }
+  const officialNoticeUrl = (url?: string) => {
+    if (!url) return null;
+    try { const parsed = new URL(url); return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null; } catch { return null; }
+  };
+  const serviceWarning = (p: PlanSummary) => p.rides.find(r => r.serviceStatus === "unconfirmed" && officialNoticeUrl(r.serviceNoticeUrl)) ?? p.rides.find(r => r.serviceStatus === "unconfirmed") ?? null;
   function changeKind(k: number): string {
     const prev = steps[k - 1];
     if (prev?.kind === "station" && prev.change) return `αλλαγή γραμμής στον σταθμό ${prev.station}`;
@@ -1010,6 +1024,13 @@
       <small>{changesText(s.transfers)} · {walkText(s.walk_m)}</small>
       <small class="feas" class:tight={!!detailTight}>{detailTight ? "Οριακά" : (changeWait != null ? `Προλαβαίνεις · φτάνεις ${changeWait}′ πριν την αλλαγή` : "Προλαβαίνεις")}</small>
     </div>
+    {#if detailSum && serviceWarning(detailSum)}
+      {@const notice = serviceWarning(detailSum)!}
+      <div class="service-warning detail-warning" role="status">
+        <span>Μη επιβεβαιωμένη διαδρομή μετά το επίσημο όριο.</span>
+        {#if officialNoticeUrl(notice.serviceNoticeUrl)}<a href={officialNoticeUrl(notice.serviceNoticeUrl)!} target="_blank" rel="noopener noreferrer">Άνοιξε την ανακοίνωση</a>{/if}
+      </div>
+    {/if}
     {#if detailTight}
       <div class="tightbox" role="status">
         <span>
@@ -1292,6 +1313,13 @@
               {#if p.times}<span class="times tnum">{p.times}</span>{/if}
               <span class="sr-only">{changesText(p.transfers)}. {[...new Set(p.rides.map(r => r.headsign).filter(Boolean))].map(h => `προς ${h}`).join(", ")}</span>
             </button>
+            {#if serviceWarning(p)}
+              {@const notice = serviceWarning(p)!}
+              <div class="service-warning" role="status">
+                <span>Μη επιβεβαιωμένη διαδρομή μετά το επίσημο όριο.</span>
+        {#if officialNoticeUrl(notice.serviceNoticeUrl)}<a href={officialNoticeUrl(notice.serviceNoticeUrl)!} target="_blank" rel="noopener noreferrer">Άνοιξε την ανακοίνωση</a>{/if}
+              </div>
+            {/if}
           </li>
         {/each}
       </ol>
@@ -1567,6 +1595,8 @@
   .dur { font-weight: 700; }
   /* Timetable-only buses read quieter: outlined lines, no filled block to pull the eye. */
   .card.quiet { background: transparent; }
+  .service-warning { display: flex; gap: 8px; align-items: baseline; padding: 2px 10px 8px; color: var(--muted); font-size: 12px; }
+  .service-warning a { color: var(--accent); }
   .mode.quiet { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1.5px var(--c); }
   .card.quiet .go b, .card.quiet .when-end .span b { color: var(--muted); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

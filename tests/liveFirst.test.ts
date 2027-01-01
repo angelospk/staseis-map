@@ -20,6 +20,102 @@ const live = (line: string, inMin: number, extra: Partial<Arrival> = {}): Arriva
 describe("liveAdjust", () => {
   const simple = () => trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 20), walk("s2", null, 35, 4));
 
+  it("keeps a confirmed departure when the board shows the bus arriving a minute earlier", () => {
+    const confirmed = simple();
+    const bus = confirmed.legs[1];
+    bus.source = "live";
+    const board = { s1: [live("oasa:3", 14, { run: bus.run })] };
+    const [it] = liveAdjust([confirmed], board, NOW);
+    expect(it.legs[1]).toMatchObject({ source: "live", depart_at: min(15), run: bus.run });
+    expect(boardStops([confirmed])).toEqual([]);
+    expect(boardStops([confirmed], true)).toEqual(["s1"]);
+    const [later] = liveAdjust([confirmed], { s1: [live("oasa:3", 19, { run: bus.run })] }, NOW, true);
+    expect(later.legs[1]).toMatchObject({ source: "live", depart_at: min(19) });
+    const [lost] = liveAdjust([confirmed], { s1: [] }, NOW, true);
+    expect(lost.legs[1].source).toBe("timetable");
+  });
+
+  it("does not give a later confirmed run to the earlier timetable card at the same stop", () => {
+    const later = trip(ride("oasa:3", "bus", "s1", "s2", 21, 20, { source: "live", run: "tracked" }));
+    const [first, second] = liveAdjust([simple(), later], { s1: [live("oasa:3", 20, { run: "tracked" })] }, NOW);
+    expect(first.legs[1].source).toBe("timetable");
+    expect(second.legs[0]).toMatchObject({ source: "live", depart_at: min(21) });
+    const [previous, updated] = liveAdjust([simple(), later], { s1: [live("oasa:3", 24, { run: "tracked" })] }, NOW, true);
+    expect(previous.legs[1].source).toBe("timetable");
+    expect(updated.legs[0]).toMatchObject({ source: "live", depart_at: min(24) });
+  });
+
+  it("recognises the same OASA run with and without the daily departure suffix", () => {
+    const later = trip(ride("oasa:3", "bus", "s1", "s2", 21, 20, { source: "live", run: "oasa:run:T01@2330:2026-12-28" }));
+    const [first] = liveAdjust([simple(), later], { s1: [live("oasa:3", 20, { run: "oasa:run:T01:2026-12-28" })] }, NOW);
+    expect(first.legs[1].source).toBe("timetable");
+    const early = trip(ride("oasa:3", "bus", "s1", "s2", 10, 20, { source: "live", run: "oasa:run:T01@2319:2026-12-28" }));
+    const updated = liveAdjust([early, later], { s1: [live("oasa:3", 9, { run: "oasa:run:T01:2026-12-28" })] }, NOW, true);
+    expect(updated.map(it => it.legs[0].source)).toEqual(["live", "timetable"]);
+  });
+
+  it("keeps a confirmed ride when another leg changes but drops an unreachable confirmation", () => {
+    const both = trip(ride("oasa:3", "bus", "s1", "s2", 10, 10),
+      ride("oasa:9", "bus", "s2", "s3", 22, 10, { source: "live" }));
+    const [ok] = liveAdjust([both], { s1: [live("oasa:3", 11)] }, NOW);
+    expect(ok.legs[1]).toMatchObject({ source: "live", depart_at: min(22) });
+    const [late] = liveAdjust([both], { s1: [live("oasa:3", 12.5)] }, NOW);
+    expect(late.legs[1]).toMatchObject({ source: "timetable", missed: true });
+    const [next] = liveAdjust([both], { s1: [live("oasa:3", 12.5)], s2: [live("oasa:9", 25)] }, NOW);
+    expect(next.legs[1]).toMatchObject({ source: "live", depart_at: min(25) });
+    expect(next.legs[1].missed).toBeUndefined();
+  });
+
+  it("keeps polling the initial stops and does not lose a confirmation outside the request cap", () => {
+    const earlier = Array.from({ length: 16 }, (_, i) =>
+      trip(ride("oasa:3", "bus", "x" + i, "s2", 10 + i, 5, { source: "live" })));
+    const all = [...earlier, simple()];
+    expect(boardStops(all, true).slice(0, 16)).toContain("s1");
+    const updated = liveAdjust(all, { s1: [] }, NOW, true);
+    expect(updated[15].legs[0].source).toBe("live");
+  });
+
+  it("assigns a shared daily id only to the closest departure, including timetable legs", () => {
+    const daily = (time: number, suffix: string, source: string) => trip(ride("oasa:3", "bus", "s1", "s2", time, 10,
+      { source, run: `oasa:run:T01@${suffix}:2026-12-28` }));
+    const first = daily(5, "2325", "live"), last = daily(10, "2330", "live");
+    const row = (n: number) => live("oasa:3", n, { run: "oasa:run:T01:2026-12-28" });
+    const updated = liveAdjust([first, last], { s1: [row(9)] }, NOW, true);
+    expect(updated.map(it => it.legs[0].source)).toEqual(["timetable", "live"]);
+    expect(updated[1].depart_at).toBe(min(9));
+    const scheduled = daily(10, "2330", "timetable");
+    const reversed = liveAdjust([first, scheduled], { s1: [row(9)] }, NOW, true);
+    expect(reversed.map(it => it.legs[0].source)).toEqual(["timetable", "live"]);
+    expect(reversed[1].depart_at).toBe(min(9));
+    const earlier = daily(5, "2325", "timetable");
+    const original = liveAdjust([earlier, last], { s1: [row(4)] }, NOW);
+    expect(original.map(it => it.depart_at)).toEqual([min(4), min(10)]);
+    const two = liveAdjust([earlier, last], { s1: [row(9), row(4)] }, NOW, true);
+    expect(two.map(it => it.depart_at)).toEqual([min(4), min(9)]);
+  });
+
+  it("recovers a delayed connection even with the same run and warns when it moves out of reach", () => {
+    const it = trip(ride("oasa:3", "bus", "s1", "s2", 10, 10),
+      ride("oasa:9", "bus", "s2", "s3", 22, 10, { source: "live", run: "confirmed" }));
+    const transfer = (n: number) => live("oasa:9", n, { run: "confirmed" });
+    const [later] = liveAdjust([it], { s1: [live("oasa:3", 12.5)], s2: [transfer(25)] }, NOW);
+    expect(later.legs[1]).toMatchObject({ source: "live", depart_at: min(25) });
+    const [early] = liveAdjust([it], { s1: [live("oasa:3", 11)], s2: [transfer(20)] }, NOW, true);
+    expect(early.legs[1]).toMatchObject({ source: "timetable", missed: true });
+    const [replacement] = liveAdjust([it], { s1: [live("oasa:3", 12.5)], s2: [transfer(22), transfer(25)] }, NOW);
+    expect(replacement.legs[1]).toMatchObject({ source: "live", depart_at: min(25) });
+  });
+
+  it("lets a refreshed departure expire when it moves out of walking range", () => {
+    const it = simple();
+    const bus = it.legs[1];
+    bus.source = "live";
+    const [gone] = liveAdjust([it], { s1: [live("oasa:3", 3, { run: bus.run })] }, NOW, true);
+    expect(gone.depart_at).toBe(min(-2));
+    expect(gone.legs[0].arrive_at).toBe(gone.legs[1].depart_at);
+    expect(gone.legs[1].source).toBe("timetable");
+  });
+
   it("takes the live bus of the line at the boarding stop, whatever its run", () => {
     const [it] = liveAdjust([simple()], { s1: [live("oasa:3", 8)] }, NOW);
     const bus = it.legs[1];
@@ -47,8 +143,15 @@ describe("liveAdjust", () => {
     expect(it.legs[1].depart_at).toBe(min(12));
   });
 
+  it("does not use a directed live arrival when the planned direction is missing", () => {
+    const it0 = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 20, { headsign: undefined }));
+    const [it] = liveAdjust([it0], { s1: [live("oasa:3", 16, { headsign: "ΑΛΛΟΥ" })] }, NOW);
+    expect(it.legs[1]).toMatchObject({ source: "timetable", depart_at: min(15) });
+  });
+
   it("keeps the timetable without a live bus, or with only one far later", () => {
     expect(liveAdjust([simple()], {}, NOW)[0].legs[1]).toMatchObject({ source: "timetable", depart_at: min(15) });
+    expect(liveAdjust([simple()], { s1: [live("oasa:3", 8, { status: "cancelled" })] }, NOW)[0].legs[1].source).toBe("timetable");
     expect(liveAdjust([simple()], { s1: [live("oasa:3", 50)] }, NOW)[0].legs[1]).toMatchObject({ source: "timetable", depart_at: min(15) });
     expect(liveAdjust([simple()], { s1: [{ ...live("oasa:3", 8), source: "timetable" }] }, NOW)[0].legs[1].source).toBe("timetable");
   });
@@ -94,6 +197,21 @@ describe("liveAdjust", () => {
     expect(out.map(i => i.legs[1].depart_at)).toEqual([min(24), min(8)]);   // the input order stays
   });
 
+  it("counts boardings, not walks, when assigning a single bus to successive trips", () => {
+    const later = trip(ride("oasa:3", "bus", "s1", "s2", 20, 20));
+    const [a, b] = liveAdjust([simple(), later], { s1: [live("oasa:3", 16)] }, NOW);
+    expect(a.legs[1].source).toBe("live");
+    expect(b.legs[0]).toMatchObject({ source: "timetable", depart_at: min(20) });
+  });
+
+  it("does not shift a live connection into reach when the first bus was just due", () => {
+    const two = trip(walk(null, "s1", 0, 0.5), ride("oasa:3", "bus", "s1", "s2", 0.5, 5),
+      ride("oasa:9", "bus", "s2", "s3", 7, 5));
+    const [it] = liveAdjust([two], { s1: [live("oasa:3", -0.25)], s2: [live("oasa:9", 5), live("oasa:9", 7)] }, NOW);
+    expect(it.legs[1]).toMatchObject({ depart_at: min(0.5), arrive_at: min(5.5) });
+    expect(it.legs[2]).toMatchObject({ source: "live", depart_at: min(7) });
+  });
+
   it("moves the change on: the next live bus after the rider gets there, or the train", () => {
     const two = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), walk("s2", "m1", 25, 2),
       ride("stasy:M1", "metro", "m1", "m2", 28, 10), walk("m2", "s3", 38, 2), ride("oasa:9", "bus", "s3", "s4", 42, 10));
@@ -101,6 +219,42 @@ describe("liveAdjust", () => {
     expect(it.legs[3].depart_at).toBe(min(34));   // 32 at the stop + 2 walk: the planned train has left
     expect(it.legs[5]).toMatchObject({ depart_at: min(49), source: "live" });
     expect(it.arrive_at).toBe(min(59));
+  });
+
+  it("does not take a transfer bus that leaves before the rider reaches the stop", () => {
+    const two = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), walk("s2", "s3", 25, 2),
+      ride("oasa:9", "bus", "s3", "s4", 30, 10));
+    const [it] = liveAdjust([two], { s1: [live("oasa:3", 15)], s3: [live("oasa:9", 26)] }, NOW);
+    expect(it.legs[3]).toMatchObject({ source: "timetable", depart_at: min(30) });
+    expect(it.legs[3].missed).toBeUndefined();
+  });
+
+  it("flags a bus missed by 30 seconds after a live delay and accepts a reachable replacement", () => {
+    const two = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), walk("s2", "s3", 25, 2),
+      ride("oasa:9", "trolley", "s3", "s4", 30, 10));
+    const boards = { s1: [live("oasa:3", 18.5)], s3: [live("oasa:9", 30)] };
+    const [it] = liveAdjust([two], boards, NOW);
+    expect(it.legs[3]).toMatchObject({ source: "timetable", missed: true });
+    boards.s3.push(live("oasa:9", 30.5));
+    const [next] = liveAdjust([two], boards, NOW);
+    expect(next.legs[3]).toMatchObject({ source: "live", depart_at: min(30.5) });
+    expect(next.legs[3].missed).toBeUndefined();
+  });
+
+  it("keeps the timetable-only transfer grace window", () => {
+    const two = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), walk("s2", "s3", 25, 2),
+      ride("oasa:9", "bus", "s3", "s4", 26, 10));
+    const [it] = liveAdjust([two], {}, NOW);
+    expect(it.legs[3]).toMatchObject({ source: "timetable", depart_at: min(27) });
+    expect(it.legs[3].missed).toBeUndefined();
+  });
+
+  it("keeps the suburban transfer grace window", () => {
+    const two = trip(walk(null, "s1", 10, 5), ride("oasa:3", "bus", "s1", "s2", 15, 10), walk("s2", "s3", 25, 2),
+      ride("proastiakos:1", "suburban", "s3", "s4", 30, 10));
+    const [it] = liveAdjust([two], { s1: [live("oasa:3", 18.5)] }, NOW);
+    expect(it.legs[3]).toMatchObject({ source: "timetable", depart_at: min(30.5) });
+    expect(it.legs[3].missed).toBeUndefined();
   });
 
   it("marks a timetable bus the rider can no longer make, and ranks that trip behind", () => {
