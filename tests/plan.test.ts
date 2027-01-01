@@ -555,6 +555,36 @@ describe("planner departure clarity", () => {
       line: first.line!, at: 1791185415, source: "live", run: first.run,
     }])?.kind).toBe("scheduled");
   });
+  it("does not call an opposite-direction arrival live when the feed has no run id", () => {
+    const it = structuredClone(plan.itineraries[0]);
+    const leg = it.legs.find(l => l.kind === "ride")!;
+    expect(plannerBoardInfo(it, plan, 1791185350, [{
+      line: leg.line!, at: leg.depart_at + 15, source: "live", run: null, headsign: "WEST",
+    }])?.kind).toBe("scheduled");
+  });
+  it("matches the planned direction when the feed has no run id", () => {
+    const it = structuredClone(plan.itineraries[0]);
+    const leg = it.legs.find(l => l.kind === "ride")!;
+    expect(plannerBoardInfo(it, plan, 1791185350, [{
+      line: leg.line!, at: leg.depart_at + 15, source: "live", run: null, headsign: leg.headsign,
+    }])?.kind).toBe("live");
+  });
+  it("does not use a directed arrival when the planned direction is missing", () => {
+    const it = structuredClone(plan.itineraries[0]);
+    const leg = it.legs.find(l => l.kind === "ride")!;
+    delete leg.headsign;
+    expect(plannerBoardInfo(it, plan, 1791185350, [{
+      line: leg.line!, at: leg.depart_at + 15, source: "live", run: null, headsign: "WEST",
+    }])?.kind).toBe("scheduled");
+  });
+  it("ignores an opposite-direction arrival in a moved-leg warning", () => {
+    const it = structuredClone(plan.itineraries[0]);
+    const leg = it.legs.find(l => l.kind === "ride")!;
+    Object.assign(leg, { source: "live", depart_at: 1791185370 });
+    expect(plannerBoardInfo(it, plan, 1791185350, [{
+      line: leg.line!, at: 1791185370, source: "live", run: null, headsign: "WEST",
+    }])?.warning).toBeUndefined();
+  });
   it("matches a live arrival that runs the same corridor on an alt line", () => {
     const it = structuredClone(plan.itineraries[0]);
     const leg = it.legs.find(l => l.kind === "ride")!;

@@ -492,7 +492,10 @@
     const next: Record<string, ReturnType<typeof plannerBoardInfo>> = {};
     for (const it of planIts) {
       const first = firstRideLeg(it);
-      const arrivals = first?.from.stop ? boards?.by[first.from.stop] ?? [] : [];
+      // liveAdjust has already assigned each tracked departure to one trip on this path.
+      // A timetable card must not claim it a second time from the raw board.
+      if (first?.source !== "live") continue;
+      const arrivals = first.from.stop ? boards?.by[first.from.stop] ?? [] : [];
       const info = plannerBoardInfo(it, plan.r, nowS, arrivals);
       if (info) next[itKey(it)] = info;
     }
