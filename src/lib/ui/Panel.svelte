@@ -631,6 +631,8 @@
     .panel { left: 8px; right: 60px; width: auto; max-width: none; padding: 6px 8px; }
     .panel.compact { right: auto; max-width: calc(100% - 68px); }
     .rail { top: calc(56px + env(safe-area-inset-top)); }   /* no zoom buttons above it */
+    /* Hide the tool rail behind expanded mobile detail sheets so no partially occluded targets remain (WCAG 2.2 SC 2.5.8). */
+    :global(:root:not(:has(.mappick)):has(section.card:not(.peek, .bar))) .rail { display: none; }
     .popwrap { top: calc(12px + env(safe-area-inset-top)); left: 8px; right: 60px; width: auto; max-width: none;
       max-height: calc(100dvh - 24px - env(safe-area-inset-top)); }
     .stats b { font-size: 1rem; }

@@ -149,4 +149,54 @@ test.describe("mobile target sizes (320x640)", () => {
     expect(stopBox!.height).toBeGreaterThanOrEqual(24);
     expect(stopBox!.width).toBeGreaterThanOrEqual(24);
   });
+
+  test("occluded attribution and tool rail hide behind open mobile sheets and return on peek/close", async ({ page, net }) => {
+    await net.replay("athens-line");
+    await page.goto("/athens/line/oasa-040");
+
+    const attrib = page.locator(".maplibregl-ctrl-attrib-button");
+    const helpBtn = page.locator('button[aria-controls="pop-help"]');
+    const rail = page.locator('.rail[role="toolbar"]');
+    const card = page.locator("section.card");
+
+    // Open line-card: attribution and tool rail are hidden behind the sheet.
+    await expect(page.getByText("Σκαλάκια")).toBeVisible();
+    await expect(attrib).toBeHidden();
+    await expect(helpBtn).toBeHidden();
+    await expect(rail).toBeHidden();
+
+    // Collapse line-card to .peek: tool rail returns while attribution stays hidden.
+    const grab = card.locator("button.grab");
+    await grab.tap();
+    if (!(await card.evaluate(el => el.classList.contains("peek")))) await grab.tap();
+    await expect(card).toHaveClass(/\bpeek\b/);
+    await expect(rail).toBeVisible();
+    await expect(helpBtn).toBeVisible();
+    await expect(attrib).toBeHidden();
+
+    // Re-expand and open stop-card: attribution and tool rail are hidden again.
+    await grab.tap();
+    await expect(card).not.toHaveClass(/\bpeek\b/);
+    await page.getByRole("button", { name: "Σκαλάκια" }).first().click();
+    await expect(page.locator('section.card[aria-label^="Στάση"]')).toBeVisible();
+    await expect(attrib).toBeHidden();
+    await expect(helpBtn).toBeHidden();
+
+    // Closing the sheet restores both controls.
+    await page.getByRole("button", { name: "Κλείσιμο" }).first().click();
+    await expect(card).toHaveCount(0);
+    await expect(attrib).toBeVisible();
+    await expect(helpBtn).toBeVisible();
+
+    // Open vehicle-card: attribution and tool rail are hidden, then restored on close.
+    await net.replay("patras-line");
+    await page.goto("/patras/?line=pat%3A609&vehicle=pat%3A1617832451471360652");
+    await expect(page.getByText("Πιθανό δρομολόγιο 19:35")).toBeVisible();
+    await expect(attrib).toBeHidden();
+    await expect(helpBtn).toBeHidden();
+    await page.getByRole("button", { name: "Κλείσιμο" }).first().click();
+    await expect(card).toHaveCount(0);
+    await expect(attrib).toBeVisible();
+    await expect(helpBtn).toBeVisible();
+  });
 });
