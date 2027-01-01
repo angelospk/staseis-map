@@ -113,6 +113,74 @@ test.describe("desktop accessibility (1280x800)", () => {
     });
     expect(anim).toBe("none");
   });
+
+  test("StopCard quiet section uses h3 (never h4) and button.q names match visible text", async ({ page, net }) => {
+    await net.replay("athens-search");
+    net.answer(/\/v1\/stops\/10179(?:\?|$)/, {
+      stop: { id: "10179", name: "ΙΠΠΟΚΡΑΤΟΥΣ", lat: 37.98832, lon: 23.74753, code: "10179" },
+      lines: ["040", "230"],
+      arrivals: [],
+      updated_at: Math.floor(Date.now() / 1000),
+    });
+    await page.goto("/athens/stop/oasa-10179");
+
+    const card = page.getByRole("region", { name: /^Στάση / });
+    await expect(card.locator("header h2")).toBeVisible();
+
+    const quiet = card.locator(".quiet");
+    await expect(quiet).toBeVisible();
+    await expect(quiet.locator("h3")).toHaveCount(1);
+    await expect(quiet.locator("h4")).toHaveCount(0);
+
+    const headingStyle = await quiet.locator("h3").evaluate(el => {
+      const s = getComputedStyle(el);
+      return { textTransform: s.textTransform, letterSpacing: s.letterSpacing };
+    });
+    expect(headingStyle.textTransform).toBe("none");
+    expect(headingStyle.letterSpacing).toBe("normal");
+
+    const qButtons = quiet.locator("button.q");
+    const count = await qButtons.count();
+    expect(count).toBeGreaterThan(0);
+
+    for (let idx = 0; idx < count; idx++) {
+      const btn = qButtons.nth(idx);
+      await expect(btn).not.toHaveAttribute("aria-label");
+      const chipText = (await btn.locator(".chip").textContent())?.trim() ?? "";
+      expect(chipText.length).toBeGreaterThan(0);
+
+      const qto = btn.locator(".qto");
+      if (await qto.count()) {
+        await expect(qto.locator('[aria-hidden="true"]')).toHaveText("→");
+        const destText = ((await qto.textContent()) ?? "").replace("→", "").trim();
+        expect(destText.length).toBeGreaterThan(0);
+        await expect(btn).toHaveAccessibleName(new RegExp(`${chipText}.*${destText}`));
+      } else {
+        await expect(btn).toHaveAccessibleName(chipText);
+      }
+    }
+  });
+
+  test("SearchModal city-switch button accessible name matches visible text", async ({ page, net }) => {
+    await net.replay("athens-search");
+    await page.goto("/athens/");
+    await page.keyboard.press("/");
+    const dialog = page.getByRole("dialog", { name: "Αναζήτηση" });
+    await dialog.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους").fill("Θεσσαλονίκη");
+
+    const cityBtn = dialog.locator("button.cityhit").first();
+    await expect(cityBtn).toBeVisible();
+    await expect(cityBtn).not.toHaveAttribute("aria-label");
+    await expect(cityBtn.locator(".chev")).toHaveAttribute("aria-hidden", "true");
+
+    const expectedPrefix = "Πόλη · πάτα για αλλαγή πόλης";
+    const cityName = (await cityBtn.locator("b").textContent())?.trim() ?? "";
+    const caps = (await cityBtn.locator(".caps").textContent())?.trim() ?? "";
+    expect(cityName).toBe("Θεσσαλονίκη");
+    expect(caps.length).toBeGreaterThan(0);
+
+    await expect(cityBtn).toHaveAccessibleName(new RegExp(`${expectedPrefix}.*${cityName}.*${caps.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  });
 });
 
 test.describe("mobile target sizes (320x640)", () => {
