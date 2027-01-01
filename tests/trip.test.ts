@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { MetroData } from "../src/lib/metro";
-import { alertTargets, anyMetro, legTrip, metroDirect, boardings, findTransfers, findTrips, metroPlaces, nearestStation, parsePhoton, places, searchPlaces, staleIndex, suggest, termini, endsRelation, endsGapM, walkEstimate, SAME_M, CLOSE_M, type Place, type Pt, type TripIndex } from "../src/lib/trip";
+import { alertTargets, anyMetro, legTrip, metroDirect, boardings, distM, findTransfers, findTrips, metroPlaces, nearestStation, parsePhoton, places, searchPlaces, staleIndex, suggest, termini, endsRelation, endsGapM, walkEstimate, SAME_M, CLOSE_M, WALK_M, XFER_M, XFER_MIN, type Place, type Pt, type TripIndex, type TripLeg, type TripLine, type TripTransfer, type TripVariant } from "../src/lib/trip";
 
 // ~111 m per 0.001° of latitude: stops on a north-south street, 0.001° apart.
 const at = (k: number): Pt => [38 + k * 0.001, 23.7];
@@ -413,4 +414,182 @@ describe("endsRelation", () => {
     expect(walkEstimate(0).min).toBe(1);
     expect(walkEstimate(300).min).toBe(5);
   });
+});
+
+describe("spatial pruning parity with brute-force scan", () => {
+  const WALK_MPM = 75, DETOUR = 1.3, RIDE_MPM = 250;
+  const walkMin = (m: number) => (m * DETOUR) / WALK_MPM;
+  const byLine = (a: string, b: string) => a.localeCompare(b, "el", { numeric: true });
+  const nearestBrute = (p: Pt, pts: Pt[]) => Math.min(...pts.map(q => distM(p, q)));
+  const cumBrute = (ix: TripIndex, seq: number[]) => {
+    const c = [0];
+    for (let k = 1; k < seq.length; k++)
+      c.push(c[k - 1] + distM([ix.s[seq[k - 1]][1], ix.s[seq[k - 1]][2]], [ix.s[seq[k]][1], ix.s[seq[k]][2]]));
+    return c;
+  };
+
+  function bruteTrips(ix: TripIndex, from: Pt[], to: Pt[], radius = WALK_M, known?: Set<string>): TripLine[] {
+    if (Math.min(...from.map(p => nearestBrute(p, to))) < radius) return [];
+    const dFrom = new Map<number, number>(), dTo = new Map<number, number>();
+    const d = (cache: Map<number, number>, pts: Pt[], k: number) => {
+      let v = cache.get(k);
+      if (v == null) cache.set(k, (v = nearestBrute([ix.s[k][1], ix.s[k][2]], pts)));
+      return v;
+    };
+    const out: TripLine[] = [];
+    for (const [line, vs] of Object.entries(ix.l)) {
+      if (known && !known.has(line)) continue;
+      const variants: TripVariant[] = [];
+      for (const [id, seq] of Object.entries(vs)) {
+        const cum = cumBrute(ix, seq);
+        let best: TripVariant | null = null;
+        for (let i = 0; i < seq.length; i++) {
+          const a = d(dFrom, from, seq[i]);
+          if (a > radius) continue;
+          for (let j = i + 1; j < seq.length; j++) {
+            const b = d(dTo, to, seq[j]);
+            if (b > radius) continue;
+            const ride = cum[j] - cum[i], min = walkMin(a + b) + ride / RIDE_MPM;
+            if (!best || min < best.min || (min === best.min && j - i < best.stops))
+              best = { id, i, j, from: seq[i], to: seq[j], walk: a + b, stops: j - i, ride, min };
+          }
+        }
+        if (best) variants.push(best);
+      }
+      if (!variants.length) continue;
+      variants.sort((a, b) => a.min - b.min || a.stops - b.stops || a.id.localeCompare(b.id));
+      out.push({ line, walk: variants[0].walk, stops: variants[0].stops, min: variants[0].min, variants });
+    }
+    return out.sort((a, b) => a.min - b.min || a.stops - b.stops || byLine(a.line, b.line));
+  }
+
+  function bruteTransfers(ix: TripIndex, from: Pt[], to: Pt[], radius = WALK_M, known?: Set<string>, max = 3): TripTransfer[] {
+    if (Math.min(...from.map(p => nearestBrute(p, to))) < radius) return [];
+    const pt = (k: number): Pt => [ix.s[k][1], ix.s[k][2]];
+    const dFrom = new Map<number, number>(), dTo = new Map<number, number>();
+    const d = (cache: Map<number, number>, pts: Pt[], k: number) => {
+      let v = cache.get(k);
+      if (v == null) cache.set(k, (v = nearestBrute(pt(k), pts)));
+      return v;
+    };
+    const leg = (line: string, id: string, seq: number[], cum: number[], i: number, j: number): TripLeg =>
+      ({ line, id, i, j, from: seq[i], to: seq[j], stops: j - i, ride: cum[j] - cum[i] });
+    const arrivals = new Map<number, Map<string, { cost: number; walk: number; leg: TripLeg }>>();
+    for (const [line, vs] of Object.entries(ix.l)) {
+      if (known && !known.has(line)) continue;
+      for (const [id, seq] of Object.entries(vs)) {
+        const cum = cumBrute(ix, seq);
+        let bestI = -1, bestV = Infinity;
+        for (let j = 0; j < seq.length; j++) {
+          if (bestI >= 0) {
+            const cost = bestV + cum[j] / RIDE_MPM;
+            let m = arrivals.get(seq[j]);
+            if (!m) arrivals.set(seq[j], (m = new Map()));
+            const had = m.get(line);
+            if (!had || cost < had.cost) m.set(line, { cost, walk: d(dFrom, from, seq[bestI]), leg: leg(line, id, seq, cum, bestI, j) });
+          }
+          const a = d(dFrom, from, seq[j]);
+          if (a <= radius && walkMin(a) - cum[j] / RIDE_MPM < bestV) { bestV = walkMin(a) - cum[j] / RIDE_MPM; bestI = j; }
+        }
+      }
+    }
+    if (!arrivals.size) return [];
+    const arrEntries = [...arrivals.entries()].sort((a, b) => a[0] - b[0]);
+    const best = new Map<string, TripTransfer>();
+    for (const [line, vs] of Object.entries(ix.l)) {
+      if (known && !known.has(line)) continue;
+      for (const [id, seq] of Object.entries(vs)) {
+        const cum = cumBrute(ix, seq);
+        let g = Infinity, gJ = -1;
+        for (let i = seq.length - 2; i >= 0; i--) {
+          const b = d(dTo, to, seq[i + 1]);
+          if (b <= radius && walkMin(b) + cum[i + 1] / RIDE_MPM < g) { g = walkMin(b) + cum[i + 1] / RIDE_MPM; gJ = i + 1; }
+          if (gJ < 0) continue;
+          for (const [m, arr] of arrEntries) {
+            const x = distM(pt(m), pt(seq[i]));
+            if (x > XFER_M) continue;
+            for (const [line1, a] of arr) {
+              if (line1 === line) continue;
+              const min = a.cost + walkMin(x) + XFER_MIN + g - cum[i] / RIDE_MPM;
+              const key = `${line1}\n${line}`, had = best.get(key);
+              if (!had || min < had.min)
+                best.set(key, { legs: [a.leg, leg(line, id, seq, cum, i, gJ)], walk: a.walk + d(dTo, to, seq[gJ]), xfer: x, min });
+            }
+          }
+        }
+      }
+    }
+    return [...best.values()]
+      .sort((a, b) => a.min - b.min || byLine(a.legs[0].line, b.legs[0].line) || byLine(a.legs[1].line, b.legs[1].line))
+      .slice(0, max);
+  }
+
+  it("matches brute-force on stops far north of lat0 and radii larger than XFER_M", () => {
+    // Most stops near 38°N so lat0 ≈ 38°, plus a pair at 65°N where cos(lat) is much smaller.
+    const south: TripIndex["s"] = Array.from({ length: 20 }, (_, k) => [`S${k}`, 38 + k * 0.0005, 23.7]);
+    const north: TripIndex["s"] = [
+      ["N0", 65.0, 23.7],            // index 20
+      ["N1", 65.0, 23.719],          // index 21 (~893 m east at 65°N, well outside lat0-scaled cell span)
+      ["N2", 65.02, 23.719],         // index 22 (transfer point)
+      ["N3", 65.02, 23.720],         // index 23 (~47 m east of N2)
+      ["N4", 65.04, 23.720],         // index 24
+      ["N5", 65.04, 23.739],         // index 25 (~893 m east of N4)
+    ];
+    const ix: TripIndex = {
+      v: "t",
+      s: [...south, ...north],
+      l: {
+        L1: { a: [20, 21, 22] },
+        L2: { a: [23, 24, 25] },
+        Direct: { a: [21, 24] },
+      },
+    };
+    const from: Pt[] = [[65.0, 23.7], [65.001, 23.702]];
+    const to: Pt[] = [[65.04, 23.720], [65.041, 23.722]];
+    for (const r of [600, 1200, 50_000]) {
+      expect(findTrips(ix, from, to, r)).toEqual(bruteTrips(ix, from, to, r));
+      expect(findTransfers(ix, from, to, r)).toEqual(bruteTransfers(ix, from, to, r));
+    }
+  });
+
+  it("preserves exact equal-cost tie-breaking in Object.entries(ix.l) order", () => {
+    const ix: TripIndex = {
+      v: "t",
+      s: [
+        ["A", 38.0, 23.7],
+        ["B", 38.01, 23.7],
+        ["C", 38.02, 23.7],
+      ],
+      l: {
+        L2: { v: [0, 1] },
+        L1: { v: [0, 1] },
+        M2: { v: [1, 2] },
+        M1: { v: [1, 2] },
+      },
+    };
+    expect(findTrips(ix, [[38.0, 23.7]], [[38.01, 23.7]], 300)).toEqual(bruteTrips(ix, [[38.0, 23.7]], [[38.01, 23.7]], 300));
+    expect(findTransfers(ix, [[38.0, 23.7]], [[38.02, 23.7]], 300)).toEqual(bruteTransfers(ix, [[38.0, 23.7]], [[38.02, 23.7]], 300));
+  });
+
+  it("matches brute-force on public/trips.json and public/metro.json for single-point and 72-station queries", () => {
+    const ix = JSON.parse(readFileSync("public/trips.json", "utf8")) as TripIndex;
+    const metro = JSON.parse(readFileSync("public/metro.json", "utf8")) as MetroData;
+    const metroPts = anyMetro(metro).pts;
+    const syntagma: Pt[] = [[37.9755, 23.7348]];
+    const piraeus: Pt[] = [[37.9430, 23.6469]];
+    const glyfada: Pt[] = [[37.8650, 23.7540]];
+    const knownSubset = new Set(Object.keys(ix.l).filter((_, i) => i % 2 === 0));
+
+    const cases: [string, Pt[], Pt[], number, Set<string>?][] = [
+      ["Syntagma -> Piraeus (500 m)", syntagma, piraeus, WALK_M],
+      ["Syntagma -> Piraeus (1200 m)", syntagma, piraeus, 1200],
+      ["Syntagma -> Piraeus (known subset)", syntagma, piraeus, WALK_M, knownSubset],
+      ["Glyfada -> anyMetro (72 stations)", glyfada, metroPts, WALK_M],
+      ["anyMetro -> Glyfada (72 stations)", metroPts, glyfada, WALK_M],
+    ];
+    for (const [, from, to, r, known] of cases) {
+      expect(findTrips(ix, from, to, r, known)).toEqual(bruteTrips(ix, from, to, r, known));
+      expect(findTransfers(ix, from, to, r, known)).toEqual(bruteTransfers(ix, from, to, r, known));
+    }
+  }, 15_000);
 });
