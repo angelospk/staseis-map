@@ -218,7 +218,7 @@ test.describe("mobile target sizes (320x640)", () => {
     expect(stopBox!.width).toBeGreaterThanOrEqual(24);
   });
 
-  test("occluded attribution and tool rail hide behind open mobile sheets and return on peek/close", async ({ page, net }) => {
+  test("occluded tool rail hides behind open mobile sheets while credits stay reachable", async ({ page, net }) => {
     await net.replay("athens-line");
     await page.goto("/athens/line/oasa-040");
 
@@ -229,7 +229,7 @@ test.describe("mobile target sizes (320x640)", () => {
 
     // Open line-card: attribution and tool rail are hidden behind the sheet.
     await expect(page.getByText("Σκαλάκια")).toBeVisible();
-    await expect(attrib).toBeHidden();
+    await expect(attrib).toBeVisible();
     await expect(helpBtn).toBeHidden();
     await expect(rail).toBeHidden();
 
@@ -240,14 +240,14 @@ test.describe("mobile target sizes (320x640)", () => {
     await expect(card).toHaveClass(/\bpeek\b/);
     await expect(rail).toBeVisible();
     await expect(helpBtn).toBeVisible();
-    await expect(attrib).toBeHidden();
+    await expect(attrib).toBeVisible();
 
     // Re-expand and open stop-card: attribution and tool rail are hidden again.
     await grab.tap();
     await expect(card).not.toHaveClass(/\bpeek\b/);
     await page.getByRole("button", { name: "Σκαλάκια" }).first().click();
     await expect(page.locator('section.card[aria-label^="Στάση"]')).toBeVisible();
-    await expect(attrib).toBeHidden();
+    await expect(attrib).toBeVisible();
     await expect(helpBtn).toBeHidden();
 
     // Closing the sheet restores both controls.
@@ -260,7 +260,7 @@ test.describe("mobile target sizes (320x640)", () => {
     await net.replay("patras-line");
     await page.goto("/patras/?line=pat%3A609&vehicle=pat%3A1617832451471360652");
     await expect(page.getByText("Πιθανό δρομολόγιο 19:35")).toBeVisible();
-    await expect(attrib).toBeHidden();
+    await expect(attrib).toBeVisible();
     await expect(helpBtn).toBeHidden();
     await page.getByRole("button", { name: "Κλείσιμο" }).first().click();
     await expect(card).toHaveCount(0);
