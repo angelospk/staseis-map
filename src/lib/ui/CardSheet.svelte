@@ -104,12 +104,12 @@
     /* GreekCaptain's fork: it floats 8 px in, rounded all round; as tall as its content, at most the screen. */
     .card { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; border-radius: var(--r-xl);
       padding: 14px 16px 14px; display: flex; flex-direction: column; box-sizing: border-box;
-      max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+      max-height: calc(100dvh - 104px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
     .top { flex: none; }
     .body { flex: 1 1 auto; min-height: 0; max-height: none; padding-bottom: var(--sheet-room, 0px); }
     /* Above the bar: its foot (16 px), its height (66) and 8 px of air. */
     .card.bar { bottom: calc(90px + env(safe-area-inset-bottom));
-      max-height: calc(100dvh - 98px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+      max-height: calc(100dvh - 186px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
     /* A point is being picked for the planner: the whole map takes the tap. */
     :global(:root:has(.mappick)) .card { display: none; }
     /* The planner folded to its summary shows its route: the home sheet steps out of the way. */
@@ -118,9 +118,9 @@
     :global(:root:has(.follow-card)) .card.bar { display: none; }
     /* A drawn route: «Διαγραφή διαδρομής» (Panel.svelte) has its own row under the sheet and covers none of it. */
     :global(:root:has(.trip-clear)) .card { bottom: calc(66px + env(safe-area-inset-bottom));
-      max-height: calc(100dvh - 74px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+      max-height: calc(100dvh - 162px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
     :global(:root:has(.trip-clear)) .card.bar { bottom: calc(138px + env(safe-area-inset-bottom));
-      max-height: calc(100dvh - 146px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+      max-height: calc(100dvh - 234px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   }
   @container app (max-width: 16rem) {
     header, .hd { align-items: flex-start; }

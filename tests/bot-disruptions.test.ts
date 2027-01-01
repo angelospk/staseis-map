@@ -518,6 +518,45 @@ describe("favourite line disruption pushes", () => {
     expect(sent).toEqual([tokA]);
   });
 
+  it("releases the reservation when a queued delivery is skipped because the device token rotated", async () => {
+    let now = start;
+    let state: DisruptionState = {};
+    const sent: string[] = [];
+    const tokA = "aa".repeat(32);
+    const tokB = "bb".repeat(32);
+    const tokB2 = "cc".repeat(32);
+    const keyA = "a".repeat(64);
+    const keyB = "b".repeat(64);
+    let releaseA!: () => void;
+    const gateA = new Promise<void>(r => { releaseA = r; });
+    const service = new DisruptionPush({
+      now: () => now,
+      concurrency: 1,
+      get: async () => ({ status: 200, body: { line_disruptions: { fetched_at: now, notices: [notice] }, service_notices: [] } }),
+      save: next => { state = structuredClone(next); },
+      apns: async p => {
+        sent.push(p.token);
+        if (p.token === tokA) await gateA;
+        return { status: 200 };
+      },
+    }, state);
+    expect((await service.web({ method: "POST", path, authorization: "Bearer " + keyA, body: { lines: ["oasa:154"], apns: { token: tokA, env: "sandbox", lang: "el" }, revision: now * 1000 + 1 } })).status).toBe(201);
+    expect((await service.web({ method: "POST", path, authorization: "Bearer " + keyB, body: { lines: ["oasa:154"], apns: { token: tokB, env: "sandbox", lang: "el" }, revision: now * 1000 + 2 } })).status).toBe(201);
+    now += fiveMinutes;
+    const tick = service.tick();
+    await new Promise(r => setTimeout(r, 10));
+    expect(sent).toEqual([tokA]);
+    expect((await service.web({ method: "POST", path, authorization: "Bearer " + keyB, body: { lines: ["oasa:154"], apns: { token: tokB2, env: "sandbox", lang: "el" }, revision: now * 1000 + 3 } })).status).toBe(201);
+    releaseA();
+    await tick;
+    expect(sent).toEqual([tokA]);
+    const rotated = Object.values(state).find(s => "apns" in s && s.apns.token === tokB2);
+    expect(rotated && "apns" in rotated ? rotated.sent : undefined).toEqual([]);
+    now += fiveMinutes;
+    await service.tick();
+    expect(sent).toEqual([tokA, tokB2]);
+  });
+
   it("schedules 429/5xx backoff from response time while preserving concurrent POST edits and DELETE tombstones", async () => {
     let now = start;
     let state: DisruptionState = {};

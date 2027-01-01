@@ -226,8 +226,17 @@ export class DisruptionPush {
     return this.mutate(async () => {
       const cur = this.state[job.id];
       if (!cur || !("apns" in cur) || cur.expires <= this.deps.now()) return false;
-      return cur[field] === job.reserved[field] &&
-        cur.apns.token === job.sub.apns.token && cur.apns.env === job.sub.apns.env;
+      if (cur[field] === job.reserved[field] &&
+          cur.apns.token === job.sub.apns.token && cur.apns.env === job.sub.apns.env) return true;
+      // A concurrent POST rotated the device token after we reserved this notice: nothing was sent,
+      // so drop our reservation and let the new target receive it on the next tick.
+      if (cur[field] === job.reserved[field]) {
+        const restored = field === "sent"
+          ? { ...cur, sent: job.sub.sent, lastSent: job.sub.lastSent, retry: job.sub.retry }
+          : { ...cur, serviceSent: job.sub.serviceSent, serviceLastSent: job.sub.serviceLastSent, serviceRetry: job.sub.serviceRetry };
+        await this.commit({ ...this.state, [job.id]: restored });
+      }
+      return false;
     });
   }
 
