@@ -304,13 +304,6 @@
   const pairKey = $derived(from && to ? JSON.stringify([from.pts, to.pts]) : null);
   let transitFor = $state<string | null>(null);
   const walkFirst = $derived(relation === "close" && transitFor !== pairKey);
-  const trips = $derived(busOn && data && from && to && relation === "far" ? findTrips(data.ix, from.pts, to.pts, radius, data.known) : null);
-  // With one change: when no line goes without, or a change saves 10 minutes.
-  const xfers = $derived.by((): TripTransfer[] => {
-    if (!data || !from || !to || !trips) return [];
-    const best = trips[0]?.min ?? Infinity;
-    return findTransfers(data.ix, from.pts, to.pts, radius, data.known).filter(x => x.min + 10 < best);
-  });
 
   // The metro station of a stop ("any metro station" as the end), and where it is.
   const ptOf = (k: number): Pt => [data!.ix.s[k][1], data!.ix.s[k][2]];
@@ -326,17 +319,6 @@
   const walkTo = $derived(anyEnd && from ? stationAt(centre(from.pts)) : null);
   // Both ends near one metro or tram line: said before the buses.
   const byMetro = $derived(app.metro && from && to && !anyEnd && relation === "far" ? metroDirect(app.metro, from.pts, to.pts, radius) : null);
-
-  // A and B on the map whenever both ends are set (again after a reopen); "any metro station" is the
-  // station of the best trip.
-  const toPt = $derived.by((): Pt | null => {
-    if (!to) return null;
-    if (!anyEnd) return centre(to.pts);
-    const t = trips?.find(x => x.line === picked) ?? trips?.[0], x = xfers.find(y => xkey(y) === picked);
-    const k = x ? x.legs[1].to : t?.variants[0].to ?? xfers[0]?.legs[1].to;
-    return k == null || !data ? null : stationAt(ptOf(k))?.pt ?? null;
-  });
-  $effect(() => { app.tripEnds = from && toPt && !samePoint ? { from: centre(from.pts), to: toPt } : null; });
 
   // When to leave: now (null), or «Αναχώρηση στις HH:MM» (/v2/plan?after=).
   let departAt = $state<string | null>(null);
@@ -513,6 +495,28 @@
   // loading: asked, no answer yet; ok: timed trips to show; none: the backend has none (or failed): the lines show.
   const planState = $derived<"off" | "loading" | "ok" | "none">(
     !planKey ? "off" : plan?.key === planKey ? (!planRows.length ? "none" : ready ? "ok" : "loading") : planFail === planKey ? "none" : "loading");
+  // Static stop-index routes: skipped while /v2/plan is loading so the initial frame does not stall.
+  const trips = $derived(
+    busOn && data && from && to && relation === "far" && planState !== "loading"
+      ? findTrips(data.ix, from.pts, to.pts, radius, data.known)
+      : null,
+  );
+  // With one change: when no line goes without, or a change saves 10 minutes.
+  const xfers = $derived.by((): TripTransfer[] => {
+    if (!data || !from || !to || !trips) return [];
+    const best = trips[0]?.min ?? Infinity;
+    return findTransfers(data.ix, from.pts, to.pts, radius, data.known).filter(x => x.min + 10 < best);
+  });
+  // A and B on the map whenever both ends are set (again after a reopen); "any metro station" is the
+  // station of the best trip.
+  const toPt = $derived.by((): Pt | null => {
+    if (!to) return null;
+    if (!anyEnd) return centre(to.pts);
+    const t = trips?.find(x => x.line === picked) ?? trips?.[0], x = xfers.find(y => xkey(y) === picked);
+    const k = x ? x.legs[1].to : t?.variants[0].to ?? xfers[0]?.legs[1].to;
+    return k == null || !data ? null : stationAt(ptOf(k))?.pt ?? null;
+  });
+  $effect(() => { app.tripEnds = from && toPt && !samePoint ? { from: centre(from.pts), to: toPt } : null; });
   const walkCard = $derived.by((): { m: number; min: number } | null => {
     if (anyEnd || !from || !to) return null;
     if (plan?.r.walk_only) {

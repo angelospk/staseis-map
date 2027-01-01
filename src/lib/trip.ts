@@ -28,7 +28,21 @@ export const XFER_M = 250;
 export const XFER_MIN = 5; // waiting for the second bus
 const CLUSTER_M = 800;
 
-const nearest = (p: Pt, pts: Pt[]) => Math.min(...pts.map(q => distM(p, q)));
+function nearest(p: Pt, pts: Pt[]): number {
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const d = distM(p, pts[i]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function endsWithin(from: Pt[], to: Pt[], radius: number): boolean {
+  for (let i = 0; i < from.length; i++) {
+    if (nearest(from[i], to) < radius) return true;
+  }
+  return false;
+}
 
 export const centre = (pts: Pt[]): Pt =>
   [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
@@ -136,26 +150,24 @@ function cumulative(ix: TripIndex, line: string, id: string, seq: number[]): num
 // fewest stops. Lines come best first; `known` (the current line list) leaves out lines the index has
 // but OASA dropped.
 export function findTrips(ix: TripIndex, from: Pt[], to: Pt[], radius = WALK_M, known?: Set<string>): TripLine[] {
-  if (Math.min(...from.map(p => nearest(p, to))) < radius) return [];   // close enough to walk
-  const dFrom = new Map<number, number>(), dTo = new Map<number, number>();
-  const d = (cache: Map<number, number>, pts: Pt[], k: number) => {
-    let v = cache.get(k);
-    if (v == null) cache.set(k, (v = nearest([ix.s[k][1], ix.s[k][2]], pts)));
-    return v;
-  };
+  if (endsWithin(from, to, radius)) return [];   // close enough to walk
+  const fromStops = nearStops(ix, from, radius);
+  if (!fromStops.size) return [];
+  const toStops = nearStops(ix, to, radius);
+  if (!toStops.size) return [];
   const out: TripLine[] = [];
-  for (const [line, vs] of Object.entries(ix.l)) {
-    if (known && !known.has(line)) continue;
+  for (const line of candidateLinesBoth(ix, fromStops, toStops, known)) {
+    const vs = ix.l[line];
     const variants: TripVariant[] = [];
     for (const [id, seq] of Object.entries(vs)) {
       let cum: number[] | null = null;
       let best: TripVariant | null = null;
       for (let i = 0; i < seq.length; i++) {
-        const a = d(dFrom, from, seq[i]);
-        if (a > radius) continue;
+        const a = fromStops.get(seq[i]);
+        if (a == null) continue;
         for (let j = i + 1; j < seq.length; j++) {
-          const b = d(dTo, to, seq[j]);
-          if (b > radius) continue;
+          const b = toStops.get(seq[j]);
+          if (b == null) continue;
           cum ??= cumulative(ix, line, id, seq);
           const ride = cum[j] - cum[i], min = walkMin(a + b) + ride / RIDE_MPM;
           if (!best || min < best.min || (min === best.min && j - i < best.stops))
@@ -187,7 +199,7 @@ export function legTrip(a: TripLeg): TripLine {
 }
 
 // Stops in a grid of XFER_M cells, cached per index: the stops near a stop without looking at all.
-interface Grid { cell: (lat: number, lon: number) => [number, number]; at: Map<number, number[]> }
+interface Grid { cell: (lat: number, lon: number) => [number, number]; at: Map<number, number[]>; dLat: number; dLon: number }
 const cellKey = (r: number, c: number) => r * 1_048_576 + c;
 const grids = new WeakMap<TripIndex, Grid>();
 function gridOf(ix: TripIndex): Grid {
@@ -203,32 +215,129 @@ function gridOf(ix: TripIndex): Grid {
     const list = at.get(key);
     if (list) list.push(k); else at.set(key, [k]);
   });
-  grids.set(ix, (g = { cell, at }));
+  grids.set(ix, (g = { cell, at, dLat, dLon }));
   return g;
+}
+
+// Inverted stop-to-lines index, cached per TripIndex, preserving Object.entries(ix.l) order.
+interface StopLines { lines: string[]; byStop: number[][] }
+const stopLinesCache = new WeakMap<TripIndex, StopLines>();
+function stopLinesOf(ix: TripIndex): StopLines {
+  let idx = stopLinesCache.get(ix);
+  if (idx) return idx;
+  const lines = Object.keys(ix.l);
+  const byStop: number[][] = Array.from({ length: ix.s.length }, () => []);
+  for (let li = 0; li < lines.length; li++) {
+    const vs = ix.l[lines[li]];
+    for (const seq of Object.values(vs)) {
+      for (let i = 0; i < seq.length; i++) {
+        const list = byStop[seq[i]];
+        if (list && list[list.length - 1] !== li) list.push(li);
+      }
+    }
+  }
+  stopLinesCache.set(ix, (idx = { lines, byStop }));
+  return idx;
+}
+
+// Every stop within `radius` metres of any point in `pts`, mapped to its minimum distance.
+function nearStops(ix: TripIndex, pts: Pt[], radius: number): Map<number, number> {
+  const out = new Map<number, number>();
+  if (radius < 0 || !pts.length || !ix.s.length) return out;
+  const { at, dLat, dLon } = gridOf(ix);
+  const deltaLat = (radius + 1) / 111_320;
+  for (let p = 0; p < pts.length; p++) {
+    const q = pts[p];
+    const maxLat = Math.min(89.9, Math.abs(q[0]) + deltaLat);
+    const deltaLon = deltaLat / Math.cos((maxLat * Math.PI) / 180);
+    const r0 = Math.floor((q[0] - deltaLat) / dLat);
+    const r1 = Math.floor((q[0] + deltaLat) / dLat);
+    const c0 = Math.floor((q[1] - deltaLon) / dLon);
+    const c1 = Math.floor((q[1] + deltaLon) / dLon);
+    if ((r1 - r0 + 1) * (c1 - c0 + 1) > ix.s.length) {
+      for (let k = 0; k < ix.s.length; k++) {
+        const s = ix.s[k];
+        const d = distM([s[1], s[2]], q);
+        if (d <= radius) {
+          const prev = out.get(k);
+          if (prev == null || d < prev) out.set(k, d);
+        }
+      }
+      continue;
+    }
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const list = at.get(cellKey(r, c));
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const k = list[i];
+          const s = ix.s[k];
+          const d = distM([s[1], s[2]], q);
+          if (d <= radius) {
+            const prev = out.get(k);
+            if (prev == null || d < prev) out.set(k, d);
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function candidateLines(ix: TripIndex, stops: Map<number, number>, known?: Set<string>): string[] {
+  const { lines, byStop } = stopLinesOf(ix);
+  const hit = new Uint8Array(lines.length);
+  for (const k of stops.keys()) {
+    const ls = byStop[k];
+    if (!ls) continue;
+    for (let i = 0; i < ls.length; i++) hit[ls[i]] = 1;
+  }
+  const out: string[] = [];
+  for (let li = 0; li < lines.length; li++) {
+    if (hit[li] && (!known || known.has(lines[li]))) out.push(lines[li]);
+  }
+  return out;
+}
+
+function candidateLinesBoth(ix: TripIndex, a: Map<number, number>, b: Map<number, number>, known?: Set<string>): string[] {
+  const { lines, byStop } = stopLinesOf(ix);
+  const hit = new Uint8Array(lines.length);
+  for (const k of a.keys()) {
+    const ls = byStop[k];
+    if (!ls) continue;
+    for (let i = 0; i < ls.length; i++) hit[ls[i]] |= 1;
+  }
+  for (const k of b.keys()) {
+    const ls = byStop[k];
+    if (!ls) continue;
+    for (let i = 0; i < ls.length; i++) hit[ls[i]] |= 2;
+  }
+  const out: string[] = [];
+  for (let li = 0; li < lines.length; li++) {
+    if (hit[li] === 3 && (!known || known.has(lines[li]))) out.push(lines[li]);
+  }
+  return out;
 }
 
 // Trips with one change: a first line from near the start, then on foot (at most XFER_M) to a stop of
 // another line that gets off near the end. Per pair of lines the quickest; the first few overall.
 export function findTransfers(ix: TripIndex, from: Pt[], to: Pt[], radius = WALK_M, known?: Set<string>, max = 3): TripTransfer[] {
-  if (Math.min(...from.map(p => nearest(p, to))) < radius) return [];   // close enough to walk
-  const pt = (k: number): Pt => [ix.s[k][1], ix.s[k][2]];
-  const dFrom = new Map<number, number>(), dTo = new Map<number, number>();
-  const d = (cache: Map<number, number>, pts: Pt[], k: number) => {
-    let v = cache.get(k);
-    if (v == null) cache.set(k, (v = nearest(pt(k), pts)));
-    return v;
-  };
+  if (endsWithin(from, to, radius)) return [];   // close enough to walk
+  const fromStops = nearStops(ix, from, radius);
+  if (!fromStops.size) return [];
+  const toStops = nearStops(ix, to, radius);
+  if (!toStops.size) return [];
   const leg = (line: string, id: string, seq: number[], cum: number[], i: number, j: number): TripLeg =>
     ({ line, id, i, j, from: seq[i], to: seq[j], stops: j - i, ride: cum[j] - cum[i] });
 
   // First leg: the quickest way to each stop, per line.
   interface Arrival { cost: number; walk: number; leg: TripLeg }
   const arrivals = new Map<number, Map<string, Arrival>>();
-  for (const [line, vs] of Object.entries(ix.l)) {
-    if (known && !known.has(line)) continue;
+  for (const line of candidateLines(ix, fromStops, known)) {
+    const vs = ix.l[line];
     for (const [id, seq] of Object.entries(vs)) {
       let cum: number[] | null = null;
-      let bestI = -1, bestV = Infinity;   // over boardings so far: walk minutes minus the ride to them
+      let bestI = -1, bestV = Infinity, bestWalk = 0;   // over boardings so far: walk minutes minus the ride to them
       for (let j = 0; j < seq.length; j++) {
         if (bestI >= 0) {
           cum ??= cumulative(ix, line, id, seq);
@@ -236,12 +345,12 @@ export function findTransfers(ix: TripIndex, from: Pt[], to: Pt[], radius = WALK
           let m = arrivals.get(seq[j]);
           if (!m) arrivals.set(seq[j], (m = new Map()));
           const had = m.get(line);
-          if (!had || cost < had.cost) m.set(line, { cost, walk: d(dFrom, from, seq[bestI]), leg: leg(line, id, seq, cum, bestI, j) });
+          if (!had || cost < had.cost) m.set(line, { cost, walk: bestWalk, leg: leg(line, id, seq, cum, bestI, j) });
         }
-        const a = d(dFrom, from, seq[j]);
-        if (a <= radius) {
+        const a = fromStops.get(seq[j]);
+        if (a != null) {
           cum ??= cumulative(ix, line, id, seq);
-          if (walkMin(a) - cum[j] / RIDE_MPM < bestV) { bestV = walkMin(a) - cum[j] / RIDE_MPM; bestI = j; }
+          if (walkMin(a) - cum[j] / RIDE_MPM < bestV) { bestV = walkMin(a) - cum[j] / RIDE_MPM; bestI = j; bestWalk = a; }
         }
       }
     }
@@ -249,34 +358,47 @@ export function findTransfers(ix: TripIndex, from: Pt[], to: Pt[], radius = WALK
   if (!arrivals.size) return [];
 
   // Second leg: from each boarding stop, the quickest way to the end; joined to the first legs that
-  // arrive within walking distance.
-  const { cell, at } = gridOf(ix);
+  // arrive within walking distance. Index only stops that have arrivals so pass 2 skips empty cells.
+  const { dLat, dLon } = gridOf(ix);
+  const arrivalCells = new Map<number, number[]>();
+  for (const m of arrivals.keys()) {
+    const s = ix.s[m];
+    const key = cellKey(Math.floor(s[1] / dLat), Math.floor(s[2] / dLon));
+    const list = arrivalCells.get(key);
+    if (list) list.push(m); else arrivalCells.set(key, [m]);
+  }
+  for (const list of arrivalCells.values()) if (list.length > 1) list.sort((a, b) => a - b);
+
   const best = new Map<string, TripTransfer>();
-  for (const [line, vs] of Object.entries(ix.l)) {
-    if (known && !known.has(line)) continue;
+  for (const line of candidateLines(ix, toStops, known)) {
+    const vs = ix.l[line];
     for (const [id, seq] of Object.entries(vs)) {
       let cum: number[] | null = null;
-      let g = Infinity, gJ = -1;   // over alightings after the stop: walk minutes plus the ride to them
+      let g = Infinity, gJ = -1, gWalk = 0;   // over alightings after the stop: walk minutes plus the ride to them
       for (let i = seq.length - 2; i >= 0; i--) {
-        const b = d(dTo, to, seq[i + 1]);
-        if (b <= radius) {
+        const b = toStops.get(seq[i + 1]);
+        if (b != null) {
           cum ??= cumulative(ix, line, id, seq);
-          if (walkMin(b) + cum[i + 1] / RIDE_MPM < g) { g = walkMin(b) + cum[i + 1] / RIDE_MPM; gJ = i + 1; }
+          if (walkMin(b) + cum[i + 1] / RIDE_MPM < g) { g = walkMin(b) + cum[i + 1] / RIDE_MPM; gJ = i + 1; gWalk = b; }
         }
         if (gJ < 0) continue;
-        const [r, c] = cell(ix.s[seq[i]][1], ix.s[seq[i]][2]);
+        const si = ix.s[seq[i]];
+        const r = Math.floor(si[1] / dLat), c = Math.floor(si[2] / dLon);
         for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-          for (const m of at.get(cellKey(r + dr, c + dc)) ?? []) {
-            const arr = arrivals.get(m);
-            if (!arr) continue;
-            const x = distM(pt(m), pt(seq[i]));
+          const list = arrivalCells.get(cellKey(r + dr, c + dc));
+          if (!list) continue;
+          for (let li = 0; li < list.length; li++) {
+            const m = list[li];
+            const sm = ix.s[m];
+            const x = Math.hypot((sm[2] - si[2]) * Math.cos((sm[1] * Math.PI) / 180), sm[1] - si[1]) * 111_320;
             if (x > XFER_M) continue;
+            const arr = arrivals.get(m)!;
             for (const [line1, a] of arr) {
               if (line1 === line) continue;
               const min = a.cost + walkMin(x) + XFER_MIN + g - cum![i] / RIDE_MPM;
               const key = `${line1}\n${line}`, had = best.get(key);
               if (!had || min < had.min)
-                best.set(key, { legs: [a.leg, leg(line, id, seq, cum!, i, gJ)], walk: a.walk + d(dTo, to, seq[gJ]), xfer: x, min });
+                best.set(key, { legs: [a.leg, leg(line, id, seq, cum!, i, gJ)], walk: a.walk + gWalk, xfer: x, min });
             }
           }
         }
