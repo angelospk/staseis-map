@@ -211,20 +211,24 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
     for (const h of hs) b = Math.max(b, h.getBoundingClientRect().bottom - top);
     return b + 10;
   };
+  let safeTop = measureSafeTop();
+  let capped = false;
+  let naturalAtMax = false;
+  let suppressRo = false;
+  let suppressTimer: ReturnType<typeof setTimeout> | undefined;
   const atMax = () => {
+    if (capped) return naturalAtMax;
     const mh = parseFloat(getComputedStyle(node).maxHeight);
     return Number.isFinite(mh) && node.offsetHeight >= mh - 1;
   };
-  let safeTop = measureSafeTop();
-  let capped = false;
-  let suppressRo = false;
   const bottomNow = () => {
     if (typeof getComputedStyle !== "function") return 0;
     const b = parseFloat(getComputedStyle(node).bottom);
     return Number.isFinite(b) ? b : 0;
   };
   const releaseSuppress = () => {
-    setTimeout(() => { suppressRo = false; }, 0);
+    if (suppressTimer !== undefined) clearTimeout(suppressTimer);
+    suppressTimer = setTimeout(() => { suppressRo = false; suppressTimer = undefined; }, 0);
   };
   // At the fully open place, cap the sheet's height instead of translating it down: the top strip stays
   // clear and the foot stays on screen (content scrolls inside). Keep the visual top fixed while toggling.
@@ -234,6 +238,7 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
     if (on) {
       const available = fullCapHeight(innerHeight, bottomNow(), safeTop);
       if (!(available > 0) || node.offsetHeight <= available + 0.5) return;
+      naturalAtMax = atMax();
       suppressRo = true;
       node.style.maxHeight = `${Math.round(available)}px`;
       capped = true;
@@ -251,15 +256,26 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
   const remeasureTop = () => {
     safeTop = measureSafeTop();
     if (!o.on || typeof innerHeight !== "number") return;
-    if (capped) {
+    if (place === "full") {
+      // Re-measure uncapped so a tighter stylesheet max-height is respected and shrunk viewports re-cap.
+      suppressRo = true;
+      node.style.maxHeight = "";
+      capped = false;
+      naturalAtMax = atMax();
       const available = fullCapHeight(innerHeight, bottomNow(), safeTop);
-      if (available > 0) {
-        suppressRo = true;
+      if (available > 0 && node.offsetHeight > available + 0.5) {
         node.style.maxHeight = `${Math.round(available)}px`;
-        releaseSuppress();
+        capped = true;
       }
+      releaseSuppress();
+    } else if (capped) {
+      suppressRo = true;
+      node.style.maxHeight = "";
+      capped = false;
+      releaseSuppress();
     }
     const ps = places(), r = resolve(ps, place);
+    settleAt(r);
     stop();
     put(ps[r] ?? 0);
   };
@@ -334,6 +350,7 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
     },
     destroy() {
       stop(); ro?.disconnect();
+      if (suppressTimer !== undefined) clearTimeout(suppressTimer);
       node.style.maxHeight = "";
       if (typeof window !== "undefined") window.removeEventListener("resize", remeasureTop);
       while (bound.length) bound.pop()!.destroy(); clearTop();
