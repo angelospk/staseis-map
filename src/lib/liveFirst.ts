@@ -1,10 +1,9 @@
 // The planner's answer is the timetable (/v2/plan). Where a bus is tracked, its real time takes the
 // timetable's place: the live arrivals of the boarding stops move each trip, and trips with tracked buses
 // come first. Metro, tram and suburban stay on the timetable. Pure: no fetch, no DOM.
-import { isRailMode, rankPlans, rideKind, type Itinerary, type PlanLeg } from "./plan";
-import { fold } from "./search";
+import { isRailMode, matchesLiveRide, rankPlans, rideKind, type Itinerary, type PlanLeg, type PlannerArrival } from "./plan";
 
-export interface Arrival { line: string; at: number; source: string; run?: string | null; headsign?: string | null }
+export type Arrival = PlannerArrival;
 
 // `key` is the planner's own times: it stays while the live times move.
 export type LiveItinerary = Itinerary & { key: string };
@@ -43,6 +42,8 @@ function adjust(it: Itinerary, boards: Record<string, readonly Arrival[]>, nowS:
   const walkIn = it.legs.slice(0, first).reduce((s, l) => s + (l.arrive_at - l.depart_at), 0);
   let ready = nowS + walkIn;   // when the rider can be at the next boarding
   const legs: PlanLeg[] = [];
+  let rideIndex = 0;
+  let liveBefore = false;
   for (let n = first; n < it.legs.length; n++) {
     const l = it.legs[n], dur = l.arrive_at - l.depart_at;
     if (l.kind !== "ride") {
@@ -51,21 +52,24 @@ function adjust(it: Itinerary, boards: Record<string, readonly Arrival[]>, nowS:
       ready = depart + dur;
       continue;
     }
-    const slot = `${path}#${n}`;
-    const lines = [l.line, ...(l.alt_lines ?? [])];
-    const after = Math.max(ready - GRACE_S, (taken.get(slot) ?? -Infinity) + 1);
+    const slot = `${path}#${rideIndex++}`;
+    // A little early is useful only for the first boarding, while the rider is still walking
+    // to the route. A transfer cannot use a bus that leaves before the rider reaches the stop.
+    const grace = n === first ? GRACE_S : 0;
+    const after = Math.max(ready - grace, (taken.get(slot) ?? -Infinity) + 1);
     const planned = Math.max(l.depart_at, ready);
     const live = isBus(l) && l.from.stop
-      ? (boards[l.from.stop] ?? []).filter(a => a.source === "live" && lines.includes(a.line) && a.at >= after && a.at <= planned + FAR_S
-          && (!a.headsign || !l.headsign || fold(a.headsign) === fold(l.headsign))).sort((a, b) => a.at - b.at)[0]
+      ? (boards[l.from.stop] ?? []).filter(a => a.at >= after && a.at <= planned + FAR_S && matchesLiveRide(l, a))
+          .sort((a, b) => a.at - b.at)[0]
       : undefined;
-    // The first boarding keeps its planned time without a live bus: the walk can start later.
-    const depart = live ? live.at : n === first ? l.depart_at : planned;
+    // Allow time for the walk when the first bus was just due, before looking up the next ride.
+    // Moving the whole trip afterwards would also move the connection's tracked departure.
+    const depart = live ? (n === first && live.at < nowS ? ready : live.at) : n === first ? l.depart_at : planned;
     if (live) taken.set(slot, live.at);
     const swap = live && live.line !== l.line
       ? {
           line: live.line,
-          alt_lines: lines.filter((x): x is string => !!x && x !== live.line),
+          alt_lines: [l.line, ...(l.alt_lines ?? [])].filter((x): x is string => !!x && x !== live.line),
           ...(live.headsign ? { headsign: live.headsign } : {}),
           ...(live.run ? { run: live.run } : {}),
         }
@@ -73,7 +77,10 @@ function adjust(it: Itinerary, boards: Record<string, readonly Arrival[]>, nowS:
     // A later ride with no tracker that has left before the rider gets there: the next one's time is not known.
     // Metro and tram come often enough to take the next one as read; a bus and a suburban train do not.
     const kind = rideKind(l.mode ?? "");
-    const missed = !live && n !== first && kind !== "metro" && kind !== "tram" && ready > l.depart_at + GRACE_S;
+    const transferGrace = kind === "bus" && liveBefore ? 0 : GRACE_S;
+    const missed = !live && n !== first && kind !== "metro" && kind !== "tram"
+      && ready > l.depart_at + transferGrace;
+    if (live) liveBefore = true;
     legs.push({ ...l, ...swap, depart_at: depart, arrive_at: depart + dur, source: live ? "live" : "timetable", ...(missed && { missed }) });
     ready = depart + dur;
   }
