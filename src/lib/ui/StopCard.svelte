@@ -491,11 +491,16 @@
     .card.peek > :not(header, :global(.grab)) { visibility: hidden; }
   }
   @container app (max-width: 16rem) {
-    header { justify-content: flex-end; }
+    /* 200% text on a 320 px phone: tighten vertical gaps so the header, actions and first ETA fit
+       inside the card below the top map-controls/credits strip. */
+    .card { padding-top: 6px; }
+    header { justify-content: flex-end; margin-bottom: 2px; }
     .t { order: 1; flex: 1 0 100%; }
     h2 { -webkit-line-clamp: none; line-clamp: none; }
+    .sub { margin-top: 0; }
     .across { white-space: normal; text-align: left; }
-    .acts { flex-direction: column; }
+    .acts { flex-direction: column; gap: 2px; margin-bottom: 2px; }
+    .fresh { margin-bottom: 0; }
     .acts button { white-space: normal; text-align: left; justify-content: flex-start; padding-block: 8px; }
     .seg { flex-direction: column; border-radius: var(--r-md); }
     .seg button { min-height: 44px; }
