@@ -135,16 +135,17 @@ test("2. a stop row opens its «Στάση …» card focused; Escape returns to
   await expect(page.locator(".area-skip")).toBeFocused();
 });
 
-test("3. a vehicle row opens its card focused, with the same line and id as the row key", async ({ page, net }) => {
+test("3. a bus row opens its card focused, with the same line and id as the row key", async ({ page, net }) => {
   await net.replay("athens-search");
   await denyGps(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/athens/");
   await openArea(page);
-  await expect.poll(() => vehiclesList(page).count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
-  const row = vehiclesList(page).first();
+  // Suburban trains can load before the bus tile and keep the first row.
+  const row = page.locator('ul[aria-labelledby="area-vehicles"] > li > button[data-key^="v:"]').first();
+  await expect(row).toBeVisible({ timeout: 10_000 });
   const key = (await row.getAttribute("data-key"))!;
-  expect(key).toMatch(/^v:/);
+  expect(key).toMatch(/^v:[^/]+\/.+$/);
   const [line, id] = key.slice(2).split("/");
   await row.scrollIntoViewIfNeeded();
   await row.focus();
