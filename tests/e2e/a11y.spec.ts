@@ -150,50 +150,75 @@ test.describe("mobile target sizes (320x640)", () => {
     expect(stopBox!.width).toBeGreaterThanOrEqual(24);
   });
 
-  test("occluded attribution and tool rail hide behind open mobile sheets and return on peek/close", async ({ page, net }) => {
+  test("tool rail hides behind expanded mobile sheets while map attribution stays visible and reachable above them", async ({ page, net }) => {
     await net.replay("athens-line");
     await page.goto("/athens/line/oasa-040");
 
     const attrib = page.locator(".maplibregl-ctrl-attrib-button");
+    const attribBox = page.locator(".maplibregl-ctrl-attrib");
     const helpBtn = page.locator('button[aria-controls="pop-help"]');
     const rail = page.locator('.rail[role="toolbar"]');
     const card = page.locator("section.card");
 
-    // Open line-card: attribution and tool rail are hidden behind the sheet.
+    const expectAttribReachableAboveSheet = async () => {
+      await expect(attrib).toBeVisible();
+      const [aRect, cRect] = await Promise.all([attrib.boundingBox(), card.boundingBox()]);
+      expect(aRect).not.toBeNull();
+      expect(cRect).not.toBeNull();
+      expect(aRect!.width).toBeGreaterThanOrEqual(24);
+      expect(aRect!.height).toBeGreaterThanOrEqual(24);
+      expect(aRect!.y + aRect!.height).toBeLessThanOrEqual(cRect!.y);
+      // Verify the © button is not covered by another element at its center.
+      const hitIsAttrib = await attrib.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return hit === el || el.contains(hit);
+      });
+      expect(hitIsAttrib).toBe(true);
+    };
+
+    // Open line-card: tool rail hides behind the sheet, attribution stays visible and reachable above it.
     await expect(page.getByText("Σκαλάκια")).toBeVisible();
-    await expect(attrib).toBeHidden();
     await expect(helpBtn).toBeHidden();
     await expect(rail).toBeHidden();
+    await expectAttribReachableAboveSheet();
 
-    // Collapse line-card to .peek: tool rail returns while attribution stays hidden.
+    // Tapping © while line-card is open toggles the map credits panel cleanly.
+    const wasOpen = await attribBox.evaluate(el => el.classList.contains("maplibregl-compact-show"));
+    await attrib.click();
+    if (wasOpen) await expect(attribBox).not.toHaveClass(/\bmaplibregl-compact-show\b/);
+    else await expect(attribBox).toHaveClass(/\bmaplibregl-compact-show\b/);
+    await attrib.click();
+
+    // Collapse line-card to .peek: tool rail returns and attribution stays visible above .peek.
     const grab = card.locator("button.grab");
     await grab.tap();
     if (!(await card.evaluate(el => el.classList.contains("peek")))) await grab.tap();
     await expect(card).toHaveClass(/\bpeek\b/);
     await expect(rail).toBeVisible();
     await expect(helpBtn).toBeVisible();
-    await expect(attrib).toBeHidden();
+    await expectAttribReachableAboveSheet();
 
-    // Re-expand and open stop-card: attribution and tool rail are hidden again.
+    // Re-expand and open stop-card: tool rail hides again, attribution stays visible above stop-card.
     await grab.tap();
     await expect(card).not.toHaveClass(/\bpeek\b/);
     await page.getByRole("button", { name: "Σκαλάκια" }).first().click();
     await expect(page.locator('section.card[aria-label^="Στάση"]')).toBeVisible();
-    await expect(attrib).toBeHidden();
     await expect(helpBtn).toBeHidden();
+    await expectAttribReachableAboveSheet();
 
-    // Closing the sheet restores both controls.
+    // Closing the sheet restores the tool rail and keeps attribution visible.
     await page.getByRole("button", { name: "Κλείσιμο" }).first().click();
     await expect(card).toHaveCount(0);
     await expect(attrib).toBeVisible();
     await expect(helpBtn).toBeVisible();
 
-    // Open vehicle-card: attribution and tool rail are hidden, then restored on close.
+    // Open vehicle-card: tool rail hides, attribution stays visible above vehicle-card, then rail restores on close.
     await net.replay("patras-line");
     await page.goto("/patras/?line=pat%3A609&vehicle=pat%3A1617832451471360652");
     await expect(page.getByText("Πιθανό δρομολόγιο 19:35")).toBeVisible();
-    await expect(attrib).toBeHidden();
     await expect(helpBtn).toBeHidden();
+    await expectAttribReachableAboveSheet();
     await page.getByRole("button", { name: "Κλείσιμο" }).first().click();
     await expect(card).toHaveCount(0);
     await expect(attrib).toBeVisible();

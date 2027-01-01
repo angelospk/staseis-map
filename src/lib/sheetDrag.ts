@@ -158,11 +158,25 @@ export interface BottomSheet {
   onplace?: (p: Place) => void;
 }
 
+let activeSheet: HTMLElement | null = null;
+
 /** A bottom sheet on a phone: moved by its handles with a translateY between its places, the finger followed (past
  *  its ends, iOS's band), let go it springs to the place it was heading for. A sheet at its most gets room at the foot
  *  of its scrolling part (--sheet-room) as large as the part off the screen, so all of it can still be scrolled to. */
 export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
   let o = opts, want: Place = "half", place: Place = "half", y = 0, start = 0, stop = () => {}, key = opts.key;
+  const clearTop = () => {
+    if (activeSheet !== node) return;
+    activeSheet = null;
+    if (typeof document !== "undefined") document.documentElement.style.removeProperty("--sheet-top");
+  };
+  const syncTop = () => {
+    if (!o.on || typeof document === "undefined" || typeof innerHeight !== "number") return;
+    const r = node.getBoundingClientRect();
+    if (r.height <= 0) { clearTop(); return; }
+    activeSheet = node;
+    document.documentElement.style.setProperty("--sheet-top", `${Math.max(0, Math.round(innerHeight - r.top))}px`);
+  };
   const half = () => Math.min((typeof innerHeight === "number" ? innerHeight : 844) * 0.46, 420);
   const head = () => {
     const hs = node.querySelectorAll<HTMLElement>(o.handle);
@@ -182,6 +196,7 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
     y = to;
     node.style.transform = to ? `translateY(${to}px)` : "";
     node.style.setProperty("--sheet-room", atMax() && to > 0 ? `${Math.round(to)}px` : "0px");
+    syncTop();
   };
   const settleAt = (p: Place) => { if (p !== place) { place = p; o.onplace?.(p); } };
   const go = (p: Place, v = 0) => {
@@ -207,7 +222,7 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
   const key0 = (e: MouseEvent) => { if (e.detail === 0 && o.on) drag.tap!(); };
   const bind = () => {
     while (bound.length) bound.pop()!.destroy();
-    if (!o.on) { stop(); node.style.transform = ""; node.style.removeProperty("--sheet-room"); y = 0; settleAt("full"); return; }
+    if (!o.on) { stop(); node.style.transform = ""; node.style.removeProperty("--sheet-room"); clearTop(); y = 0; settleAt("full"); return; }
     for (const h of node.querySelectorAll<HTMLElement>(o.handle)) bound.push(sheetDrag(h, drag));
     const g = grab();
     if (g && !g.closest(o.handle)) bound.push(sheetDrag(g, drag));
@@ -232,6 +247,6 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
       if (next.key !== key) { key = next.key; want = "half"; if (o.on) go(want); }
       if (was !== o.on || o.on) bind();
     },
-    destroy() { stop(); ro?.disconnect(); while (bound.length) bound.pop()!.destroy(); },
+    destroy() { stop(); ro?.disconnect(); while (bound.length) bound.pop()!.destroy(); clearTop(); },
   };
 }
