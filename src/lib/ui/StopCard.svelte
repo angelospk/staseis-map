@@ -133,8 +133,8 @@
     const times = shown.length + also.length || (citybus && fallback.length);
     if (times && top) firstEta(landedOn(top.id) ? "link" : "card");
   });
-  const fresh = $derived(boardState({ offline, failed, loading: fromCache || !!board?.warming || (!!board?.refreshing && !groups.length), first: groups.map(g => g.times[0]),
-    scheduled: !!board?.arrivals.some(a => a.source === "schedule" && a.at * 1000 >= now) }));
+  const fresh = $derived(boardState({ offline, failed, loading: !!board?.warming || (!!board?.refreshing && !groups.length), first: groups.map(g => g.times[0]),
+    cached: fromCache, tripless: citybus, scheduled: !!board?.arrivals.some(a => a.source === "schedule" && a.at * 1000 >= now) }));
   const quiet = $derived(lines.filter(l => (showAll || mine.includes(l.line)) && !groups.some(g => g.line === l.line) && !fallback.some(u => u.line === l.line)));
   const big = (t: ArrivalTime) => (t.here ? "τώρα" : timeText(t));
   // Where a row's bus runs to: its variant's end from the map data (trips*.json d.h); on a loop, after the turn,

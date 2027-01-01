@@ -397,13 +397,16 @@ export function boardFallback(board: StopBoard, citybus: boolean, nowMs: number)
   return [...scheduled, ...usual];
 }
 
-// How fresh the stop card's board is: one label over its rows. first: the next bus of each row.
+// How fresh the stop card's board is: one label over its rows. first: the next bus of each row. est: a row with no
+// trip (estimate); tripless: the city's buses never carry a trip (citybus.gr), so est there is still a live GPS bus;
+// cached: an old board that has not refreshed yet.
 export type BoardState = "offline" | "failed" | "loading" | "live" | "estimate" | "timetable" | "empty";
-export function boardState(b: { offline: boolean; failed: boolean; loading: boolean; first: ArrivalTime[]; scheduled: boolean }): BoardState {
+export function boardState(b: { offline: boolean; failed: boolean; loading: boolean; first: ArrivalTime[]; scheduled: boolean; cached?: boolean; tripless?: boolean }): BoardState {
   if (b.offline) return "offline";
   if (b.failed) return "failed";
   if (b.loading) return "loading";
-  if (b.first.some(t => !isAged(t))) return "live";
+  if (b.cached && b.first.length) return "estimate";
+  if (b.first.some(t => (!t.est || b.tripless) && !isAged(t))) return "live";
   if (b.first.length) return "estimate";
   return b.scheduled ? "timetable" : "empty";
 }

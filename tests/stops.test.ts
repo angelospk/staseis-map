@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardState, BOARD_LABEL, isAged, arrivalGroups, etaSpoken, etaView, rangeText, timeText, toward, headTo, linesAt, busStopsFC, stopIndex, twins, alertLinesAt, arrivalNote, stopBack, mineFirst, boardLines, linesToWarm, usualRows, scheduleRows, boardFallback, signCode, type StopArrival, type Usual, type ArrivalGroup } from "../src/lib/stops";
+import { boardState, BOARD_LABEL, isAged, arrivalGroups, etaSpoken, etaView, rangeText, timeText, toward, headTo, linesAt, busStopsFC, stopIndex, twins, alertLinesAt, arrivalNote, stopBack, mineFirst, boardLines, linesToWarm, usualRows, scheduleRows, boardFallback, signCode, type StopArrival, type Usual, type ArrivalGroup, type ArrivalTime } from "../src/lib/stops";
 import range from "./fixtures/stop-range-v1.json";
 import type { TripIndex } from "../src/lib/trip";
 
@@ -316,6 +316,38 @@ describe("the age of a GPS fix on the stop card", () => {
     expect(state({ loading: true })).toBe("Φορτώνουν ακόμη");
     expect(state({ failed: true, loading: true })).toBe("Δεν ανανεώθηκε");
     expect(state({ offline: true, failed: true, loading: true })).toBe("Χωρίς σύνδεση");
+  });
+});
+
+describe("the board state with estimated rows and cached boards (app #171, web#189)", () => {
+  const at = (est = false, age?: number): ArrivalTime =>
+    ({ min: 5, vehicle: "v", late: 0, ...(est ? { est: true as const } : {}), ...(age != null ? { age } : {}) });
+  const state = (o: Partial<Parameters<typeof boardState>[0]> = {}) =>
+    BOARD_LABEL[boardState({ offline: false, failed: false, loading: false, first: [at(false, 20)], scheduled: false, ...o })];
+
+  it("a board whose only rows are estimates is never live; one fresh non-estimated row makes it live", () => {
+    expect(state({ first: [at(true, 20)] })).toBe("Εκτίμηση");
+    expect(state({ first: [at(true, 20), at(false, 20)] })).toBe("Ζωντανά");
+    expect(state({ first: [at(true, 20), at(false, 150)] })).toBe("Εκτίμηση");
+  });
+
+  it("a cached board with rows is an estimate even with a fresh fix; empty cached still falls through", () => {
+    expect(state({ first: [at(false, 20)], cached: true })).toBe("Εκτίμηση");
+    expect(state({ first: [at(false, 20)] })).toBe("Ζωντανά");
+    expect(state({ first: [], cached: true, scheduled: true })).toBe("Πρόγραμμα");
+    expect(state({ first: [], cached: true })).toBe("Ενημερώθηκε");
+  });
+
+  it("precedence: offline > failed > loading > cached/estimate", () => {
+    const fresh = [at(false, 20)];
+    expect(state({ offline: true, failed: true, loading: true, first: fresh, cached: true })).toBe("Χωρίς σύνδεση");
+    expect(state({ failed: true, loading: true, first: fresh, cached: true })).toBe("Δεν ανανεώθηκε");
+    expect(state({ loading: true, first: fresh, cached: true })).toBe("Φορτώνουν ακόμη");
+  });
+
+  it("citybus.gr rows never carry a trip, so an estimate mark there is still a live GPS bus", () => {
+    expect(state({ first: [at(true, 20)], tripless: true })).toBe("Ζωντανά");
+    expect(state({ first: [at(true, 20)], tripless: true, cached: true })).toBe("Εκτίμηση");
   });
 });
 
