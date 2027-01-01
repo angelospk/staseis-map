@@ -144,9 +144,13 @@ button, input { font: inherit; color: inherit; }
     border-radius: 22px;
   }
 }
-/* A phone: the map's credits above the bar at its foot (BottomBar), so they stay readable; hidden behind open sheets. */
+/* A phone: the map's credits above the bar at its foot (BottomBar), or above an open sheet, so they stay visible and reachable. */
 @media (max-width: 719px) {
   .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: calc(82px + env(safe-area-inset-bottom)); }
+  :root:not(:has(.mappick)):has(section.card:not(.bar)) .maplibregl-ctrl-bottom-right,
+  :root:not(:has(.mappick, .trip.folded, .follow-card)):has(section.card.bar) .maplibregl-ctrl-bottom-right {
+    bottom: clamp(calc(82px + env(safe-area-inset-bottom)), var(--sheet-top, 0px), calc(100dvh - 104px - env(safe-area-inset-top)));
+  }
 }
 /* «Ηλικία θέσης» (B4): "old" shows only a stale marker's age (it says why the marker is pale), "never" none. */
 .ages-old .vm:not(.stale) .age, .ages-never .vm .age { display: none; }
