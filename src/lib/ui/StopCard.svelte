@@ -345,12 +345,12 @@
       {#if quiet.length}
         {@const label = coverageKnown ? "Χωρίς λεωφορείο κοντά τώρα" : "Γραμμές της στάσης"}
         <div class="quiet" role="group" aria-label={label}>
-          <h4>{label}</h4>
+          <h3>{label}</h3>
           {#each quiet as l (l.line)}
             {@const c = app.lineColor(l.line)}
             {@const to = ix && i != null ? lineTowardAt(ix, l.line, i) : null}
-            <button type="button" class="q" aria-label="Γραμμή {l.line}{to ? ` προς ${titleCase(to)}` : ""}"
-              onclick={() => app.openLineAt(l.line, l.variants)}><LineChip label={l.line} bg={c.bg} fg={c.fg} />{#if to}<span class="qto">→ {titleCase(to)}</span>{/if}</button>
+            <button type="button" class="q"
+              onclick={() => app.openLineAt(l.line, l.variants)}><LineChip label={l.line} bg={c.bg} fg={c.fg} />{#if to}<span class="qto"><span aria-hidden="true">→</span> {titleCase(to)}</span>{/if}</button>
           {/each}
         </div>
       {/if}
@@ -439,7 +439,7 @@
   /* The lines with no bus near: compact badges in columns, so the arrivals above keep the attention. */
   .quiet { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 4px 12px; margin: 16px 0 0; }
   .quiet:not(:has(.qto)) { grid-template-columns: repeat(auto-fill, minmax(48px, max-content)); gap: 4px 8px; }
-  .quiet h4 { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .75rem; font-weight: 600; }
+  .quiet h3 { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .75rem; font-weight: 600; letter-spacing: normal; text-transform: none; }
   .quiet .q :global(.chip) { min-width: 40px; min-height: 24px; padding: 0 6px; border-radius: var(--r-xs); font-size: .8125rem; }
   .quiet .q { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 0; border: 0; background: none;
     color: var(--muted); font: inherit; font-size: .75rem; cursor: pointer; text-align: left; }

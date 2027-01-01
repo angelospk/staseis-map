@@ -478,7 +478,7 @@
                 {#each cityHits.slice(0, 3) as id (id)}
                   <div class="row" role="row" aria-selected="false">
                     <div class="cell-pick" role="gridcell">
-                      <button type="button" class="cityhit" onclick={() => changeCity(id)} aria-label="Αλλαγή πόλης: {CITIES[id].name}">
+                      <button type="button" class="cityhit" onclick={() => changeCity(id)}>
                         <span class="cityico"><Icon name="pin" size={22} /></span>
                         <span class="citytxt"><small>Πόλη · πάτα για αλλαγή πόλης</small><b>{CITIES[id].name}</b><span class="caps">{cityCapabilities(CITIES[id]).join(" · ")}</span></span>
                         <span class="chev" aria-hidden="true">›</span>

@@ -405,7 +405,7 @@ test("searching a city suggests switching to it and brings search back in the ne
   await openSearch(page);
   const input = page.getByLabel("Αναζήτηση γραμμής, στάσης ή μέρους");
   await input.fill("Πάτρα");
-  const hit = page.getByRole("button", { name: "Αλλαγή πόλης: Πάτρα" });
+  const hit = page.getByRole("button", { name: /Πόλη · πάτα για αλλαγή πόλης.*Πάτρα/ });
   await expect(hit).toBeVisible();
   await expect(hit).toContainText("Πόλη · πάτα για αλλαγή πόλης");
   await net.replay("patras-line");
@@ -475,7 +475,7 @@ test("a city hit is not a no-result", async ({ page, net }) => {
   const status = dialog.getByRole("status");
   await expect(status).toHaveText("1 αποτέλεσμα");
   await expectStatusHidden(status);
-  await expect(dialog.getByRole("button", { name: "Αλλαγή πόλης: Πάτρα" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Πόλη · πάτα για αλλαγή πόλης.*Πάτρα/ })).toBeVisible();
   await expect(dialog.getByText(/Τίποτα για/)).toHaveCount(0);
   await shot(page, "4-patra");
 });

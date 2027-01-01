@@ -81,7 +81,7 @@ test('an empty stop board confirms no buses only with current coverage', async (
   const noBus = card.getByText('Κανένα λεωφορείο καθ’ οδόν τώρα.');
   await expect(unknown).toBeVisible();
   await expect(noBus).toHaveCount(0);
-  await expect(card.getByRole('button', { name: /^Γραμμή 025/ })).toBeVisible();
+  await expect(card.getByRole('button', { name: /^025\b/ })).toBeVisible();
 
   net.answer(endpoint, board);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
