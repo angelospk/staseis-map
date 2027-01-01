@@ -18,7 +18,7 @@ import type { Bot, Button } from "./bot";
 
 export interface TgCity { code: string; name: string; bot: Bot }   // code: 3 letters; the first city is Athens
 export interface RouterState { offset: number; city?: Record<string, string> }   // chat → the code of its city
-export interface RouterDeps { cities: TgCity[]; save(s: RouterState): void }
+export interface RouterDeps { cities: TgCity[]; save(s: RouterState): void | Promise<void> }
 
 interface Msg { chat: { id: number; type: string }; text?: string }
 interface Callback { id: string; from: { id: number }; data?: string; message?: { chat: { id: number }; message_id: number } }
@@ -55,7 +55,7 @@ export class Router {
       }
       if (ok) {
         this.state.offset = Math.max(this.state.offset, u.update_id + 1);
-        try { this.d.save(this.state); } catch (e) { console.error("router save failed:", (e as Error).message); ok = false; }
+        try { await this.d.save(this.state); } catch (e) { console.error("router save failed:", (e as Error).message); ok = false; }
       }
       if (!ok) { this.state = before; this.pending = []; break; }
       for (const [method, body] of this.pending) this.athens.bot.out(method, body);
@@ -117,21 +117,21 @@ export class Router {
   }
 
   // Every city, none skipped: each one saves its own. "failed" if any could not.
-  private stopEverywhere(chat: number): "none" | "stopped" | "failed" {
-    const all = this.d.cities.map(c => c.bot.stopChat(chat));
+  private async stopEverywhere(chat: number): Promise<"none" | "stopped" | "failed"> {
+    const all = await Promise.all(this.d.cities.map(c => c.bot.stopChat(chat)));
     return all.includes("failed") ? "failed" : all.includes("stopped") ? "stopped" : "none";
   }
 
   // False when a city could not save: no answer, and the update comes again.
-  private stop(chat: number): boolean {
-    const r = this.stopEverywhere(chat);
+  private async stop(chat: number): Promise<boolean> {
+    const r = await this.stopEverywhere(chat);
     if (r === "failed") return false;
     this.say(chat, r === "stopped" ? "Σταμάτησαν όλες οι ειδοποιήσεις." : "Δεν είχες ειδοποιήσεις.");
     return true;
   }
 
-  private stopAll(q: Callback): boolean {
-    const user = q.from.id, r = this.stopEverywhere(user);
+  private async stopAll(q: Callback): Promise<boolean> {
+    const user = q.from.id, r = await this.stopEverywhere(user);
     if (r === "failed") return false;
     if (r === "stopped" && q.message && q.message.chat.id === user)
       this.out("editMessageReplyMarkup", { chat_id: user, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
