@@ -486,7 +486,7 @@
     /* GreekCaptain's fork: it floats 8 px in, rounded all round; as tall as its content, at most the screen. */
     .card { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; border-radius: var(--r-xl);
       padding: 14px 16px calc(14px + var(--sheet-room, 0px));
-      max-height: calc(100dvh - 104px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+      max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
     header { touch-action: none; }
     .card.peek > :not(header, :global(.grab)) { visibility: hidden; }
   }

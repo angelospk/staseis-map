@@ -190,7 +190,16 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
     const mh = parseFloat(getComputedStyle(node).maxHeight);
     return Number.isFinite(mh) && node.offsetHeight >= mh - 1;
   };
-  const places = () => sheetPlaces(node.offsetHeight, head(), half(), atMax());
+  const TOP_GAP = 96; // keep the map's search, locate and credit controls clear of a fully expanded sheet
+  const places = () => {
+    const ps = sheetPlaces(node.offsetHeight, head(), half(), atMax());
+    if (typeof innerHeight === "number" && typeof getComputedStyle === "function") {
+      const bottom = parseFloat(getComputedStyle(node).bottom);
+      const naturalTop = innerHeight - (Number.isFinite(bottom) ? bottom : 0) - node.offsetHeight;
+      ps.full = Math.max(0, TOP_GAP - naturalTop);
+    }
+    return ps;
+  };
   const resolve = (p: Places, w: Place): Place => (p[w] != null ? w : w === "half" ? "full" : p.peek != null ? "peek" : "full");
   const put = (to: number) => {
     y = to;
@@ -208,9 +217,9 @@ export function bottomSheet(node: HTMLElement, opts: BottomSheet) {
   const drag: SheetDrag = {
     ignore: "button:not(.grab), a, input, select",
     start: () => { stop(); start = y; },
-    move: dy => { const ps = places(); put(rubber(start + dy, 0, ps.peek ?? 0)); },
+    move: dy => { const ps = places(); put(rubber(start + dy, ps.full ?? 0, ps.peek ?? 0)); },
     end: (dy, v) => {
-      const ps = places(), at = rubber(start + dy, 0, ps.peek ?? 0);
+      const ps = places(), at = rubber(start + dy, ps.full ?? 0, ps.peek ?? 0);
       put(at);
       want = pickDetent(ps as Record<Place, number>, at, v);
       go(want, v);
