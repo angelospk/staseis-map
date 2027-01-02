@@ -25,7 +25,7 @@
 // changed: a crash in between gets the updates again from Telegram.
 
 import { alertKey, AlertWatch, alertTitle, approaching, hitText, legacyAlertKeys, MAX_FIX_AGE_S, pastStop, type AlertSpec } from "../src/lib/alerts";
-import { upcomingStops } from "../src/lib/eta";
+import { projectVehicle, stopEtaAt, type ProjectedCandidate } from "../src/lib/eta";
 import type { ApnsEnv, ApnsPush, ApnsSend } from "./apns";
 import { cardState, changedText, endState, hitAlert, passedState, pushTitle, ruleHitAlert, type CardBus, type CardState, type Lang, type RuleHit } from "./apnsCard";
 import { alertHitWording } from "../src/lib/alerts";
@@ -224,7 +224,7 @@ export class Bot {
   private boards = new Map<string, { at: number; b: Promise<StopBoard | null> }>();
   private lastBoard = new Map<number, number>();   // chat → its last 🔄
   private tasks = new Set<Promise<void>>();        // board work that runs apart from handle()
-  private lastLive = new Map<string, { live: LineLive; stat: LineStatic; nowS: number }>();   // a line's last poll: the cards of alerts on several lines
+  private lastLive = new Map<string, { live: LineLive; stat: LineStatic; nowS: number; etaCache: SnapshotEtaCache }>();   // a line's last poll: the cards of alerts on several lines
   private cards = new Map<string, { state: CardState; json: string; at: number; vehicle?: string; start?: number }>();   // alert → its Live Activity's last state
 
   constructor(private d: BotDeps, saved?: BotState) {
@@ -1009,7 +1009,8 @@ export class Bot {
 
   private async check(line: string, live: LineLive, stat: LineStatic, nowS: number) {
     return this.mutate(async () => {
-      this.lastLive.set(line, { live, stat, nowS });
+      const etaCache = createSnapshotEtaCache();
+      this.lastLive.set(line, { live, stat, nowS, etaCache });
       const out: { a: SavedAlert; h: RuleHit; name: string; text: string; title?: string; body?: string; url?: string }[] = [];
       const cards: SavedAlert[] = [];
       const done: { a: SavedAlert; passed: boolean }[] = [];
@@ -1017,7 +1018,7 @@ export class Bot {
       for (const a of this.state.alerts) {   // read now: alerts stopped during the request are gone
         if (!a.spec.lines.some(l => l.line === line) || !this.live(a, this.d.now())) continue;
         if (a.rule?.kind === "leave" || a.spec.kind === "leave") {
-          const r = this.leaveCheck(a, line, live, stat, nowS);
+          const r = this.leaveCheck(a, line, live, stat, nowS, etaCache);
           if (r.changed) seen = true;
           if (r.passed) { done.push({ a, passed: true }); continue; }
           for (const h of r.hits) {
@@ -1039,7 +1040,7 @@ export class Bot {
         let hits: (RuleHit & { key?: string })[];
         if (a.rule) {
           const before = a.watch.fired.length;
-          hits = this.ruleCheck(a, a.rule, line, live, stat, nowS);
+          hits = this.ruleCheck(a, a.rule, line, live, stat, nowS, etaCache);
           if (a.watch.fired.length !== before) seen = true;
         } else {
           const w = this.watches.get(a.id) ?? new AlertWatch(a.watch);
@@ -1082,7 +1083,7 @@ export class Bot {
   // holds that bus (a.leaveSent) and sends one delayed update when its ETA slips by 3 minutes or more; when
   // the bus passes the stop the alert is done. Every-bus and Telegram alerts fire each eligible bus once,
   // without a lock (AlertWatch and the app's everyBus rule).
-  private leaveCheck(a: SavedAlert, line: string, live: LineLive, stat: LineStatic, nowS: number): { hits: RuleHit[]; passed: boolean; changed: boolean } {
+  private leaveCheck(a: SavedAlert, line: string, live: LineLive, stat: LineStatic, nowS: number, etaCache?: SnapshotEtaCache): { hits: RuleHit[]; passed: boolean; changed: boolean } {
     const none = { hits: [] as RuleHit[], passed: false, changed: false };
     if (nowS > a.spec.until) return none;
     const l = a.spec.lines.find(x => x.line === line);
@@ -1095,7 +1096,7 @@ export class Bot {
       if (left == null || left < 1) return null;
       const recovered = stops[at.i - left + 1];
       const vEta = recovered && recovered !== v.next_stop_id ? { ...v, next_stop_id: recovered } : v;
-      const eta_s = etaTo(variant, stat, vEta, at.i, nowS, this.citybus);
+      const eta_s = etaTo(at.id, variant, stat, vEta, at.i, nowS, this.citybus, etaCache);
       return eta_s == null ? null : { left, eta_s, stop: stops[at.i] };
     };
     let changed = false;
@@ -1177,7 +1178,7 @@ export class Bot {
   // The hits of an alert with the app's rule on a poll of its line (RuleWatcher.check in the app's rules.dart):
   // each trip fires once as an arrival (n minutes or n stops before the stop) and once as a delay warning. The
   // fired trips live in a.watch, saved with the alert, and clear with a new spec.until as AlertWatch's do.
-  private ruleCheck(a: SavedAlert, r: ApnsRule, line: string, live: LineLive, stat: LineStatic, nowS: number): (RuleHit & { key: string })[] {
+  private ruleCheck(a: SavedAlert, r: ApnsRule, line: string, live: LineLive, stat: LineStatic, nowS: number, etaCache?: SnapshotEtaCache): (RuleHit & { key: string })[] {
     const fired = new Map(a.watch.until === a.spec.until ? a.watch.fired : []);
     for (const [k, t] of fired) if (nowS - t > RULE_KEEP_S) fired.delete(k);
     const hits: (RuleHit & { key: string })[] = [];
@@ -1199,7 +1200,7 @@ export class Bot {
       if (left == null) continue;
       const recovered = stops[at.i - left + 1];
       const vEta = recovered && recovered !== v.next_stop_id ? { ...v, next_stop_id: recovered } : v;
-      const eta_s = etaTo(variant, stat, vEta, at.i, nowS, this.citybus);
+      const eta_s = etaTo(at.id, variant, stat, vEta, at.i, nowS, this.citybus, etaCache);
       const key = alertKey(line, v, at.i), olds = legacyAlertKeys(line, v, at.i);
       const old = olds.find(k => fired.has(k)), oldLate = olds.map(k => `late|${k}`).find(k => fired.has(k));
       if (old != null && !fired.has(key)) fired.set(key, fired.get(old)!);
@@ -1284,7 +1285,7 @@ export class Bot {
     let best: (CardBus & { vehicle: string }) | null = null;
     for (const l of a.spec.lines) {
       const got = this.lastLive.get(l.line);
-      if (got && (!hit || hit.line === l.line)) for (const b of nearBuses(l, got.live, got.stat, got.nowS, this.citybus))
+      if (got && (!hit || hit.line === l.line)) for (const b of nearBuses(l, got.live, got.stat, got.nowS, this.citybus, got.etaCache))
         if (hit ? b.vehicle === hit.vehicle : !best || (b.eta_s ?? Infinity) < (best.eta_s ?? Infinity) || (b.eta_s == null && best.eta_s == null && b.left < best.left)) best = b;
     }
     if (hit && !best) return;   // the bus that fired is out of sight for now: the card stays as it was
@@ -1469,10 +1470,19 @@ export function apnsTarget(x: unknown): ApnsTarget | null {
   return { token: t.token.toLowerCase(), env: t.env, ...(t.la !== undefined && { la: (t.la as string).toLowerCase() }), lang: (t.lang as Lang | undefined) ?? "el" };
 }
 
+interface SnapshotEtaCache {
+  projections: Map<string, ProjectedCandidate[]>;
+  arrivals: Map<string, number | null>;
+}
+
+function createSnapshotEtaCache(): SnapshotEtaCache {
+  return { projections: new Map(), arrivals: new Map() };
+}
+
 // The buses of one alert line that are coming to its boarding stop: stops left, and seconds to it when the
 // line's shape gives a time.
 // citybus: a citybus.gr city, whose time comes from the vehicle's own speed (no path_speeds; src/lib/eta.ts).
-function nearBuses(l: AlertSpec["lines"][number], live: LineLive, stat: LineStatic, nowS: number, citybus: boolean): (CardBus & { vehicle: string })[] {
+function nearBuses(l: AlertSpec["lines"][number], live: LineLive, stat: LineStatic, nowS: number, citybus: boolean, etaCache?: SnapshotEtaCache): (CardBus & { vehicle: string })[] {
   const out: (CardBus & { vehicle: string })[] = [];
   for (const v of live.vehicles) {
     const at = l.variants.find(x => x.id === v.variant), variant = at && stat.variants[at.id];
@@ -1481,15 +1491,42 @@ function nearBuses(l: AlertSpec["lines"][number], live: LineLive, stat: LineStat
     const left = approaching(stops, at.i, v, nowS, stat);
     if (left == null || left < 1) continue;
     out.push({ vehicle: v.id, line: l.line, stop: stat.stops[stops[at.i]]?.name ?? at.name ?? "", left, delay_s: v.delay_s,
-      eta_s: etaTo(variant, stat, v, at.i, nowS, citybus) });
+      eta_s: etaTo(at.id, variant, stat, v, at.i, nowS, citybus, etaCache) });
   }
   return out;
 }
 
 // Seconds from nowS until the vehicle reaches stop i of its variant, or null when the shape gives no time.
-function etaTo(variant: LineStatic["variants"][string], stat: LineStatic, v: LineLive["vehicles"][number], i: number, nowS: number, citybus: boolean): number | null {
-  const up = upcomingStops(variant, stat.stops, v, citybus).find(x => x.i === i);
-  return up ? Math.max(0, up.at - nowS) : null;
+function etaTo(
+  variantId: string,
+  variant: LineStatic["variants"][string],
+  stat: LineStatic,
+  v: LineLive["vehicles"][number],
+  i: number,
+  nowS: number,
+  citybus: boolean,
+  cache?: SnapshotEtaCache,
+): number | null {
+  if (v.next_stop_id === null) return null;
+  let at: number | null | undefined;
+  let etaKey: string | undefined;
+  if (cache) {
+    etaKey = `${variantId}\0${v.id}\0${v.next_stop_id}\0${i}`;
+    at = cache.arrivals.get(etaKey);
+    if (at !== undefined) return at == null ? null : Math.max(0, at - nowS);
+  }
+  let cands: ProjectedCandidate[] | undefined;
+  if (cache) {
+    const projKey = `${variantId}\0${v.id}`;
+    cands = cache.projections.get(projKey);
+    if (!cands) {
+      cands = projectVehicle(variant, v);
+      cache.projections.set(projKey, cands);
+    }
+  }
+  at = stopEtaAt(variant, stat.stops, v, i, citybus, cands);
+  if (cache && etaKey !== undefined) cache.arrivals.set(etaKey, at);
+  return at == null ? null : Math.max(0, at - nowS);
 }
 
 // A rule's first bus (firstHits in the app's rules.dart): by the rule's own measure first, then the other; a

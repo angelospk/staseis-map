@@ -1,11 +1,12 @@
 import { generateKeyPairSync, verify } from "node:crypto";
 import { createServer, type Http2Session, type IncomingHttpHeaders, type ServerHttp2Stream } from "node:http2";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { apnsClient, apnsFromEnv, apnsJwt, apnsRequest, JwtCache, type ApnsPush, type ApnsResult } from "../bot/apns";
 import { cardState, endState, hitAlert, passedState, ruleHitAlert, shortStop } from "../bot/apnsCard";
 import { Bot, type BotDeps, type BotState, type Fetched, type PushSub, type SavedAlert } from "../bot/bot";
 import { loadAccents } from "../src/lib/nearby";
+import * as predict from "../src/lib/predict";
 import { encodeAlert, encodeLeave } from "../src/lib/tglink";
 import type { TripIndex } from "../src/lib/trip";
 
@@ -1250,5 +1251,90 @@ describe("Bot APNs alerts: the rule's exact window", () => {
     again.live.vehicles = [v2("s2", 1.5, again.now())];
     await again.poll(0);
     expect(again.alerts().map(opened)).toEqual(["v2"]);
+  });
+});
+
+describe("Bot.check per-snapshot projection caching", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("projects each vehicle at most once per snapshot across multiple alerts and Live Activities", async () => {
+    const t = setup();
+    const tok = (hex: string) => hex.repeat(32);
+    const laTok = (hex: string) => hex.repeat(40);
+    const leaveP = encodeLeave(ix, 15, 5, [{ line: "622", variants: [{ id: "A", i: 4 }] }])!;
+    // Register 5 alerts on line 622: rule (minutes), rule (stops), leave (firing + non-firing), all with Live Activities.
+    for (const body of [
+      { p: payload, apns: { token: tok("11"), env: "sandbox", la: laTok("a1") }, rule: { mode: "minutes", n: 20 } },
+      { p: payload, apns: { token: tok("22"), env: "sandbox", la: laTok("a2") }, rule: { mode: "minutes", n: 25, lateMin: 2 } },
+      { p: payload, apns: { token: tok("33"), env: "sandbox", la: laTok("a3") }, rule: { mode: "stops", n: 3 } },
+      { p: leaveP, apns: { token: tok("44"), env: "sandbox", la: laTok("a4") }, rule: { mode: "minutes", n: 20, kind: "leave" } },
+      { p: leaveP, apns: { token: tok("55"), env: "sandbox", la: laTok("a5") }, rule: { mode: "minutes", n: 2, kind: "leave" } },
+    ]) {
+      expect((await t.post(body)).status).toBe(201);
+    }
+
+    const spy = vi.spyOn(predict, "projectCandidates");
+    const t1 = t.now() + 35_000;
+    t.live.vehicles = [
+      bus("s2", 1.5, t1, { id: "v1" }),
+      bus("s1", 0.5, t1, { id: "v2" }),
+      bus("s3", 2.5, t1, { id: "v3" }),
+    ];
+    await t.poll();
+    // 3 vehicles projected at most once each despite 5 alerts + Live Activity updates.
+    expect(spy).toHaveBeenCalledTimes(3);
+    // Alerts 1-4 fired (alert 2 also sends a late warning); leave alert 5 has not fired so 4 cards update.
+    expect(t.alerts().length).toBeGreaterThanOrEqual(4);
+    expect(t.cards()).toHaveLength(4);
+
+    // Next poll with fresh positions evicts the old snapshot cache and projects each vehicle once again.
+    spy.mockClear();
+    const t2 = t.now() + 35_000;
+    t.live.vehicles = [
+      bus("s3", 2.6, t2, { id: "v1" }),
+      bus("s2", 1.6, t2, { id: "v2" }),
+      bus("s4", 3.6, t2, { id: "v3" }),
+    ];
+    await t.poll();
+    expect(spy).toHaveBeenCalledTimes(3);
+  });
+
+  it("reuses cached projections of unchanged lines during multi-line Live Activity updates", async () => {
+    const multiIx: TripIndex = {
+      v: "2026-07-08",
+      s: stops.map((_, k) => [`ΣΤΑΣΗ ${k}`, 38, 23.7]),
+      l: { "622": { A: [0, 1, 2, 3, 4, 5] }, "040": { A: [0, 1, 2, 3, 4, 5] } },
+    };
+    const multiPayload = encodeAlert(multiIx, 3, [
+      { line: "622", variants: [{ id: "A", i: 4 }] },
+      { line: "040", variants: [{ id: "A", i: 4 }] },
+    ])!;
+    let fail040 = false;
+    const moreLive: Record<string, { vehicles: object[] }> = { "040": { vehicles: [] } };
+    const t = setup({ ix: multiIx, moreLive, fail: url => fail040 && url.endsWith("/v1/lines/040") });
+    const tok = (hex: string) => hex.repeat(32);
+    const laTok = (hex: string) => hex.repeat(40);
+    for (const [dt, la] of [["66", "b1"], ["77", "b2"], ["88", "b3"]]) {
+      expect((await t.post({ p: multiPayload, apns: { token: tok(dt), env: "sandbox", la: laTok(la) }, rule: { mode: "minutes", n: 2 } })).status).toBe(201);
+    }
+
+    const spy = vi.spyOn(predict, "projectCandidates");
+    const t1 = t.now() + 35_000;
+    t.live.vehicles = [bus("s1", 0.5, t1, { id: "v622" })];
+    moreLive["040"].vehicles = [bus("s3", 2.5, t1, { id: "v040" })];
+    await t.poll();
+    // 1 vehicle on 622 + 1 vehicle on 040 = 2 projections total across 3 multi-line alerts and their cards.
+    expect(spy).toHaveBeenCalledTimes(2);
+    const lastCard = t.cards()[t.cards().length - 1];
+    expect((lastCard.payload as Aps).aps["content-state"].title).toBe("040 · Στάση 4 σε 8′");
+
+    // On the next poll, only 622 updates while 040 fails; updateCard reads both lines from lastLive
+    // and must project only 622's vehicle (0 projections for unchanged 040).
+    spy.mockClear();
+    fail040 = true;
+    const t2 = t.now() + 35_000;
+    t.live.vehicles = [bus("s2", 1.5, t2, { id: "v622" })];
+    await t.poll();
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });
