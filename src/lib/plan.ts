@@ -310,16 +310,19 @@ export function rankPlans<T extends Itinerary>(plans: readonly T[], extra: (p: T
   const directEffectiveS = direct ? effectiveS(direct) : undefined;
   const ranked = plans.map((plan, index) => {
     const smallSaving = directEffectiveS != null && plan.transfers > 0 && directEffectiveS - effectiveS(plan) <= 8 * 60;
+    // A missed direct is not a working fallback: with a working anchor it goes below
+    // small-saving transfers too, in a lower tier.
+    const missedDirect = directEffectiveS != null && plan.transfers === 0 && missed(plan);
     return {
       plan,
       index,
       // Keep a transfer that saves eight minutes or less (including any departure wait) below a direct route,
       // and demote a missed direct option when a working direct anchor exists.
-      demoted: smallSaving || (directEffectiveS != null && plan.transfers === 0 && missed(plan)),
+      demotion: missedDirect ? 2 : smallSaving ? 1 : 0,
       score: riderScore(plan, directDuration, direct?.depart_at) + plan.depart_at - firstDepart + extra(plan),
     };
   })
-    .sort((a, b) => (a.demoted === b.demoted ? 0 : a.demoted ? 1 : -1)
+    .sort((a, b) => a.demotion - b.demotion
       || a.score - b.score || a.plan.arrive_at - b.plan.arrive_at || a.plan.transfers - b.plan.transfers || a.index - b.index);
   return groupCorridorPlans(ranked.map(x => x.plan));
 }

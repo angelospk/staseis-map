@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/v2/plan.json";
+import { rankLive } from "../src/lib/liveFirst";
 import { changesText, departAfter, groupCorridorPlans, laterAfter, leaveText, mergePlan, parsePlan, planAlternative, planRetry, planFC, planKey, planChangeWait, planShareText, planSteps, planStops, planSummary, planTight, planUrl, hasRail, otherRoutes, plannerBoardInfo, justMissedWalkingWarning, rideKind, timeBreakdown, timeBreakdownMinutes, timeBreakdownText, walkText, rankPlans, riderScore,
   type Itinerary, type PlanResponse, type PlanSummary } from "../src/lib/plan";
 
@@ -82,6 +83,13 @@ describe("rankPlans", () => {
     const extra = (it: Itinerary) => it.legs.some(l => l.missed) ? 15 * 60 : 0;
     const ranked = rankPlans([missed, transfer, viable], extra);
     expect(ranked.map(x => x.duration_s)).toEqual([30 * 60, 25 * 60, 28 * 60]);
+  });
+  it("rankLive keeps a missed direct below a small-saving working transfer", () => {
+    const base = plan.itineraries[0];
+    const viable = { ...base, duration_s: 30 * 60, transfers: 0, legs: [leg("bus", 12)] };
+    const missed = { ...base, duration_s: 28 * 60, transfers: 0, legs: [{ ...leg("bus", 12), missed: true }] };
+    const transfer = { ...base, duration_s: 25 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
+    expect(rankLive([missed, transfer, viable]).map(x => x.duration_s)).toEqual([30 * 60, 25 * 60, 28 * 60]);
   });
   it("demotes a transfer that saves exactly eight minutes, but keeps one that saves nine", () => {
     const base = plan.itineraries[0];
