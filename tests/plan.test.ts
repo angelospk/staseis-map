@@ -91,6 +91,13 @@ describe("rankPlans", () => {
     const transfer = { ...base, duration_s: 25 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
     expect(rankLive([missed, transfer, viable]).map(x => x.duration_s)).toEqual([30 * 60, 25 * 60, 28 * 60]);
   });
+  it("rankLive keeps a missed transfer connection below working options", () => {
+    const base = plan.itineraries[0];
+    const direct = { ...base, duration_s: 30 * 60, transfers: 0, legs: [leg("bus", 12)] };
+    const working = { ...base, duration_s: 25 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
+    const missed = { ...base, duration_s: 20 * 60, transfers: 1, legs: [leg("bus", 5), { ...leg("bus", 5), missed: true }] };
+    expect(rankLive([missed, working, direct]).map(x => x.duration_s)).toEqual([30 * 60, 25 * 60, 20 * 60]);
+  });
   it("demotes a transfer that saves exactly eight minutes, but keeps one that saves nine", () => {
     const base = plan.itineraries[0];
     const direct = { ...base, duration_s: 30 * 60, transfers: 0 };
