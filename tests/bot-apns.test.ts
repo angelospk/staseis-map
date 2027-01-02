@@ -1338,3 +1338,108 @@ describe("Bot.check per-snapshot projection caching", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Bot APNs queue priority and bounded pool", () => {
+  const hex = (prefix: string, k: number, len = 64) => `${prefix}${k.toString(16).padStart(len - prefix.length, "0")}`;
+
+  it("delivers priority-10 arrival alerts ahead of queued priority-5 Live Activity updates", async () => {
+    let now = T0;
+    const live: { vehicles: object[] } = { vehicles: [] };
+    const sent: ApnsPush[] = [];
+    const bot = new Bot({
+      urls: URLS, now: () => now, sleep: async () => {}, save: () => {},
+      concurrency: 1,
+      tg: async () => ({ ok: true }),
+      push: async () => 201,
+      apns: async (p) => {
+        sent.push(JSON.parse(JSON.stringify(p)));
+        await new Promise(r => setTimeout(r, 1));
+        return { status: 200 };
+      },
+      get: async (url): Promise<Fetched> => {
+        if (url === URLS.trips) return { status: 200, body: ix };
+        if (url === `${URLS.static}/lines.json`) return { status: 200, body: { gtfs_version: ix.v, lines: [] } };
+        if (url === `${URLS.static}/lines/622.json`) return { status: 200, body: lineStatic };
+        if (url === `${URLS.api}/v1/lines/622`)
+          return { status: 200, body: { line: "622", updated_at: now / 1000, next_update_at: now / 1000 + 30, vehicles: live.vehicles }, date: now };
+        return { status: 404, body: null };
+      },
+    });
+    // Register 8 alerts with Live Activities (rule: 1 stop, so they won't fire at 3 stops — only queue priority-5 updates).
+    for (let k = 0; k < 8; k++) {
+      const r = await bot.web({ method: "POST", path: "/alerts", body: {
+        p: payload, apns: { token: hex("aa", k), env: "sandbox", la: hex("bb", k, 80) }, rule: { mode: "stops", n: 1 },
+      } });
+      expect(r.status).toBe(201);
+    }
+    // Register 1 arrival alert AFTER the Live Activity alerts (fires at 3 stops, priority-10).
+    const hitToken = hex("cc", 99);
+    expect((await bot.web({ method: "POST", path: "/alerts", body: {
+      p: payload, apns: { token: hitToken, env: "sandbox" },
+    } })).status).toBe(201);
+
+    now += 35_000;
+    live.vehicles = [bus("s2", 1.5, now)];
+    await bot.tick();
+    await bot.flush();
+
+    expect(sent).toHaveLength(9);
+    expect(sent[0]).toMatchObject({ token: hitToken, type: "alert", priority: 10 });
+    expect(sent.slice(1).every(p => p.type === "liveactivity" && p.priority === 5)).toBe(true);
+  });
+
+  it("multiplexes APNs sends concurrently up to the default 16-worker pool limit", async () => {
+    let now = T0;
+    const live: { vehicles: object[] } = { vehicles: [] };
+    let inFlight = 0, maxInFlight = 0, count = 0;
+    const bot = new Bot({
+      urls: URLS, now: () => now, sleep: async () => {}, save: () => {},
+      tg: async () => ({ ok: true }),
+      push: async () => 201,
+      apns: async () => {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        count++;
+        await new Promise(r => setTimeout(r, 15));
+        inFlight--;
+        return { status: 200 };
+      },
+      get: async (url): Promise<Fetched> => {
+        if (url === URLS.trips) return { status: 200, body: ix };
+        if (url === `${URLS.static}/lines.json`) return { status: 200, body: { gtfs_version: ix.v, lines: [] } };
+        if (url === `${URLS.static}/lines/622.json`) return { status: 200, body: lineStatic };
+        if (url === `${URLS.api}/v1/lines/622`)
+          return { status: 200, body: { line: "622", updated_at: now / 1000, next_update_at: now / 1000 + 30, vehicles: live.vehicles }, date: now };
+        return { status: 404, body: null };
+      },
+    });
+    for (let k = 0; k < 32; k++) {
+      const r = await bot.web({ method: "POST", path: "/alerts", body: {
+        p: payload, apns: { token: hex("11", k), env: "sandbox", la: hex("22", k, 80) }, rule: { mode: "stops", n: 1 },
+      } });
+      expect(r.status).toBe(201);
+    }
+    now += 35_000;
+    live.vehicles = [bus("s2", 1.5, now)];
+    await bot.tick();
+    await bot.flush();
+
+    expect(count).toBe(32);
+    expect(maxInFlight).toBe(16);
+  });
+
+  it("drops queued priority-5 Live Activity updates for the same token when endCard queues an end push", async () => {
+    const t = setup();
+    const { body } = await t.post({ p: payload, apns: apns({ la: LA }), rule: { mode: "stops", n: 1 } });
+    const id = (body as { id: string }).id;
+    t.advance(35_000);
+    t.live.vehicles = [bus("s2", 1.5, t.now())];
+    await t.bot.tick();   // enqueues priority-5 update without flushing yet
+    expect((await t.bot.web({ method: "DELETE", path: `/alerts/${id}`, body: null })).status).toBe(204);
+    await t.bot.flush();
+
+    expect(t.cards()).toHaveLength(1);
+    expect(t.cards()[0]).toMatchObject({ token: LA, type: "liveactivity", priority: 10 });
+    expect((t.cards()[0].payload as Aps).aps.event).toBe("end");
+  });
+});

@@ -644,3 +644,158 @@ describe("windowEnd", () => {
     expect(windowEnd({ days: 31, start: 600, len: 60 }, T0)).toBe(T0 / 1000 + 3600);
   });
 });
+
+describe("Bot transport queue isolation", () => {
+  const mkSub = (k: number): PushSub => ({
+    endpoint: `https://fcm.googleapis.com/fcm/send/ep-${k}`,
+    keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) },
+  });
+  const apnsTarget = { token: "a1".repeat(32), env: "sandbox" as const, lang: "el" as const };
+  const deferred = () => {
+    let resolve!: () => void;
+    const promise = new Promise<void>(r => { resolve = r; });
+    return { promise, resolve };
+  };
+
+  it("does not let a slow Web Push block Telegram or APNs delivery", async () => {
+    let now = T0;
+    const pushGate = deferred();
+    const pushStarted = deferred();
+    const order: string[] = [];
+    const live: { vehicles: object[] } = { vehicles: [] };
+    const bot = new Bot({
+      urls: URLS, now: () => now, sleep: async () => {}, save: () => {},
+      tg: async (method) => { if (method === "sendMessage") order.push("tg"); return { ok: true, result: { message_id: 1 } }; },
+      push: async () => { pushStarted.resolve(); await pushGate.promise; order.push("push"); return 201; },
+      apns: async () => { order.push("apns"); return { status: 200 }; },
+      get: async (url): Promise<Fetched> => {
+        if (url === URLS.trips) return { status: 200, body: ix };
+        if (url === `${URLS.static}/lines.json`) return { status: 200, body: { gtfs_version: ix.v, lines: [] } };
+        if (url === `${URLS.static}/lines/622.json`) return { status: 200, body: lineStatic };
+        if (url === `${URLS.api}/v1/lines/622`)
+          return { status: 200, body: { line: "622", updated_at: now / 1000, next_update_at: now / 1000 + 30, vehicles: live.vehicles }, date: now };
+        return { status: 404, body: null };
+      },
+    });
+    await bot.handle([msg(`/start ${payload}`)]);
+    await bot.flush();
+    order.length = 0;
+    expect((await bot.web({ method: "POST", path: "/alerts", body: { p: payload, sub: mkSub(1) } })).status).toBe(201);
+    expect((await bot.web({ method: "POST", path: "/alerts", body: { p: payload, apns: apnsTarget } })).status).toBe(201);
+
+    now += 35_000;
+    live.vehicles = [bus("s2", { position_at: now / 1000 })];
+    await bot.tick();
+
+    let flushDone = false;
+    const flushing = bot.flush().then(() => { flushDone = true; });
+    await pushStarted.promise;
+    // Wait a tick for Telegram and APNs lanes to complete while Web Push is still blocked.
+    await new Promise(r => setTimeout(r, 10));
+    expect(order).toContain("tg");
+    expect(order).toContain("apns");
+    expect(order).not.toContain("push");
+    expect(flushDone).toBe(false);
+
+    pushGate.resolve();
+    await flushing;
+    expect(flushDone).toBe(true);
+    expect(order.at(-1)).toBe("push");
+  });
+
+  it("does not let a Telegram 429 retry_after wait block Web Push or APNs delivery", async () => {
+    let now = T0;
+    const retryGate = deferred();
+    const retryStarted = deferred();
+    let tgCalls = 0;
+    const done: string[] = [];
+    const live: { vehicles: object[] } = { vehicles: [] };
+    const bot = new Bot({
+      urls: URLS, now: () => now,
+      sleep: async (ms) => {
+        if (ms >= 1000) { retryStarted.resolve(); await retryGate.promise; }
+      },
+      save: () => {},
+      tg: async (method) => {
+        if (method === "sendMessage") {
+          tgCalls++;
+          if (tgCalls === 2) return { ok: false, error_code: 429, parameters: { retry_after: 5 } };
+          if (tgCalls >= 3) done.push("tg");
+        }
+        return { ok: true, result: { message_id: 1 } };
+      },
+      push: async () => { done.push("push"); return 201; },
+      apns: async () => { done.push("apns"); return { status: 200 }; },
+      get: async (url): Promise<Fetched> => {
+        if (url === URLS.trips) return { status: 200, body: ix };
+        if (url === `${URLS.static}/lines.json`) return { status: 200, body: { gtfs_version: ix.v, lines: [] } };
+        if (url === `${URLS.static}/lines/622.json`) return { status: 200, body: lineStatic };
+        if (url === `${URLS.api}/v1/lines/622`)
+          return { status: 200, body: { line: "622", updated_at: now / 1000, next_update_at: now / 1000 + 30, vehicles: live.vehicles }, date: now };
+        return { status: 404, body: null };
+      },
+    });
+    await bot.handle([msg(`/start ${payload}`)]);
+    await bot.flush();
+    expect((await bot.web({ method: "POST", path: "/alerts", body: { p: payload, sub: mkSub(1) } })).status).toBe(201);
+    expect((await bot.web({ method: "POST", path: "/alerts", body: { p: payload, apns: apnsTarget } })).status).toBe(201);
+
+    now += 35_000;
+    live.vehicles = [bus("s2", { position_at: now / 1000 })];
+    await bot.tick();
+
+    let flushDone = false;
+    const flushing = bot.flush().then(() => { flushDone = true; });
+    await retryStarted.promise;
+    await new Promise(r => setTimeout(r, 10));
+    expect(done).toContain("push");
+    expect(done).toContain("apns");
+    expect(done).not.toContain("tg");
+    expect(flushDone).toBe(false);
+
+    retryGate.resolve();
+    await flushing;
+    expect(flushDone).toBe(true);
+    expect(done).toContain("tg");
+  });
+
+  it("bounds Web Push concurrency to the pool limit and waits for items enqueued mid-drain", async () => {
+    let now = T0;
+    let inFlight = 0, maxInFlight = 0, pushCount = 0;
+    const tgSent: string[] = [];
+    const live: { vehicles: object[] } = { vehicles: [] };
+    const bot = new Bot({
+      urls: URLS, now: () => now, sleep: async () => {}, save: () => {},
+      concurrency: 3,
+      tg: async (method, body) => { tgSent.push(`${method}:${body.text}`); return { ok: true, result: { message_id: 1 } }; },
+      push: async () => {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        const n = ++pushCount;
+        if (n === 1) bot.out("sendMessage", { chat_id: 42, text: "mid-drain" });
+        await new Promise(r => setTimeout(r, 15));
+        inFlight--;
+        return 201;
+      },
+      get: async (url): Promise<Fetched> => {
+        if (url === URLS.trips) return { status: 200, body: ix };
+        if (url === `${URLS.static}/lines.json`) return { status: 200, body: { gtfs_version: ix.v, lines: [] } };
+        if (url === `${URLS.static}/lines/622.json`) return { status: 200, body: lineStatic };
+        if (url === `${URLS.api}/v1/lines/622`)
+          return { status: 200, body: { line: "622", updated_at: now / 1000, next_update_at: now / 1000 + 30, vehicles: live.vehicles }, date: now };
+        return { status: 404, body: null };
+      },
+    });
+    for (let k = 0; k < 6; k++) {
+      expect((await bot.web({ method: "POST", path: "/alerts", body: { p: payload, sub: mkSub(k) } })).status).toBe(201);
+    }
+    now += 35_000;
+    live.vehicles = [bus("s2", { position_at: now / 1000 })];
+    await bot.tick();
+    await bot.flush();
+
+    expect(pushCount).toBe(6);
+    expect(maxInFlight).toBe(3);
+    expect(tgSent).toEqual(["sendMessage:mid-drain"]);
+  });
+});

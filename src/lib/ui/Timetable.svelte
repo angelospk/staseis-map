@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import { fetchSchedule } from "../api";
   import { athensClock, matchDirection, timetableView, type Schedule } from "../timetable";
-  import { oftenMissedDepartures, storedDays, type OftenMissedDeparture } from "../stats";
+  import { loadOftenMissedDepartures, type OftenMissedDeparture } from "../stats";
   import { CITIES } from "../cities";
   import { PAGE_CITY } from "../config";
 
@@ -20,10 +20,9 @@
   let list: HTMLElement | undefined = $state();
 
   async function loadOftenMissed(schedule: Schedule, signal: AbortSignal) {
-    if (schedule.source !== "oasa-daily") return;
     try {
-      const stored = await storedDays(now);
-      if (!signal.aborted) oftenMissed = stored ? oftenMissedDepartures(stored.all, line, schedule, now) : [];
+      const missed = await loadOftenMissedDepartures(line, schedule, now, signal);
+      if (!signal.aborted) oftenMissed = missed;
     } catch {
       if (!signal.aborted) oftenMissed = [];
     }
