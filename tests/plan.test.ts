@@ -67,6 +67,13 @@ describe("rankPlans", () => {
     const transfer = { ...base, depart_at: base.depart_at, arrive_at: base.depart_at + 35 * 60, duration_s: 35 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
     expect(rankPlans([direct, transfer])[0]).toBe(transfer);
   });
+  it("does not keep a missed direct route above a working transfer", () => {
+    const base = plan.itineraries[0];
+    const direct = { ...base, duration_s: 30 * 60, transfers: 0, legs: [{ ...leg("bus", 12), missed: true }] };
+    const transfer = { ...base, duration_s: 22 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
+    const extra = (it: Itinerary) => it.legs.some(l => l.missed) ? 15 * 60 : 0;
+    expect(rankPlans([direct, transfer], extra)[0]).toBe(transfer);
+  });
   it("demotes a transfer that saves exactly eight minutes, but keeps one that saves nine", () => {
     const base = plan.itineraries[0];
     const direct = { ...base, duration_s: 30 * 60, transfers: 0 };
