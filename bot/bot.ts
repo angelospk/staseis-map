@@ -54,6 +54,7 @@ export interface BotDeps {
   tg(method: string, body: Record<string, unknown>): Promise<TgResult>;
   push(sub: PushSub, data: string): Promise<number>;   // the push service's HTTP status, 0 if unreachable
   apns?: ApnsSend;   // the iPhone app's pushes; none: APNs is not set up, and an apns alert is refused
+  concurrency?: number;   // max concurrent Web Push / APNs sends per lane (default 16)
   city?: string;     // the city's slug in the app's open payload (default athens)
   apiFor?(city: string): string | undefined;   // another city's API, to check its shared trips
   get(url: string): Promise<Fetched>;
@@ -123,6 +124,7 @@ const MISMATCH_MS = 10 * 60_000;   // sooner while the stop index and the backen
 const FORCE_GAP_MS = 60_000;   // a link newer than the bot's data reloads it, at most this often
 const START_GAP_MS = 2000;     // one new alert per chat this often
 const SEND_GAP_MS = 40;        // Telegram: about 30 messages a second in all
+const DEFAULT_CONCURRENCY = 16;   // bounded worker pool per lane for Web Push and APNs
 const MIN_POLL_MS = 5000;      // the contract's floor per line
 const NEAR_M = 400;            // a location offers the stops this close to it
 const FAV_MAX = 8;             // saved stops per chat
@@ -143,8 +145,46 @@ const APNS_RETRY_MAX_MS = 5 * 60_000;         // never later than this after its
 // Push services of the browsers: the bot sends only there, never to any other URL it is given.
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
 
-type Queued = { method: string; body: Record<string, unknown>; keep?: boolean };
+type TgQueued = { method: string; body: Record<string, unknown>; keep?: boolean };
+type PushQueued = { alert: string; sub: PushSub; data: string; keep?: boolean };
+type ApnsQueued = { alert?: string; push: ApnsPush; tries?: number; first?: number; keep?: boolean };
 type Made = { ok: true; a: SavedAlert; n: number } | { ok: false; why: "data" | "bad" | "old" | "updating" | "soon" | "busy" | "full" };
+
+// Bounded concurrent worker pool for a transport lane; serializes per target key (endpoint / device token)
+// so a 404/410 cleanup cancels queued sends to the same target and Live Activity pushes stay ordered.
+function takeUnblocked<T>(q: T[], key: (item: T) => string, busy: Set<string>): T | undefined {
+  const i = q.findIndex(item => !busy.has(key(item)));
+  return i < 0 ? undefined : q.splice(i, 1)[0];
+}
+
+class LanePool<T> {
+  private active = new Set<Promise<void>>();
+  private busy = new Set<string>();
+  constructor(
+    private limit: number,
+    private key: (item: T) => string,
+    private take: (busy: Set<string>) => T | undefined,
+    private run: (item: T) => Promise<void>,
+  ) {}
+  start(): Promise<void> | null {
+    while (this.active.size < this.limit) {
+      const first = this.take(this.busy);
+      if (first === undefined) break;
+      this.busy.add(this.key(first));
+      const w = (async () => {
+        let item: T | undefined = first;
+        while (item !== undefined) {
+          const k = this.key(item);
+          try { await this.run(item); } finally { this.busy.delete(k); }
+          item = this.take(this.busy);
+          if (item !== undefined) this.busy.add(this.key(item));
+        }
+      })().finally(() => { this.active.delete(w); });
+      this.active.add(w);
+    }
+    return this.active.size ? Promise.all([...this.active]).then(() => {}) : null;
+  }
+}
 
 // The bot's menu (setMyCommands, bot/main.ts calls init()) and the reply keyboard that comes with HELP.
 export const COMMANDS = [
@@ -214,11 +254,16 @@ export class Bot {
   private lines = new Map<string, { next: number; busy: boolean; errors: number }>();
   private stops = new Map<string, { next: number; busy: boolean; errors: number }>();
   private lastStart = new Map<number | string, number>();
-  private queue: Queued[] = [];   // keep: goes out although the batch's save fails
-  private retries: { at: number; m: Queued }[] = [];   // alert pushes to try again (apnsOne), queued by tick() once due
+  private tgQueue: TgQueued[] = [];     // keep: goes out although the batch's save fails
+  private pushQueue: PushQueued[] = [];
+  private apnsHigh: ApnsQueued[] = [];  // priority 10: arrival alerts and Live Activity end
+  private apnsLow: ApnsQueued[] = [];   // priority 5: Live Activity updates
+  private retries: { at: number; m: ApnsQueued }[] = [];   // alert pushes to try again (apnsOne), queued by tick() once due
   private mark: ReturnType<Bot["snap"]> | null = null;
   private mutating: Promise<unknown> = Promise.resolve();
-  private draining: Promise<void> | null = null;
+  private tgDraining: Promise<void> | null = null;
+  private pushPool: LanePool<PushQueued>;
+  private apnsPool: LanePool<ApnsQueued>;
   private railLinks = new Map<string, { spec: Omit<RailSpec, "until">; at: number }>();
   private tripLinks = new Map<string, { trip: TripLink; at: number }>();
   private boards = new Map<string, { at: number; b: Promise<StopBoard | null> }>();
@@ -230,6 +275,17 @@ export class Bot {
   constructor(private d: BotDeps, saved?: BotState) {
     this.state = { offset: saved?.offset ?? 0, alerts: saved?.alerts ?? [], rails: saved?.rails ?? [], favs: saved?.favs ?? {} };
     for (const a of this.state.alerts) this.watches.set(a.id, new AlertWatch(a.watch));
+    const limit = d.concurrency ?? DEFAULT_CONCURRENCY;
+    const concurrency = Number.isSafeInteger(limit) && limit > 0 ? limit : DEFAULT_CONCURRENCY;
+    const pushKey = (m: PushQueued) => m.sub.endpoint;
+    const apnsKey = (m: ApnsQueued) => m.push.token;
+    this.pushPool = new LanePool(concurrency, pushKey, busy => takeUnblocked(this.pushQueue, pushKey, busy), m => this.pushOne(m.sub, m.data));
+    this.apnsPool = new LanePool(
+      concurrency,
+      apnsKey,
+      busy => takeUnblocked(this.apnsHigh, apnsKey, busy) ?? takeUnblocked(this.apnsLow, apnsKey, busy),
+      m => this.apnsOne(m),
+    );
   }
 
   private get rails(): SavedRail[] { return (this.state.rails ??= []); }
@@ -241,7 +297,7 @@ export class Bot {
 
   // The command menu, once at start.
   init() {
-    this.queue.push({ method: "setMyCommands", body: { commands: COMMANDS } });
+    this.tgQueue.push({ method: "setMyCommands", body: { commands: COMMANDS } });
   }
 
   // Waits for the stop boards started by handle(): the tests, and nothing left behind.
@@ -293,7 +349,10 @@ export class Bot {
         const m = this.mark!;
         this.state.alerts = m.alerts; this.state.rails = m.rails; this.state.favs = m.favs;
         this.watches = m.watches;
-        this.queue = this.queue.filter(q => q.keep || m.queued.has(q));
+        this.tgQueue = this.tgQueue.filter(q => q.keep || m.tg.has(q));
+        this.pushQueue = this.pushQueue.filter(q => q.keep || m.push.has(q));
+        this.apnsHigh = this.apnsHigh.filter(q => q.keep || m.apnsHigh.has(q));
+        this.apnsLow = this.apnsLow.filter(q => q.keep || m.apnsLow.has(q));
       }
       this.mark = null;
       return ok;
@@ -302,7 +361,7 @@ export class Bot {
 
   // For the router (bot/router.ts): a message of its own, sent with this bot's.
   out(method: string, body: Record<string, unknown>) {
-    this.queue.push({ method, body });
+    this.tgQueue.push({ method, body });
   }
 
   // /stop for the router: ends the chat's alerts here, saved now. "failed": the save failed, all is as before.
@@ -338,7 +397,8 @@ export class Bot {
   private snap() {
     const { rails, favs } = this.state;
     return { alerts: [...this.state.alerts], rails: rails && [...rails], favs: favs && { ...favs },
-      watches: new Map(this.watches), queued: new Set(this.queue) };
+      watches: new Map(this.watches), tg: new Set(this.tgQueue), push: new Set(this.pushQueue),
+      apnsHigh: new Set(this.apnsHigh), apnsLow: new Set(this.apnsLow) };
   }
 
   // Once a second: end old alerts, ask the due lines.
@@ -348,7 +408,9 @@ export class Bot {
       if (this.retries.length) {
         const due = this.retries.filter(r => now >= r.at);
         this.retries = this.retries.filter(r => now < r.at);
-        for (const r of due) if (now - (r.m.body.first as number) < APNS_RETRY_MAX_MS) this.queue.push(r.m);
+        for (const r of due) if (now - (r.m.first as number) < APNS_RETRY_MAX_MS) {
+          (r.m.push.priority === 10 ? this.apnsHigh : this.apnsLow).push(r.m);
+        }
       }
       // A tracked bus not seen coming for 3 minutes, 20 minutes after its push, or past the alert's end: done,
       // also when no poll answers.
@@ -408,17 +470,20 @@ export class Bot {
     await Promise.all(stops.map(s => this.pollStop(s)));
   }
 
-  // Sends what is queued, one at a time.
-  flush(): Promise<void> {
-    this.draining ??= this.drain().finally(() => (this.draining = null));
-    return this.draining;
+  // Sends what is queued across all transport lanes, resolving once every lane is empty and idle.
+  async flush(): Promise<void> {
+    while (true) {
+      if (this.tgQueue.length && !this.tgDraining)
+        this.tgDraining = this.drainTg().finally(() => (this.tgDraining = null));
+      const pending = [this.tgDraining, this.pushPool.start(), this.apnsPool.start()].filter((p): p is Promise<void> => p !== null);
+      if (!pending.length) return;
+      await Promise.all(pending);
+    }
   }
 
-  private async drain() {
-    while (this.queue.length) {
-      const m = this.queue.shift()!;
-      if (m.method === "push") { await this.pushOne(m.body.sub as PushSub, m.body.data as string); continue; }
-      if (m.method === "apns") { await this.apnsOne(m); continue; }
+  private async drainTg() {
+    while (this.tgQueue.length) {
+      const m = this.tgQueue.shift()!;
       let r = await this.d.tg(m.method, m.body);
       if (!r.ok && r.error_code === 429) {   // too fast: wait as told, try once more
         await this.d.sleep((r.parameters?.retry_after ?? 5) * 1000);
@@ -430,7 +495,7 @@ export class Bot {
           this.remove(a => a.chat === chat);
           this.state.rails = this.rails.filter(a => a.chat !== chat);
           if (this.state.favs) delete this.state.favs[String(chat)];   // his saved stops go with him
-          this.queue = this.queue.filter(q => q.body.chat_id !== chat);
+          this.tgQueue = this.tgQueue.filter(q => q.body.chat_id !== chat);
           await this.save();
         });
       } else if (!r.ok) console.error(`telegram ${m.method}: ${r.error_code ?? "network"}`);
@@ -476,12 +541,12 @@ export class Bot {
     const { lines, buttons } = this.chatAlerts(chat);
     if (!lines.length) return this.send(chat, "Δεν έχεις ειδοποιήσεις.");
     const inline_keyboard = [...buttons, [{ text: "Απεγγραφή από όλα", callback_data: "all" }]];
-    this.queue.push({ method: "sendMessage", body: { chat_id: chat, text: lines.join("\n"), disable_web_page_preview: true, reply_markup: { inline_keyboard } } });
+    this.tgQueue.push({ method: "sendMessage", body: { chat_id: chat, text: lines.join("\n"), disable_web_page_preview: true, reply_markup: { inline_keyboard } } });
   }
 
   // A plain message, with the reply keyboard or inline buttons when given.
   private say(chat: number, text: string, extra: { reply_markup?: unknown } = {}) {
-    this.queue.push({ method: "sendMessage", body: { chat_id: chat, text, disable_web_page_preview: true, ...extra } });
+    this.tgQueue.push({ method: "sendMessage", body: { chat_id: chat, text, disable_web_page_preview: true, ...extra } });
   }
 
   // Stops by name: the index's places (src/lib/trip.ts), each of its stops to its own board.
@@ -547,8 +612,8 @@ export class Bot {
     const text = boardText(ix, k, board, this.d.now());
     const reply_markup = { inline_keyboard: this.boardButtons(chat, ix, k, sid) };
     if (edit && q.message && q.message.chat.id === chat)
-      this.queue.push({ method: "editMessageText", body: { chat_id: chat, message_id: q.message.message_id, text, reply_markup } });
-    else this.queue.push({ method: "sendMessage", body: { chat_id: chat, text, disable_web_page_preview: true, reply_markup } });
+      this.tgQueue.push({ method: "editMessageText", body: { chat_id: chat, message_id: q.message.message_id, text, reply_markup } });
+    else this.tgQueue.push({ method: "sendMessage", body: { chat_id: chat, text, disable_web_page_preview: true, reply_markup } });
     this.answer(q.id);
   }
 
@@ -606,9 +671,9 @@ export class Bot {
       if (!list.length) delete favs[key];
       this.state.favs = favs;
       // Saved before the answer: a ⭐ must survive a restart.
-      if (!await this.save()) { this.state.favs = before; this.answer(q.id, "Δεν αποθηκεύτηκε. Δοκίμασε σε λίγο."); this.queue.at(-1)!.keep = true; return; }
+      if (!await this.save()) { this.state.favs = before; this.answer(q.id, "Δεν αποθηκεύτηκε. Δοκίμασε σε λίγο.", true); return; }
       if (q.message && q.message.chat.id === chat)
-        this.queue.push({ method: "editMessageReplyMarkup", body: { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: this.boardButtons(chat, ix, k, sid) } } });
+        this.tgQueue.push({ method: "editMessageReplyMarkup", body: { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: this.boardButtons(chat, ix, k, sid) } } });
       this.answer(q.id, at < 0 ? "Αποθηκεύτηκε." : "Αφαιρέθηκε.");
     });
   }
@@ -619,8 +684,8 @@ export class Bot {
     this.answer(q.id);
   }
 
-  private answer(id: string, text?: string) {
-    this.queue.push({ method: "answerCallbackQuery", body: { callback_query_id: id, ...(text ? { text } : {}) } });
+  private answer(id: string, text?: string, keep = false) {
+    this.tgQueue.push({ method: "answerCallbackQuery", body: { callback_query_id: id, ...(text ? { text } : {}) }, ...(keep && { keep: true }) });
   }
 
   private async start(chat: number, payload: string) {
@@ -697,8 +762,10 @@ export class Bot {
         }
         // A first-bus alert leaves the list when its hit is queued: a stop still takes that push back.
         this.watches.delete(id);
-        this.queue = this.queue.filter(q => q.body.alert !== id);   // its pushes not sent yet
-        this.retries = this.retries.filter(r => r.m.body.alert !== id);
+        this.pushQueue = this.pushQueue.filter(q => q.alert !== id);   // its pushes not sent yet
+        this.apnsHigh = this.apnsHigh.filter(q => q.alert !== id);
+        this.apnsLow = this.apnsLow.filter(q => q.alert !== id);
+        this.retries = this.retries.filter(r => r.m.alert !== id);
         return { status: 204 };
       });
     }
@@ -845,8 +912,7 @@ export class Bot {
       if (!await this.save()) {
         this.state.rails = before;
         this.lastStart.delete(chat);
-        this.send(chat, "Δεν αποθηκεύτηκε. Δοκίμασε ξανά σε λίγο.");
-        this.queue.at(-1)!.keep = true;
+        this.send(chat, "Δεν αποθηκεύτηκε. Δοκίμασε ξανά σε λίγο.", undefined, undefined, true);
         return;
       }
       const s = a.spec;
@@ -932,11 +998,11 @@ export class Bot {
           this.state.rails = this.rails.filter(a => !mine(a));
           text = data === "all" ? "Σταμάτησαν όλες." : "Σταμάτησε.";
           if (q.message && q.message.chat.id === user)
-            this.queue.push({ method: "editMessageReplyMarkup", body: { chat_id: user, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } } });
+            this.tgQueue.push({ method: "editMessageReplyMarkup", body: { chat_id: user, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } } });
         }
       });
     }
-    this.queue.push({ method: "answerCallbackQuery", body: { callback_query_id: q.id, text } });
+    this.tgQueue.push({ method: "answerCallbackQuery", body: { callback_query_id: q.id, text } });
   }
 
   // trips.json and the backend's static version, every 6 h (now, when forced). A new version ends the
@@ -1274,7 +1340,7 @@ export class Bot {
     const t = a.apns!;
     const push: ApnsPush = { token: t.token, env: t.env, type: "alert", priority: 10,
       payload: { aps: { alert: { title, body }, sound: "default" }, ...(open && { open }) } };
-    this.queue.push({ method: "apns", body: { alert: a.id, push } });
+    this.apnsHigh.push({ alert: a.id, push });
   }
 
   // The Live Activity's state now: the bus nearest the boarding stop on any of the alert's lines (each from
@@ -1297,8 +1363,8 @@ export class Bot {
     if (prev?.json === json && ts - prev.at < LA_KEEP_S) return;
     this.cards.set(a.id, { state, json, at: ts, ...(best && { vehicle: best.vehicle, start: start! }) });
     // keep: a card update changes no saved state, so a failed save of Telegram updates must not drop it
-    this.queue.push({ method: "apns", keep: true, body: { alert: a.id, push: { token: t.la!, env: t.env, type: "liveactivity", priority: 5,
-      payload: { aps: { timestamp: ts, event: "update", "stale-date": ts + LA_STALE_S, "content-state": state } } } satisfies ApnsPush } });
+    this.apnsLow.push({ keep: true, alert: a.id, push: { token: t.la!, env: t.env, type: "liveactivity", priority: 5,
+      payload: { aps: { timestamp: ts, event: "update", "stale-date": ts + LA_STALE_S, "content-state": state } } } });
   }
 
   // The Live Activity's end: its last state, the bar full; it leaves the lock screen a minute later. passed:
@@ -1309,8 +1375,10 @@ export class Bot {
     if (!t?.la) return;
     const ts = Math.floor(this.d.now() / 1000);
     const state = passed ? passedState({ line, stop: a.label }, t.lang) : endState(prev?.state ?? null, { line, stop: a.label }, t.lang);
-    this.queue.push({ method: "apns", keep: true, body: { push: { token: t.la, env: t.env, type: "liveactivity", priority: 10,
-      payload: { aps: { timestamp: ts, event: "end", "dismissal-date": ts + (passed ? LA_PASSED_S : LA_DISMISS_S), "content-state": state } } } satisfies ApnsPush } });
+    // Drop any queued priority-5 update for this Live Activity so it cannot race with the end event.
+    this.apnsLow = this.apnsLow.filter(q => q.push.token !== t.la);
+    this.apnsHigh.push({ keep: true, push: { token: t.la, env: t.env, type: "liveactivity", priority: 10,
+      payload: { aps: { timestamp: ts, event: "end", "dismissal-date": ts + (passed ? LA_PASSED_S : LA_DISMISS_S), "content-state": state } } } });
   }
 
   // A stopped alert's Live Activity ends, unless an alert left still drives it (the app made a new alert for the
@@ -1374,7 +1442,7 @@ export class Bot {
       }
       if (out.length && await this.save())   // as check(): nothing goes out when the save fails
         for (const { a, text } of out) {
-          if (a.push) this.queue.push({ method: "push", body: { alert: a.id, sub: a.push, data: JSON.stringify({ title: a.spec.label, body: text, tag: a.id }) } });
+          if (a.push) this.pushQueue.push({ alert: a.id, sub: a.push, data: JSON.stringify({ title: a.spec.label, body: text, tag: a.id }) });
           else if (a.chat != null) this.send(a.chat, text, a.id);
         }
     });
@@ -1382,7 +1450,7 @@ export class Bot {
 
   // To the alert's chat (with its stop buttons) or push subscription. The push title names the line and stop.
   private tell(a: SavedAlert, text: string, url?: string, title = alertTitle(a.spec.lines[0].line, a.label)) {
-    if (a.push) this.queue.push({ method: "push", body: { alert: a.id, sub: a.push, data: JSON.stringify({ title, body: text, tag: a.id }) } });
+    if (a.push) this.pushQueue.push({ alert: a.id, sub: a.push, data: JSON.stringify({ title, body: text, tag: a.id }) });
     else if (a.chat != null) this.send(a.chat, text, a.id, url);
   }
 
@@ -1393,7 +1461,7 @@ export class Bot {
       await this.mutate(async () => {
         this.remove(a => a.push?.endpoint === sub.endpoint);
         this.state.rails = this.rails.filter(a => a.push?.endpoint !== sub.endpoint);
-        this.queue = this.queue.filter(q => (q.body.sub as PushSub | undefined)?.endpoint !== sub.endpoint);
+        this.pushQueue = this.pushQueue.filter(q => q.sub.endpoint !== sub.endpoint);
         await this.save();
       });
     } else if (status < 200 || status >= 300) console.error(`push: ${status || "network"}`);
@@ -1403,32 +1471,34 @@ export class Bot {
   // Live Activity token ends only the card: the alerts go on as pushes.
   // An alert push that met no answer, 429 or 5xx goes again, at most 3 times (APNS_RETRY_MS). A card update
   // does not: the next poll sends a newer one.
-  private async apnsOne(m: Queued) {
+  private async apnsOne(m: ApnsQueued) {
     if (!this.d.apns) return;
-    const p = m.body.push as ApnsPush;
+    const p = m.push;
     const r = await this.d.apns(p);
     if (r.status === 410 || (r.reason && APNS_GONE.has(r.reason))) {
       await this.mutate(async () => {
         if (p.type === "alert") {
           for (const a of this.state.alerts) if (a.apns?.token === p.token) this.cards.delete(a.id);
           this.remove(a => a.apns?.token === p.token);
-          this.queue = this.queue.filter(q => (q.body.push as ApnsPush | undefined)?.token !== p.token);
-          this.retries = this.retries.filter(x => (x.m.body.push as ApnsPush).token !== p.token);
+          this.apnsHigh = this.apnsHigh.filter(q => q.push.token !== p.token);
+          this.apnsLow = this.apnsLow.filter(q => q.push.token !== p.token);
+          this.retries = this.retries.filter(x => x.m.push.token !== p.token);
         } else {
           for (const a of this.state.alerts) if (a.apns?.la === p.token) { delete a.apns.la; this.cards.delete(a.id); }
-          this.queue = this.queue.filter(q => (q.body.push as ApnsPush | undefined)?.token !== p.token);
+          this.apnsHigh = this.apnsHigh.filter(q => q.push.token !== p.token);
+          this.apnsLow = this.apnsLow.filter(q => q.push.token !== p.token);
         }
         await this.save();
       });
     } else if (r.status < 200 || r.status >= 300) {
       console.error(`apns ${p.type}: ${r.status || "network"} ${r.reason ?? ""}`);
-      const tries = (m.body.tries as number | undefined) ?? 0, now = this.d.now();
+      const tries = m.tries ?? 0, now = this.d.now();
       if (p.type === "alert" && (r.status === 0 || r.status === 429 || r.status >= 500) && tries < APNS_RETRY_MS.length)
-        this.retries.push({ at: now + APNS_RETRY_MS[tries], m: { method: "apns", keep: true, body: { ...m.body, tries: tries + 1, first: m.body.first ?? now } } });
+        this.retries.push({ at: now + APNS_RETRY_MS[tries], m: { ...m, keep: true, tries: tries + 1, first: m.first ?? now } });
     }
   }
 
-  private send(chat: number, text: string, alertId?: string, url?: string) {
+  private send(chat: number, text: string, alertId?: string, url?: string, keep = false) {
     const body: Record<string, unknown> = { chat_id: chat, text, disable_web_page_preview: true };
     if (alertId) body.reply_markup = { inline_keyboard: [
       ...(url ? [[{ text: "🚶 Πώς πάω στη στάση", url }]] : []),
@@ -1436,7 +1506,7 @@ export class Bot {
         { text: "Σταμάτα", callback_data: this.cb(`stop:${alertId}`) }, { text: "Απεγγραφή από όλα", callback_data: "all" },
       ],
     ] };
-    this.queue.push({ method: "sendMessage", body });
+    this.tgQueue.push({ method: "sendMessage", body, ...(keep && { keep: true }) });
   }
 
   private remove(f: (a: SavedAlert) => boolean) {
