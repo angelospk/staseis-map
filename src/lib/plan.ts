@@ -302,7 +302,9 @@ export function riderScore(it: Itinerary, directDurationS?: number, directDepart
 export function rankPlans<T extends Itinerary>(plans: readonly T[], extra: (p: T) => number = () => 0): T[] {
   const firstDepart = plans.length ? Math.min(...plans.map(p => p.depart_at)) : 0;
   const effectiveS = (p: Itinerary) => p.duration_s + p.depart_at - firstDepart;
-  const direct = plans.filter(p => p.transfers === 0).sort((a, b) => effectiveS(a) - effectiveS(b) || a.arrive_at - b.arrive_at)[0];
+  // A missed direct option is not a working fallback: it must not demote a working transfer.
+  const direct = plans.filter(p => p.transfers === 0 && !p.legs.some(l => l.missed))
+    .sort((a, b) => effectiveS(a) - effectiveS(b) || a.arrive_at - b.arrive_at)[0];
   const directDuration = direct?.duration_s;
   const directEffectiveS = direct ? effectiveS(direct) : undefined;
   const ranked = plans.map((plan, index) => ({
