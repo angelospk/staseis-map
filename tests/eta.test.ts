@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FALLBACK_MPS, driveSeconds, upcomingStops } from "../src/lib/eta";
+import { FALLBACK_MPS, driveSeconds, projectVehicle, stopEtaAt, upcomingStops } from "../src/lib/eta";
 
 // Shapes are [lat, lon]. 0.01° lon at 37.97° ≈ 877 m: the shape runs east, 2.6 km.
 const M = 877.4;
@@ -129,5 +129,59 @@ describe("upcomingStops on a loop", () => {
     const at = (lat: number, lon: number) => upcomingStops(v, lstops, { lat, lon, position_at: 0, next_stop_id: "X" }).map(s => s.i);
     expect(at(37.97, 23.7099)).toEqual([1, 2, 3]);     // 9 m before X on the way out
     expect(at(37.97001, 23.7101)).toEqual([3]);        // 9 m before X on the way back
+  });
+});
+
+describe("stopEtaAt parity with upcomingStops", () => {
+  const expectParity = (
+    v: Parameters<typeof upcomingStops>[0],
+    st: Parameters<typeof upcomingStops>[1],
+    veh: Parameters<typeof upcomingStops>[2],
+    useSpeed = false,
+  ) => {
+    const up = upcomingStops(v, st, veh, useSpeed);
+    const precomputed = projectVehicle(v, veh);
+    for (let i = 0; i < v.stops.length; i++) {
+      const want = up.find(x => x.i === i)?.at ?? null;
+      expect(stopEtaAt(v, st, veh, i, useSpeed), `stop ${i}`).toBe(want);
+      expect(stopEtaAt(v, st, veh, i, useSpeed, precomputed), `stop ${i} (precomputed)`).toBe(want);
+    }
+    expect(stopEtaAt(v, st, veh, v.stops.length, useSpeed)).toBeNull();
+  };
+
+  it("matches upcomingStops on normal routes, path_speeds, missing stops, and past-stop fixes", () => {
+    expectParity(variant, stops, bus(0.5, "B"));
+    expectParity(variant, stops, bus(1.2, "C"));
+    expectParity(variant, stops, bus(0.5, "B", { path_speeds: [10, 5, 10] }));
+    expectParity(variant, stops, bus(1.05, "B"));
+    const { C: _, ...some } = stops;
+    expectParity(variant, some, bus(0.5, "B"));
+  });
+
+  it("matches upcomingStops with useSpeed = true and useSpeed = false", () => {
+    expectParity(variant, stops, bus(0.5, "B", { path_speeds: null, speed: 8 }), true);
+    expectParity(variant, stops, bus(0.5, "B", { path_speeds: null, speed: 0 }), false);
+    expectParity(variant, stops, bus(0.5, "B", { path_speeds: [10, 10, 10], speed: 3 }), true);
+  });
+
+  it("matches upcomingStops for null next_stop_id, unknown next_stop_id, and off-route fixes", () => {
+    expectParity(variant, stops, bus(0.5, null));
+    expectParity(variant, stops, bus(0.5, "Z"));
+    expectParity(variant, stops, { lat: 38.1, lon: lon(0.5), position_at: 1000, next_stop_id: "B" });
+    expect(stopEtaAt(variant, stops, bus(0.5, "B"), 1, false, [])).toBeNull();
+  });
+
+  it("matches upcomingStops on loop variants across both passes of a repeated stop", () => {
+    const loop: [number, number][] = [[37.97, 23.70], [37.97, 23.72], [37.97001, 23.72], [37.97001, 23.70]];
+    const lstops = {
+      S: { name: "Σ", lat: 37.97, lon: 23.70 },
+      E: { name: "Ε", lat: 37.97, lon: 23.72 },
+      X: { name: "Χ", lat: 37.970005, lon: 23.71 },
+    };
+    const v = { shape: loop, stops: ["S", "X", "E", "X"] };
+    expectParity(v, lstops, { lat: 37.97001, lon: 23.715, position_at: 0, next_stop_id: "X" });
+    expectParity(v, lstops, { lat: 37.97, lon: 23.705, position_at: 0, next_stop_id: "X" });
+    expectParity(v, lstops, { lat: 37.97, lon: 23.7099, position_at: 0, next_stop_id: "X" });
+    expectParity(v, lstops, { lat: 37.97001, lon: 23.7101, position_at: 0, next_stop_id: "X" });
   });
 });
