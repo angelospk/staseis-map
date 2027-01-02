@@ -1,6 +1,156 @@
 // Accessibility regression suite: heading hierarchy, touch target sizes,
 // WCAG 2.2 SC 1.4.13 hoverable/dismissible tooltips, and reduced-motion compliance.
-import { expect, test } from "./net";
+import type { Locator, Page } from "@playwright/test";
+import { expect, geocoder, test } from "./net";
+
+function tripStepTargetPlan(entryStopName = "Σύνταγμα") {
+  const T = 1796930600;
+  return {
+    service_day: "2026-12-10",
+    from: { lat: 37.9738, lon: 23.7341 },
+    to: { lat: 37.9757, lon: 23.746 },
+    after: 0,
+    last: true,
+    itineraries: [{
+      depart_at: T,
+      arrive_at: T + 640,
+      duration_s: 640,
+      transfers: 0,
+      walk_m: 330,
+      modes: ["metro"],
+      legs: [
+        {
+          kind: "walk",
+          from: { stop: null, lat: 37.9738, lon: 23.7341 },
+          to: { stop: "stasy:συνταγμα-metro", lat: 37.975096, lon: 23.735739 },
+          depart_at: T,
+          arrive_at: T + 300,
+          distance_m: 200,
+          shape: [[37.9738, 23.7341], [37.975096, 23.735739]],
+        },
+        {
+          kind: "ride",
+          line: "stasy:M3",
+          mode: "metro",
+          headsign: "ΑΕΡΟΔΡΟΜΙΟ",
+          run: "stasy:run:1:2026-12-10",
+          from: { stop: "stasy:συνταγμα-metro", lat: 37.975096, lon: 23.735739 },
+          to: { stop: "stasy:ευαγγελισμος-metro", lat: 37.976201, lon: 23.747363 },
+          depart_at: T + 300,
+          arrive_at: T + 420,
+          hops: 1,
+          source: "timetable",
+          shape: [[37.975096, 23.735739], [37.976201, 23.747363]],
+        },
+        {
+          kind: "walk",
+          from: { stop: "stasy:ευαγγελισμος-metro", lat: 37.976201, lon: 23.747363 },
+          to: { stop: null, lat: 37.9757, lon: 23.746 },
+          depart_at: T + 420,
+          arrive_at: T + 640,
+          distance_m: 130,
+          shape: [[37.976201, 23.747363], [37.9757, 23.746]],
+        },
+      ],
+    }],
+    walk_only: null,
+    lines: {
+      "stasy:M3": { id: "stasy:M3", mode: "metro", label: "M3", name: "ΓΡΑΜΜΗ 3", name_en: null, color: "#0072bc", text_color: "#ffffff", source: "stasy" },
+    },
+    stops: {
+      "stasy:συνταγμα-metro": { id: "stasy:συνταγμα-metro", name: entryStopName, name_en: "Syntagma", lat: 37.975096, lon: 23.735739, modes: ["metro"], lines: ["stasy:M3"], source: "stasy" },
+      "stasy:ευαγγελισμος-metro": { id: "stasy:ευαγγελισμος-metro", name: "Ευαγγελισμός", name_en: "Evangelismos", lat: 37.976201, lon: 23.747363, modes: ["metro"], lines: ["stasy:M3"], source: "stasy" },
+    },
+    sources: [],
+  };
+}
+
+async function openExpandedStepTrip(
+  page: Page,
+  net: { replay(name: string): Promise<void>; answer(match: RegExp, body: unknown): void },
+  entryStopName = "Σύνταγμα",
+) {
+  await net.replay("athens-trip");
+  net.answer(geocoder, { type: "FeatureCollection", features: [] });
+  net.answer(/\/api\/?\?q=%CE%A1%CE%B9%CE%B6/, {
+    type: "FeatureCollection",
+    features: [{
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [23.746, 37.9757] },
+      properties: { name: "Πλατεία Ριζάρη", city: "Αθήνα", osm_key: "place", osm_value: "square" },
+    }],
+  });
+  net.answer(/\/v2\/plan\?/, tripStepTargetPlan(entryStopName));
+
+  await page.goto("/athens/");
+  await page.getByRole("button", { name: "Διαδρομή: ποιες γραμμές με πάνε" }).click();
+  for (const [field, name] of [["Από", "Σύνταγμα"], ["Προς", "Ριζάρη"]] as const) {
+    const input = page.getByRole("combobox", { name: field });
+    await input.click();
+    await input.fill(name);
+    if (field === "Από") {
+      await expect(page.getByRole("option").first()).toContainText(/M\d/);
+      await input.press("Enter");
+    } else {
+      await page.getByRole("option", { name: /Πλατεία Ριζάρη/ }).click();
+    }
+  }
+  const card = page.locator(".cards .card").first();
+  await expect(card).toBeVisible();
+  await card.click();
+  const steps = page.getByRole("list", { name: "Βήματα" });
+  await expect(steps).toBeVisible();
+  return steps;
+}
+
+async function expectStepTargetsAndSeparation(steps: Locator, minHeight: number) {
+  const selectors = [
+    ".st.walk button.wline.step-preview",
+    ".st.walk button.sname.inline",
+    ".st.walk a.dir",
+    ".st.station button.step-preview.legbtn",
+    ".st.station.exit a.exitdir",
+  ];
+  for (const sel of selectors) {
+    const loc = steps.locator(sel);
+    const count = await loc.count();
+    expect(count, `expected at least one visible ${sel}`).toBeGreaterThan(0);
+    for (let i = 0; i < count; i++) {
+      const target = loc.nth(i);
+      await target.scrollIntoViewIfNeeded();
+      await expect(target).toBeVisible();
+      const box = await target.boundingBox();
+      expect(box, `missing bounding box for ${sel}[${i}]`).not.toBeNull();
+      expect(box!.width, `${sel}[${i}] width`).toBeGreaterThanOrEqual(24);
+      expect(box!.height, `${sel}[${i}] height`).toBeGreaterThanOrEqual(minHeight);
+    }
+  }
+
+  // Stacked controls inside walking and station steps must not overlap vertically.
+  for (const rowSel of [".st.walk", ".st.station"]) {
+    const rows = steps.locator(rowSel);
+    const rowCount = await rows.count();
+    for (let r = 0; r < rowCount; r++) {
+      const controls = rows.nth(r).locator(":scope > .body > button, :scope > .body > a");
+      const ctrlCount = await controls.count();
+      const rects: { top: number; bottom: number; left: number; right: number }[] = [];
+      for (let c = 0; c < ctrlCount; c++) {
+        const el = controls.nth(c);
+        await el.scrollIntoViewIfNeeded();
+        const box = await el.boundingBox();
+        expect(box).not.toBeNull();
+        rects.push({ top: box!.y, bottom: box!.y + box!.height, left: box!.x, right: box!.x + box!.width });
+      }
+      for (let i = 0; i < rects.length - 1; i++) {
+        const a = rects[i];
+        const b = rects[i + 1];
+        const overlapsY = a.bottom > b.top + 0.5 && b.bottom > a.top + 0.5;
+        const overlapsX = a.right > b.left + 0.5 && b.right > a.left + 0.5;
+        expect(overlapsY && overlapsX, `${rowSel}[${r}] controls ${i} and ${i + 1} must not overlap`).toBe(false);
+      }
+    }
+  }
+}
 
 test.describe("desktop accessibility (1280x800)", () => {
   test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, deviceScaleFactor: 1, hasTouch: false });
@@ -180,6 +330,27 @@ test.describe("desktop accessibility (1280x800)", () => {
 
     await expect(cityBtn).toHaveAccessibleName(new RegExp(`${expectedPrefix}.*${cityName}.*${caps.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   });
+
+  test("trip planner walking and station step controls meet 24x24px target size without overlay interception", async ({ page, net }) => {
+    const steps = await openExpandedStepTrip(page, net);
+    await expectStepTargetsAndSeparation(steps, 24);
+
+    // Clicking the vertical gap between stacked walking controls must not trigger .wline.step-preview.
+    const walkStep = steps.locator(".st.walk").first();
+    const wline = walkStep.locator("button.wline.step-preview");
+    const sname = walkStep.locator("button.sname.inline");
+    const dir = walkStep.locator("a.dir");
+    await sname.scrollIntoViewIfNeeded();
+    const snameBox = (await sname.boundingBox())!;
+    const dirBox = (await dir.boundingBox())!;
+    const gapY = (snameBox.y + snameBox.height + dirBox.y) / 2;
+    await page.mouse.click(snameBox.x + 12, gapY);
+    await expect(wline).toHaveAttribute("aria-pressed", "false");
+
+    // Clicking .wline directly still previews the walking leg.
+    await wline.click();
+    await expect(wline).toHaveAttribute("aria-pressed", "true");
+  });
 });
 
 test.describe("mobile target sizes (320x640)", () => {
@@ -293,5 +464,27 @@ test.describe("mobile target sizes (320x640)", () => {
     await expect(card).toHaveCount(0);
     await expect(attrib).toBeVisible();
     await expect(helpBtn).toBeVisible();
+  });
+
+  test("trip planner walking and station step controls meet target sizes on mobile without horizontal overflow", async ({ page, net }) => {
+    const longName = "Σύνταγμα · Κεντρικός Σταθμός Μετεπιβίβασης Αττικού Μετρό";
+    const steps = await openExpandedStepTrip(page, net, longName);
+    await expectStepTargetsAndSeparation(steps, 44);
+
+    // Long stop names wrap cleanly inside the 320px trip sheet without horizontal scroll.
+    const overflow = await steps.evaluate(el => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    // Vertical gap between stacked walking controls does not trigger .wline.step-preview.
+    const walkStep = steps.locator(".st.walk").first();
+    const wline = walkStep.locator("button.wline.step-preview");
+    const sname = walkStep.locator("button.sname.inline");
+    const dir = walkStep.locator("a.dir");
+    await sname.scrollIntoViewIfNeeded();
+    const snameBox = (await sname.boundingBox())!;
+    const dirBox = (await dir.boundingBox())!;
+    const gapY = (snameBox.y + snameBox.height + dirBox.y) / 2;
+    await page.touchscreen.tap(snameBox.x + 12, gapY);
+    await expect(wline).toHaveAttribute("aria-pressed", "false");
   });
 });
