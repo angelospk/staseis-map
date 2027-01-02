@@ -323,14 +323,27 @@ export function lineReliability(days: DayStats[], line: string, minMeasured = 20
   };
 }
 
+function athensMinute(now: number): number {
+  const wall = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  return Number(wall.find(x => x.type === "hour")?.value ?? 0) * 60 + Number(wall.find(x => x.type === "minute")?.value ?? 0);
+}
+
+function hasFutureUnseenDeparture(schedule: Schedule, now: number): boolean {
+  const nowMinute = athensMinute(now);
+  for (const direction of schedule.directions) {
+    for (const departure of direction.departures) {
+      if (departure.seen !== true && validClock(departure.t) && minuteOf(departure.t) > nowMinute) return true;
+    }
+  }
+  return false;
+}
+
 /** Future departures that were missed on at least four of the five newest usable weekdays. */
 export function oftenMissedDepartures(days: DayStats[], line: string, schedule: Schedule, now: number): OftenMissedDeparture[] {
   if (schedule.source !== "oasa-daily" || schedule.expired) return [];
-  const wall = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
-  const weekday = new Date(`${athensDay(now)}T12:00:00Z`).getUTCDay() || 7;
-  if (weekday > 5) return [];
   const today = athensDay(now);
-  const usable = days.filter(d => d.date < today && new Date(`${d.date}T12:00:00Z`).getUTCDay() >= 1 && new Date(`${d.date}T12:00:00Z`).getUTCDay() <= 5 && usableMissedDay(d, line))
+  if (isWeekend(today)) return [];
+  const usable = days.filter(d => d.date < today && !isWeekend(d.date) && usableMissedDay(d, line))
     .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
   if (usable.length < 5) return [];
   const missed = new Map<string, number>();
@@ -344,7 +357,7 @@ export function oftenMissedDepartures(days: DayStats[], line: string, schedule: 
     }
     for (const key of seen) missed.set(key, (missed.get(key) ?? 0) + 1);
   }
-  const nowMinute = Number(wall.find(x => x.type === "hour")?.value ?? 0) * 60 + Number(wall.find(x => x.type === "minute")?.value ?? 0);
+  const nowMinute = athensMinute(now);
   const out: OftenMissedDeparture[] = [];
   for (const direction of schedule.directions) {
     for (const departure of direction.departures) {
@@ -356,9 +369,47 @@ export function oftenMissedDepartures(days: DayStats[], line: string, schedule: 
 }
 
 const TIMEOUT = 15_000;
+const CACHE_TTL = 3600_000;
+const STATS_CONCURRENCY = 5;
+
+const abortError = (signal: AbortSignal) => signal.reason ?? new DOMException("Aborted", "AbortError");
+
+function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError(signal));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortError(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      v => { signal.removeEventListener("abort", onAbort); resolve(v); },
+      e => { signal.removeEventListener("abort", onAbort); reject(e); },
+    );
+  });
+}
+
+async function mapPool<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        out[i] = await fn(items[i], i);
+      } catch (e) {
+        next = items.length;
+        throw e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 // null for 404. A body that is not JSON throws, or gives null when `lenient` (a day file: counted as bad).
-const get = async (path: string, lenient = false) => {
-  const r = await fetch(`${STATS_BASE}/${path}`, { signal: AbortSignal.timeout(TIMEOUT) });
+const get = async (path: string, lenient = false, signal?: AbortSignal) => {
+  const timeout = AbortSignal.timeout(TIMEOUT);
+  const reqSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const r = await fetch(`${STATS_BASE}/${path}`, { signal: reqSignal });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`stats: HTTP ${r.status}`);
   const text = await r.text();
@@ -370,19 +421,44 @@ const get = async (path: string, lenient = false) => {
   }
 };
 
+let indexCache: { at: number; dates: string[] | null } | null = null;
+const dayCache = new Map<string, { at: number; day: DayStats | null }>();
+
+async function fetchIndex(now: number, signal?: AbortSignal): Promise<string[] | null> {
+  if (indexCache && now - indexCache.at < CACHE_TTL) return indexCache.dates;
+  if (signal?.aborted) throw abortError(signal);
+  const index = (await get("index.json", false, signal)) as { days?: unknown } | null;
+  if (!index) {
+    indexCache = { at: now, dates: null };
+    return null;
+  }
+  if (!Array.isArray(index.days)) throw new Error("stats: unknown index format");
+  const dates = (index.days as unknown[]).filter((d): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort().slice(-LONG_DAYS);
+  indexCache = { at: now, dates };
+  return dates;
+}
+
+async function fetchDay(date: string, now: number, signal?: AbortSignal): Promise<DayStats | null> {
+  const cached = dayCache.get(date);
+  if (cached && now - cached.at < CACHE_TTL) return cached.day;
+  if (signal?.aborted) throw abortError(signal);
+  const raw = await get(`days/${date}.json`, true, signal);
+  const day = validDay(raw, date) ? raw : null;
+  dayCache.set(date, { at: now, day });
+  return day;
+}
+
 // The newest LONG_DAYS complete days, oldest first; null before the first day exists. A fetch
 // failure throws and is not cached; a missing or malformed file is skipped and counted in `bad`.
 let stored: { at: number; load: Promise<Stored | null> } | null = null;
 export function storedDays(now = Date.now()): Promise<Stored | null> {
-  if (stored && now - stored.at < 3600_000) return stored.load;
+  if (stored && now - stored.at < CACHE_TTL) return stored.load;
   const load = (async () => {
-    const index = (await get("index.json")) as { days?: unknown } | null;
-    if (!index) return null;
-    if (!Array.isArray(index.days)) throw new Error("stats: unknown index format");
-    const dates = (index.days as unknown[]).filter((d): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d))
-      .sort().slice(-LONG_DAYS);
-    const files = await Promise.all(dates.map(d => get(`days/${d}.json`, true)));
-    const ok = files.filter((f, i): f is DayStats => validDay(f, dates[i]));
+    const dates = await fetchIndex(now);
+    if (!dates) return null;
+    const files = await mapPool(dates, STATS_CONCURRENCY, d => fetchDay(d, now));
+    const ok = files.filter((f): f is DayStats => f !== null);
     const cb = isCitybusCity(PAGE_CITY);
     const days = ok.filter(d => complete(d, cb));
     return { days, partial: ok.length - days.length, bad: files.length - ok.length, all: ok };
@@ -390,6 +466,40 @@ export function storedDays(now = Date.now()): Promise<Stored | null> {
   stored = { at: now, load };
   load.catch(() => { if (stored?.load === load) stored = null; });
   return load;
+}
+
+/** Load only the weekday stats needed to flag future often-missed departures for a line. */
+export async function loadOftenMissedDepartures(
+  line: string,
+  schedule: Schedule,
+  now = Date.now(),
+  signal?: AbortSignal,
+): Promise<OftenMissedDeparture[]> {
+  const today = athensDay(now);
+  if (schedule.source !== "oasa-daily" || schedule.expired || isWeekend(today) || !hasFutureUnseenDeparture(schedule, now)) {
+    return [];
+  }
+  if (signal?.aborted) throw abortError(signal);
+  if (stored && now - stored.at < CACHE_TTL) {
+    const s = await raceAbort(stored.load, signal);
+    return s ? oftenMissedDepartures(s.all, line, schedule, now) : [];
+  }
+  const dates = await fetchIndex(now, signal);
+  if (!dates) return [];
+  const candidates = dates.filter(d => d < today && !isWeekend(d)).reverse();
+  const collected: DayStats[] = [];
+  for (let i = 0; i < candidates.length && collected.length < 5; i += STATS_CONCURRENCY) {
+    if (signal?.aborted) throw abortError(signal);
+    const batch = candidates.slice(i, i + STATS_CONCURRENCY);
+    const fetched = await Promise.all(batch.map(d => fetchDay(d, now, signal)));
+    for (const day of fetched) {
+      if (day && usableMissedDay(day, line)) {
+        collected.push(day);
+        if (collected.length >= 5) break;
+      }
+    }
+  }
+  return oftenMissedDepartures(collected, line, schedule, now);
 }
 
 // ---- A line's unseen trips, from the central file of the stats branch (staseis-rt),

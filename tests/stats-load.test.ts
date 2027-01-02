@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DayStats } from "../src/lib/stats";
+import type { Schedule } from "../src/lib/timetable";
 import reliability from "./fixtures/reliability-v1.json";
 
 const T0 = Date.UTC(2026, 9, 6, 21, 0) / 1000; // 2026-10-07 00:00 Athens
@@ -106,6 +107,161 @@ describe("storedDays", () => {
     fail.clear();
     files["days/2026-10-07.json"] = dayFile("2026-10-07");
     expect((await storedDays(3600_001))!.days).toHaveLength(1);
+  });
+
+  it("caps concurrent day fetches at 5 across LONG_DAYS", async () => {
+    const { storedDays, LONG_DAYS } = await load();
+    const dates = Array.from({ length: LONG_DAYS }, (_, i) => `2026-09-${String(i + 1).padStart(2, "0")}`);
+    files["index.json"] = { version: 1, latest: dates.at(-1), days: dates };
+    for (const d of dates) files[`days/${d}.json`] = dayFile(d);
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const name = url.split("/v1/")[1];
+      if (name.startsWith("days/")) {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise(resolve => setTimeout(resolve, 2));
+        inFlight--;
+      }
+      return new Response(JSON.stringify(files[name]), { status: 200 });
+    }));
+
+    const r = (await storedDays(0))!;
+    expect(r.days.map(d => d.date)).toEqual(dates);
+    expect(maxInFlight).toBe(5);
+  });
+});
+
+describe("loadOftenMissedDepartures", () => {
+  const schedule: Schedule = {
+    line: "040", date: "2026-12-24", expired: false, source: "oasa-daily",
+    directions: [{
+      direction: 0, headsign: "Σύνταγμα",
+      departures: [{ t: "14:30", trip: "x", seen: false }, { t: "15:00", trip: "y" }, { t: "16:00", trip: "z", seen: true }],
+    }],
+  };
+  const weekdayNow = Date.parse("2026-12-24T10:00:00Z"); // Thu 12:00 Athens
+  const weekendNow = Date.parse("2026-12-26T10:00:00Z"); // Sat 12:00 Athens
+
+  const missedDay = (date: string, missedTrips: string[], opts?: { partial?: boolean; networkMissed?: number; source?: "oasa_daily" | "gtfs" }): DayStats => {
+    const first = Date.parse(`${date}T00:00:00+02:00`) / 1000;
+    const netMissed = opts?.networkMissed ?? 5;
+    return {
+      ...dayFile(date, opts?.partial ? first + 12 * 3600 : first),
+      last_fix: first + 86_399,
+      trips: {
+        gtfs: "g", gtfs_expired: false, min_coverage: .5,
+        planned: 100, run: 95 - netMissed, partial: 5, missed: netMissed, unmeasured: 0,
+        by_line: [{
+          line: "040", planned: 20, run: 15, partial: 5, missed: 0, unmeasured: 0,
+          missed_trips: missedTrips, schedule_source: opts?.source ?? "oasa_daily",
+        }],
+      },
+    };
+  };
+
+  // 28 calendar days ending 2026-12-23 (before Thu 2026-12-24).
+  const all28Dates = Array.from({ length: 28 }, (_, i) => {
+    const d = new Date(Date.UTC(2026, 10, 26 + i));
+    return d.toISOString().slice(0, 10);
+  });
+
+  it("makes 0 fetches on weekends, expired schedules, non-oasa-daily schedules, or when no future unseen departures exist", async () => {
+    const { loadOftenMissedDepartures } = await load();
+    files["index.json"] = { version: 1, latest: all28Dates.at(-1), days: all28Dates };
+    for (const d of all28Dates) files[`days/${d}.json`] = missedDay(d, ["go 14:30"]);
+
+    expect(await loadOftenMissedDepartures("040", schedule, weekendNow)).toEqual([]);
+    expect(await loadOftenMissedDepartures("040", { ...schedule, expired: true }, weekdayNow)).toEqual([]);
+    expect(await loadOftenMissedDepartures("040", { ...schedule, source: "gtfs" }, weekdayNow)).toEqual([]);
+    expect(await loadOftenMissedDepartures("040", schedule, Date.parse("2026-12-24T15:01:00Z"))).toEqual([]); // 17:01 Athens: all past
+    expect(await loadOftenMissedDepartures("040", {
+      ...schedule,
+      directions: [{ direction: 0, headsign: "Σύνταγμα", departures: [{ t: "14:30", trip: "x", seen: true }] }],
+    }, weekdayNow)).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("stops early after 5 usable weekdays and matches oftenMissedDepartures", async () => {
+    const { loadOftenMissedDepartures, oftenMissedDepartures, storedDays } = await load();
+    files["index.json"] = { version: 1, latest: all28Dates.at(-1), days: all28Dates };
+    for (const d of all28Dates) files[`days/${d}.json`] = missedDay(d, ["go 14:30"]);
+    // Make 2026-12-23 (newest weekday) partial and 2026-12-21 untrusted (>25% missed) so 2 batches (10 weekday files) are needed.
+    files["days/2026-12-23.json"] = missedDay("2026-12-23", ["go 15:00"], { partial: true });
+    files["days/2026-12-21.json"] = missedDay("2026-12-21", ["go 15:00"], { networkMissed: 40 });
+    // On the 5th usable weekday (2026-12-15), 14:30 was not missed -> still 4 of 5.
+    files["days/2026-12-15.json"] = missedDay("2026-12-15", ["go 15:00"]);
+
+    const incremental = await loadOftenMissedDepartures("040", schedule, weekdayNow);
+    expect(incremental).toEqual([{ direction: 0, time: "14:30" }]);
+    // 1 index.json + 10 weekday files (2 batches of 5); never fetched weekends or remaining 10+ older days.
+    expect(fetchMock).toHaveBeenCalledTimes(11);
+    const fetchedUrls = fetchMock.mock.calls.map(([u]) => String(u));
+    expect(fetchedUrls.some(u => u.includes("2026-12-19") || u.includes("2026-12-20"))).toBe(false);
+
+    // Calling storedDays now reuses cached index.json + the 10 already-fetched day files (only 18 remaining fetches).
+    const full = (await storedDays(weekdayNow))!;
+    expect(fetchMock).toHaveBeenCalledTimes(29);
+    expect(incremental).toEqual(oftenMissedDepartures(full.all, "040", schedule, weekdayNow));
+  });
+
+  it("reuses warm storedDays cache without extra fetches", async () => {
+    const { loadOftenMissedDepartures, storedDays } = await load();
+    files["index.json"] = { version: 1, latest: all28Dates.at(-1), days: all28Dates };
+    for (const d of all28Dates) files[`days/${d}.json`] = missedDay(d, ["go 14:30"]);
+
+    await storedDays(weekdayNow);
+    expect(fetchMock).toHaveBeenCalledTimes(29);
+    const result = await loadOftenMissedDepartures("040", schedule, weekdayNow + 1000);
+    expect(result).toEqual([{ direction: 0, time: "14:30" }]);
+    expect(fetchMock).toHaveBeenCalledTimes(29);
+  });
+
+  it("exhausts candidate weekdays and returns [] when fewer than 5 usable weekdays exist", async () => {
+    const { loadOftenMissedDepartures } = await load();
+    const dates = ["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23"];
+    files["index.json"] = { version: 1, latest: "2026-12-23", days: dates };
+    for (const d of dates) files[`days/${d}.json`] = missedDay(d, ["go 14:30"]);
+
+    expect(await loadOftenMissedDepartures("040", schedule, weekdayNow)).toEqual([]);
+    // 1 index.json + 4 weekdays (Fri 18, Mon 21, Tue 22, Wed 23); Sat 19 & Sun 20 skipped.
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it("aborts in-flight fetches via AbortSignal without caching abort or cancelling another caller", async () => {
+    const { loadOftenMissedDepartures } = await load();
+    files["index.json"] = { version: 1, latest: all28Dates.at(-1), days: all28Dates };
+    for (const d of all28Dates) files[`days/${d}.json`] = missedDay(d, ["go 14:30"]);
+
+    const seenSignals: AbortSignal[] = [];
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      const name = url.split("/v1/")[1];
+      const sig = init?.signal;
+      if (sig) seenSignals.push(sig);
+      if (sig?.aborted) return Promise.reject(sig.reason ?? new DOMException("Aborted", "AbortError"));
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => resolve(new Response(JSON.stringify(files[name]), { status: 200 })), 15);
+        sig?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(sig.reason ?? new DOMException("Aborted", "AbortError"));
+        }, { once: true });
+      });
+    }));
+
+    const acA = new AbortController();
+    const acB = new AbortController();
+    const reqA = loadOftenMissedDepartures("040", schedule, weekdayNow, acA.signal);
+    const reqB = loadOftenMissedDepartures("040", schedule, weekdayNow, acB.signal);
+    acA.abort();
+
+    await expect(reqA).rejects.toThrow();
+    expect(seenSignals.some(s => s.aborted)).toBe(true);
+    // Caller B completes normally despite Caller A aborting.
+    expect(await reqB).toEqual([{ direction: 0, time: "14:30" }]);
+    // Subsequent call after abort is not poisoned by the earlier abort.
+    expect(await loadOftenMissedDepartures("040", schedule, weekdayNow)).toEqual([{ direction: 0, time: "14:30" }]);
   });
 });
 
