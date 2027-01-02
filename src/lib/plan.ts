@@ -303,18 +303,22 @@ export function rankPlans<T extends Itinerary>(plans: readonly T[], extra: (p: T
   const firstDepart = plans.length ? Math.min(...plans.map(p => p.depart_at)) : 0;
   const effectiveS = (p: Itinerary) => p.duration_s + p.depart_at - firstDepart;
   // A missed direct option is not a working fallback: it must not demote a working transfer.
-  const direct = plans.filter(p => p.transfers === 0 && !p.legs.some(l => l.missed))
+  const missed = (p: Itinerary) => p.legs.some(l => l.missed);
+  const direct = plans.filter(p => p.transfers === 0 && !missed(p))
     .sort((a, b) => effectiveS(a) - effectiveS(b) || a.arrive_at - b.arrive_at)[0];
   const directDuration = direct?.duration_s;
   const directEffectiveS = direct ? effectiveS(direct) : undefined;
-  const ranked = plans.map((plan, index) => ({
-    plan,
-    index,
-    // Keep a transfer that saves eight minutes or less (including any departure wait) below a direct route,
-    // even when a secondary live-data adjustment would otherwise move it up.
-    demoted: directEffectiveS != null && plan.transfers > 0 && directEffectiveS - effectiveS(plan) <= 8 * 60,
-    score: riderScore(plan, directDuration, direct?.depart_at) + plan.depart_at - firstDepart + extra(plan),
-  }))
+  const ranked = plans.map((plan, index) => {
+    const smallSaving = directEffectiveS != null && plan.transfers > 0 && directEffectiveS - effectiveS(plan) <= 8 * 60;
+    return {
+      plan,
+      index,
+      // Keep a transfer that saves eight minutes or less (including any departure wait) below a direct route,
+      // and demote a missed direct option when a working direct anchor exists.
+      demoted: smallSaving || (directEffectiveS != null && plan.transfers === 0 && missed(plan)),
+      score: riderScore(plan, directDuration, direct?.depart_at) + plan.depart_at - firstDepart + extra(plan),
+    };
+  })
     .sort((a, b) => (a.demoted === b.demoted ? 0 : a.demoted ? 1 : -1)
       || a.score - b.score || a.plan.arrive_at - b.plan.arrive_at || a.plan.transfers - b.plan.transfers || a.index - b.index);
   return groupCorridorPlans(ranked.map(x => x.plan));

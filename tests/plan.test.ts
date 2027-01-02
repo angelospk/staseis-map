@@ -74,12 +74,22 @@ describe("rankPlans", () => {
     const extra = (it: Itinerary) => it.legs.some(l => l.missed) ? 15 * 60 : 0;
     expect(rankPlans([direct, transfer], extra)[0]).toBe(transfer);
   });
+  it("uses a working direct as the anchor and demotes a missed direct below working options", () => {
+    const base = plan.itineraries[0];
+    const viable = { ...base, duration_s: 30 * 60, transfers: 0, legs: [leg("bus", 12)] };
+    const missed = { ...base, duration_s: 28 * 60, transfers: 0, legs: [{ ...leg("bus", 12), missed: true }] };
+    const transfer = { ...base, duration_s: 25 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
+    const extra = (it: Itinerary) => it.legs.some(l => l.missed) ? 15 * 60 : 0;
+    const ranked = rankPlans([missed, transfer, viable], extra);
+    expect(ranked.map(x => x.duration_s)).toEqual([30 * 60, 25 * 60, 28 * 60]);
+  });
   it("demotes a transfer that saves exactly eight minutes, but keeps one that saves nine", () => {
     const base = plan.itineraries[0];
     const direct = { ...base, duration_s: 30 * 60, transfers: 0 };
     const exact = { ...base, duration_s: 22 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
     const better = { ...base, duration_s: 21 * 60, transfers: 1, legs: [leg("bus", 5), leg("bus", 5)] };
     expect(rankPlans([exact, direct], it => it.transfers ? -10_000 : 0).map(x => x.transfers)).toEqual([0, 1]);
+    expect(rankPlans([direct, exact], it => it.transfers ? -10_000 : 0).map(x => x.transfers)).toEqual([0, 1]);
     expect(rankPlans([better, direct], it => it.transfers ? -10_000 : 0)[0]).toBe(better);
   });
   it("does not treat a zero-hop first ride as a short bus leg", () => {
